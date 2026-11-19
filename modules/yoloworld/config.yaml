@@ -1,0 +1,106 @@
+module: yoloworld
+description: Open-vocabulary boxes using YOLO-World small
+project_model:
+  label: YOLO-World
+  family: open_vocabulary_detection
+  roles:
+    - validator
+    - evidence
+  native_masks: false
+  text_conditioned: true
+  kind: zero_shot
+  supports_vocabulary: true
+  summary: Evidència contrastiva ràpida sobre propostes especialitzades i confusors de vocabulari obert.
+  crop_profile:
+    strategy: proposal_centered
+    padding_m: 12
+    minimum_size_m: 64
+    maximum_size_m: 128
+  input_preprocessing:
+    mode: square_resize
+    size_parameter: image_size_px
+  configurable_parameters:
+    score_threshold:
+      label: Llindar d'evidència
+      type: number
+      default: 0.10
+      minimum: 0
+      maximum: 1
+      step: 0.01
+    validator_score_threshold:
+      label: Emissió del validador
+      type: number
+      default: 0.01
+      minimum: 0
+      maximum: 1
+      step: 0.01
+    minimum_positive_score:
+      label: Mínim senyal positiu
+      type: number
+      default: 0.02
+      minimum: 0
+      maximum: 1
+      step: 0.01
+    minimum_positive_negative_ratio:
+      label: Ràtio positiu/confusor
+      type: number
+      default: 0.65
+      minimum: 0
+      maximum: 100
+      step: 0.05
+    nms_iou_threshold:
+      label: NMS IoU
+      type: number
+      default: 0.50
+      minimum: 0
+      maximum: 1
+      step: 0.05
+    image_size_px:
+      label: Mida d'inferència (px)
+      type: integer
+      default: 640
+      minimum: 64
+      maximum: 4096
+      step: 32
+    max_detections:
+      label: Màxim de deteccions
+      type: integer
+      default: 100
+      minimum: 1
+      maximum: 10000
+      step: 1
+model_name: yolov8s-worldv2.pt
+weights_sha256: 9b2c17ab6124a913e9b3a5c170617920d91b0f01111a8479da69f00e2cf27792
+score_threshold: 0.10
+image_size_px: 640
+max_detections: 100
+prompts:
+  - solar panel
+  - photovoltaic panel
+  - photovoltaic module
+  - rooftop solar array
+prompt_profiles:
+  baseline:
+    - solar panel
+    - photovoltaic panel
+    - photovoltaic module
+    - rooftop solar array
+  appearance:
+    - dark rectangular solar panels
+    - blue black photovoltaic modules
+    - rows of dark rooftop panels
+    - repeating rectangular solar panels on a roof
+  aerial:
+    - solar panels seen from above
+    - aerial view of rooftop solar panels
+    - rooftop photovoltaic array from above
+  contrastive:
+    - regular rows of photovoltaic panels
+    - repeating grid of aligned solar modules
+    - solar panel array
+    - building shadow
+    - roof shadow
+    - uniform dark roof
+    - skylight
+    - air conditioning equipment
+    - parking lot

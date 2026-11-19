@@ -1,0 +1,165 @@
+schema_version: 1
+test:
+  id: fifty-random
+  description: Full pipeline test over 50 reproducibly random Tarragona seeds.
+project:
+  slug: salabret
+  name: Repository 50-point test
+paths:
+  cache_dir: sandbox/repository-tests/fifty-random/cache
+  model_cache_dir: sandbox/models
+  output_dir: sandbox/repository-tests
+  test_output_dir: sandbox/repository-tests
+pipeline:
+  source:
+    path: repository://res/data/gpkg/prosumers-tgn-photointerpretation-2024.gpkg
+    layer: pv_installations_2024
+    crs: EPSG:25831
+  imagery:
+    provider: ICGC
+    product: Ortofoto Territorial de Catalunya
+    year: 2024
+    attribution: Institut Cartogràfic i Geològic de Catalunya
+    license: CC-BY-4.0
+    published_at: 2025-07-10
+    terms_url: https://www.icgc.cat/condicions
+    source: icgc-ortho-2024
+    sources:
+      - type: mgrs_1k_wms
+        name: icgc-ortho-2024
+        service_url: https://geoserveis.icgc.cat/servei/catalunya/orto-territorial/wms
+        layer: ortofoto_25cm_color_2024
+        cache_root: repository://sandbox/imagery-cache
+        tile_resolution_m: 0.25
+        cache_revision: '2024'
+        crs: EPSG:32631
+        version: 1.3.0
+        timeout_s: 120
+        connect_timeout_s: 10
+        read_timeout_s: 120
+        request_interval_s: 1.0
+        retry_total: 3
+        retry_backoff_factor_s: 1.0
+        retry_jitter_s: 0.5
+        max_width_px: 4096
+        max_height_px: 4096
+        offline: false
+        user_agent: salabret/0.1 (+https://github.com/benizar/salabret)
+    crs: EPSG:32631
+    resolution_m: 0.25
+    context_size_m: 128
+    minimum_coverage: 0.99
+  parcels:
+    enabled: true
+    service_url: https://ovc.catastro.meh.es/INSPIRE/wfsCP.aspx
+    type_name: cp:CadastralParcel
+    query_buffer_m: 10
+    context_margin_m: 16
+    max_context_width_px: 4096
+    max_context_height_px: 4096
+    timeout_s: 60
+    request_interval_s: 1.0
+    attribution: Dirección General del Catastro
+    license: CC-BY-4.0
+    spatial_predicate: intersects
+  buildings:
+    enabled: true
+    collection_url: https://api.icgc.cat/territorial/collections/construccions-rtt/items
+    filter: "tipus='edi'"
+    search_radius_m: 50
+    max_candidates: 3
+    timeout_s: 60
+  models:
+    - solarseg
+    - owlv2
+  model_roles:
+    proposal:
+      - solarseg
+    validator: []
+    evidence:
+      - owlv2
+  vocabulary:
+    positive_labels:
+      - regular rows of photovoltaic panels
+      - repeating grid of aligned solar modules
+      - solar panel array
+    negative_labels:
+      - building shadow
+      - roof shadow
+      - uniform dark roof
+      - skylight
+      - air conditioning equipment
+      - parking lot
+  model_settings:
+    solarseg:
+      score_threshold: 0.25
+      clear_proposal_score: 0.70
+      nms_iou_threshold: 0.50
+      image_size_px: 640
+      max_detections: 100
+    owlv2:
+      score_threshold: 0.10
+      nms_iou_threshold: 0.50
+  segmenter: sam2
+  proposal_validation:
+    enabled: false
+  model_comparison:
+    output_dir: sandbox/repository-tests/fifty-random/model-comparisons
+    group_gap_m: 2
+  seed_priority:
+    strategy: none
+    reliability_attribute: null
+    minimum_reliability: 0.8
+  agreement:
+    strategy: proposal_support
+    min_models: 2
+    iou_threshold: 0.30
+    strong_iou_threshold: 0.45
+    iom_threshold: 0.50
+    max_centroid_distance_m: 8
+    sam_box_padding_fraction: 0.05
+    sam_prompt_strategy: median
+    chip_edge_margin_px: 2
+  appearance_analysis:
+    luminance_bins: 10
+    saturation_bins: 10
+    light_luminance_threshold: 80
+    dark_luminance_threshold: 35
+    light_fraction_warning: 0.60
+    low_saturation_warning: 0.25
+    ring_fraction: 0.20
+    edge_gradient_threshold: 12
+  installation_grouping:
+    max_gap_m: 2
+  consolidation:
+    duplicates:
+      iou_threshold: 0.50
+      iom_threshold: 0.80
+      max_area_ratio: 4.0
+      min_intersection_area_m2: 0.0
+    installation_max_gap_m: 2
+  visualization:
+    max_cases: 50
+    dpi: 160
+    chip_guide_width_ratio: 0.80
+    chip_display_offset_m: 0.8
+review:
+  overlap_area_tolerance_m2: 0.0
+  wms:
+    url: https://geoserveis.icgc.cat/servei/catalunya/orto-territorial/wms
+    layers: ortofoto_25cm_color_2024
+    version: 1.3.0
+    attribution: ICGC
+selection:
+  count: 50
+  strategy: random
+  stratify_by: null
+  random_seed: 20260823
+  source_fids: []
+  filters: {}
+run:
+  run_id: fifty-random
+  device: auto
+  prepare_only: false
+  overwrite: false
+  visual_limit: 50

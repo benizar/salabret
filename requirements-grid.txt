@@ -1,0 +1,2 @@
+# International MGRS / UTM / UPS cell identifiers (GEOTRANS bindings).
+mgrs>=1.7,<2

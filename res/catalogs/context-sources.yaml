@@ -1,0 +1,17 @@
+schema_version: 1
+kind: context_sources
+resources:
+  - id: dgc-cadastral-parcels
+    label: Parcel·les cadastrals · WFS oficial DGC
+    description: Parcel·les INSPIRE utilitzades com a extensió d'anàlisi.
+    default: false
+    config:
+      context_source_type: extent_wfs
+      context_name: Parcel·les cadastrals INSPIRE
+      context_buffer_m: 10
+      context_spatial_predicate: intersects
+      context_service_url: https://ovc.catastro.meh.es/INSPIRE/wfsCP.aspx
+      context_layer: cp:CadastralParcel
+      context_margin_m: 16
+      context_attribution: Dirección General del Catastro
+      context_license: CC-BY-4.0

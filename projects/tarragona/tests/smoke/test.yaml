@@ -1,0 +1,17 @@
+schema_version: 1
+test:
+  id: smoke
+  description: Una llavor reproduible de Tarragona per validar la pipeline completa.
+overrides: {}
+selection:
+  count: 1
+  strategy: random
+  stratify_by: null
+  random_seed: 20260823
+  source_fids: []
+  filters: {}
+run:
+  run_id: smoke
+  prepare_only: false
+  overwrite: false
+  visual_limit: 1

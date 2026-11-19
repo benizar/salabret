@@ -1,0 +1,52 @@
+module: omdet
+description: Open-vocabulary boxes using OmDet-Turbo Swin-T
+project_model:
+  label: OmDet-Turbo
+  family: open_vocabulary_detection
+  roles:
+    - validator
+    - evidence
+  native_masks: false
+  text_conditioned: true
+  kind: zero_shot
+  supports_vocabulary: true
+  summary: Evidència zero-shot sobre propostes especialitzades i confusors; cal calibrar el llindar perquè pot sobredetectar.
+  crop_profile:
+    strategy: proposal_centered
+    padding_m: 12
+    minimum_size_m: 64
+    maximum_size_m: 128
+  input_preprocessing:
+    mode: fixed_square_resize
+    size_px: 640
+  configurable_parameters:
+    score_threshold:
+      label: Llindar d'evidència
+      type: number
+      default: 0.20
+      minimum: 0
+      maximum: 1
+      step: 0.01
+    nms_iou_threshold:
+      label: NMS IoU
+      type: number
+      default: 0.30
+      minimum: 0
+      maximum: 1
+      step: 0.05
+    max_detections:
+      label: Màxim de deteccions
+      type: integer
+      default: 100
+      minimum: 1
+      maximum: 10000
+      step: 1
+model_name: omlab/omdet-turbo-swin-tiny-hf
+model_revision: 7fe93cecfb770c4d76cf71163956221249cab566
+score_threshold: 0.20
+nms_iou_threshold: 0.30
+max_detections: 100
+prompts:
+  - solar panel array
+  - building shadow
+  - parking lot

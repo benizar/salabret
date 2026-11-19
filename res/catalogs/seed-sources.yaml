@@ -1,0 +1,11 @@
+schema_version: 1
+kind: seed_sources
+resources:
+  - id: tarragona-prosumers-2024
+    label: Instal·lacions FV · Tarragona 2024
+    description: Punts de cerca fotointerpretats; no són veritat terreny.
+    default: false
+    config:
+      source_path: repository://res/data/gpkg/prosumers-tgn-photointerpretation-2024.gpkg
+      source_layer: pv_installations_2024
+      source_crs: EPSG:25831

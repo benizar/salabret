@@ -1,0 +1,1 @@
+"""Agademer photovoltaic detector configuration."""

@@ -1,0 +1,313 @@
+<!doctype html>
+<html lang="ca">
+<head>
+  <meta charset="utf-8">
+  <link rel="icon" type="image/svg+xml" href="/static/salabret.svg">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>salabret review</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <link rel="stylesheet" href="https://unpkg.com/@geoman-io/leaflet-geoman-free@2.18.0/dist/leaflet-geoman.css">
+  <link rel="stylesheet" href="/static/styles.css?v=20261119.1">
+</head>
+<body>
+  <svg class="icon-sprite" aria-hidden="true">
+    <symbol id="icon-settings" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10M14 4v6M8 14v6"/></symbol>
+    <symbol id="icon-review" viewBox="0 0 24 24"><path d="M5 3h14v18H5zM8 8h8M8 12h5M8 16h4M15 15l1.5 1.5L20 13"/></symbol>
+    <symbol id="icon-analysis" viewBox="0 0 24 24"><path d="M4 20V9M10 20V4M16 20v-7M22 20H2"/></symbol>
+  </svg>
+  <header class="suite-header">
+    <div class="suite-brand"><img src="/static/salabret.svg" alt="" width="28" height="28">salabret <strong>workbench</strong></div>
+    <label id="project-field" class="suite-project-selector topbar-field project-field" hidden>
+      <span id="project-label">Projecte</span>
+      <select id="project" aria-label="Projecte"></select>
+    </label>
+    <label id="collection-field" class="suite-project-selector topbar-field collection-field" hidden>
+      <span>Col·lecció</span>
+      <select id="collection"></select>
+    </label>
+    <div id="reviewer-field" class="suite-project-selector topbar-field reviewer-field" hidden>
+      <label for="reviewer">Revisor</label>
+      <div class="reviewer-control">
+        <select id="reviewer" aria-label="Revisor actiu">
+          <option value="">Selecciona el teu nom</option>
+        </select>
+        <button id="reviewer-open" class="compact-icon-button" type="button" title="Afig un revisor" aria-label="Afig un revisor">+</button>
+        <button id="reviewer-remove" class="compact-icon-button danger" type="button" title="Elimina el revisor seleccionat" aria-label="Elimina el revisor seleccionat">×</button>
+      </div>
+    </div>
+    <nav id="workbench-navigation" class="tool-navigation" aria-label="Navegació entre eines" hidden>
+      <a id="execution-link" href="/segment"><svg class="ui-icon" aria-hidden="true"><use href="#icon-settings"></use></svg><span>Configuració</span></a>
+      <a id="review-link" class="active" href="/review" aria-current="page"><svg class="ui-icon" aria-hidden="true"><use href="#icon-review"></use></svg><span>Revisió</span></a>
+      <a id="analysis-link" href="/analysis"><svg class="ui-icon" aria-hidden="true"><use href="#icon-analysis"></use></svg><span>Anàlisi</span></a>
+    </nav>
+    <div id="imagery" class="imagery-source">Imatgeria de referència no configurada</div>
+  </header>
+  <main>
+    <section class="map-shell">
+      <div id="map" aria-label="Mapa de revisió d’instal·lacions"></div>
+      <div id="overview-map" aria-label="Mapa de context a escala configurable" hidden></div>
+      <label class="overview-scale-control" hidden>
+        <span>Context</span>
+        <select id="overview-scale" aria-label="Escala del mapa de context respecte del detall">
+          <option value="2">2×</option>
+          <option value="4" selected>4×</option>
+          <option value="6">6×</option>
+          <option value="8">8×</option>
+        </select>
+      </label>
+      <div id="busy" class="busy-indicator" role="status" aria-live="assertive" hidden>
+        <i aria-hidden="true"></i><span id="busy-label">Desant al GeoPackage…</span>
+      </div>
+      <div class="map-inspection-controls">
+      <nav class="map-view-controls leaflet-bar" aria-label="Controls de vista">
+        <button id="previous-view" class="map-view-button" type="button" title="Vista anterior" aria-label="Torna a la vista anterior">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8v4l2 2M3.05 11a9 9 0 1 1 .5 4m-.5 5v-5h5"/></svg>
+        </button>
+        <button id="fit-current" class="map-view-button" type="button" title="Ajusta les màscares seleccionades" aria-label="Ajusta la vista a les màscares seleccionades" aria-pressed="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V6a2 2 0 0 1 2-2h2M4 16v2a2 2 0 0 0 2 2h2M16 4h2a2 2 0 0 1 2 2v2M16 20h2a2 2 0 0 0 2-2v-2M8 11a3 3 0 1 0 6 0 3 3 0 0 0-6 0M16 16l-2.5-2.5"/></svg>
+        </button>
+        <button id="fit-chips" class="map-view-button" type="button" title="Ajusta els xips" aria-label="Ajusta la vista als xips" aria-pressed="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 11a1 1 0 1 0 0 2 1 1 0 1 0 0-2M4 8V6a2 2 0 0 1 2-2h2M4 16v2a2 2 0 0 0 2 2h2M16 4h2a2 2 0 0 1 2 2v2M16 20h2a2 2 0 0 0 2-2v-2"/></svg>
+        </button>
+        <button id="box-zoom" class="map-view-button" type="button" title="Zoom per caixa" aria-label="Dibuixa una caixa per ajustar la vista" aria-pressed="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 13v4M13 15h4M15 15m-5 0a5 5 0 1 0 10 0 5 5 0 1 0-10 0M22 22l-3-3M6 18H5a2 2 0 0 1-2-2v-1M3 11v-1M3 6V5a2 2 0 0 1 2-2h1M10 3h1M15 3h1a2 2 0 0 1 2 2v1"/></svg>
+        </button>
+        <button id="split-view" class="map-view-button" type="button" title="Vista partida: detall i context" aria-label="Activa la vista partida amb un mapa de context a escala configurable" aria-pressed="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1M12 4v16M8 12h.01M16 12h.01"/></svg>
+        </button>
+        <button id="toggle-mask-summary" class="map-view-button" type="button" title="Mostra o oculta la taula de la màscara activa" aria-label="Mostra o oculta la taula de la màscara activa" aria-controls="active-mask-summary" aria-expanded="true" aria-pressed="true">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="1"/><path d="M3 9h18M3 14h18M10 9v11"/></svg>
+        </button>
+      </nav>
+      <section id="active-mask-summary" class="active-mask-summary" aria-label="Dades de la màscara activa" tabindex="0">
+        <h2>Màscara activa</h2>
+        <table><tbody id="active-mask-data" aria-live="polite"></tbody></table>
+      </section>
+      </div>
+      <nav class="selection-bar" aria-label="Navegació i selecció">
+        <button id="previous" class="action-button quiet" type="button" aria-keyshortcuts="ArrowLeft">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
+          <span>Anterior</span><kbd>Left</kbd>
+        </button>
+        <button id="next" class="action-button quiet" type="button" aria-keyshortcuts="ArrowRight">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
+          <span>Següent</span><kbd>Right</kbd>
+        </button>
+        <span class="action-divider" aria-hidden="true"></span>
+        <button id="multi-select" class="action-button selection-action" type="button" aria-keyshortcuts="Control" aria-pressed="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15.94 13.39-1.16-1.17 3.11-2.09a1.2 1.2 0 0 0-.31-2.23L4 4l3.9 13.56a1.2 1.2 0 0 0 2.23.31l2.09-3.09 1.23 1.23M16 19h6M19 16v6"/></svg>
+          <span>Selecció múltiple</span><kbd>Ctrl</kbd>
+        </button>
+        <button id="box-select" class="action-button selection-action" type="button" aria-keyshortcuts="Shift" aria-pressed="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 11V9a2 2 0 0 0-2-2H9a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2M13 13l9 3-4 2-2 4zM3 3h.01M7 3h.01M11 3h.01M15 3h.01M3 7h.01M3 11h.01M3 15h.01"/></svg>
+          <span>Selecció en caixa</span><kbd>Shift</kbd>
+        </button>
+        <output id="selection-count" class="selection-count" aria-live="polite">1 seleccionada</output>
+      </nav>
+      <nav class="edit-bar" aria-label="Decisions i edició">
+        <button id="accept" class="action-button primary" type="button" aria-keyshortcuts="Enter">
+          <svg class="validation-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8 12 2.5 2.5L16 9"/></svg>
+          <span>Accepta</span><kbd>Enter</kbd>
+        </button>
+        <button id="remove" class="action-button danger" type="button" aria-keyshortcuts="Delete">
+          <svg class="validation-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8.5 8.5 7 7M15.5 8.5l-7 7"/></svg>
+          <span>Descarta</span><kbd>Delete</kbd>
+        </button>
+        <button id="doubt" class="action-button doubt" type="button">
+          <svg class="validation-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.8 9a2.4 2.4 0 0 1 4.6.9c0 1.8-2.4 2.1-2.4 3.8M12 17.5h.01"/></svg>
+          <span>Dubte</span>
+        </button>
+        <button id="undo" class="action-button" type="button" aria-keyshortcuts="Control+Z">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 8H4V3M4.5 7.5A8.5 8.5 0 1 1 4 15"/></svg>
+          <span>Desfés</span><kbd>Ctrl+Z</kbd>
+        </button>
+        <button id="edit" class="action-button" type="button">
+          <svg id="edit-pencil-icon" class="review-badge review-status-accepted review-origin-edited" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M8.4 14.2 14.6 8l2.4 2.4-6.2 6.2-3.2.8.8-3.2Z"/></svg>
+          <svg id="edit-save-icon" viewBox="0 0 24 24" aria-hidden="true" hidden><path d="M5 3h12l2 2v16H5zM8 3v6h8V3M8 21v-7h8v7"/></svg>
+          <span id="edit-label">Edita</span>
+        </button>
+        <button id="draw" class="action-button" type="button">
+          <svg id="draw-manual-icon" class="review-badge review-status-accepted review-origin-manual" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 7v10M7 12h10"/></svg>
+          <span id="draw-label">Crea nova</span>
+        </button>
+      </nav>
+    </section>
+    <aside class="inspector">
+      <div class="tabs" role="tablist" aria-label="Informació de revisió">
+        <button id="work-tab" role="tab" aria-selected="true" aria-controls="work-panel" type="button">Revisió</button>
+        <button id="metadata-tab" role="tab" aria-selected="false" aria-controls="metadata-panel" type="button">Metadades</button>
+      </div>
+      <section id="work-panel" class="tab-panel" role="tabpanel" aria-labelledby="work-tab">
+        <section class="inspector-section navigation-section" aria-label="Accés a màscares">
+          <form id="goto-form" class="goto-form">
+            <div class="goto-heading">
+              <label for="goto-input" class="section-label">Anar a…</label>
+              <output id="counter" class="sidebar-counter" aria-live="polite">Sense elements</output>
+            </div>
+            <div class="goto-control">
+              <input id="goto-input" type="search" autocomplete="off" placeholder="Posició o ID de màscara">
+              <button id="goto-submit" type="submit" title="Anar a la màscara" aria-label="Anar a la màscara">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+              </button>
+            </div>
+            <small>Posició dins del filtre actual o ID complet/parcial.</small>
+            <div class="current-mask-context" aria-live="polite">
+              <span class="current-mask-label">Màscara actual</span>
+              <div id="current-id" class="current-id">Cap màscara seleccionada</div>
+            </div>
+          </form>
+        </section>
+        <section class="inspector-section human-review-section" aria-label="Revisió">
+          <p class="section-label">Revisió</p>
+          <label class="filter-field section-filter">
+            <span>Filtra per revisió</span>
+            <div class="filter-control">
+              <svg class="filter-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16l-6.5 7v5l-3 2v-7L4 5Z"/></svg>
+              <select id="status-filter" aria-label="Filtra per revisió">
+                <option value="all">Totes</option>
+                <option value="pending">Pendents</option>
+                <option value="accepted">Acceptades</option>
+                <option value="removed">Descartades</option>
+                <option value="edited">Editades</option>
+                <option value="manual">Creades manualment</option>
+                <option value="doubt">Amb dubtes</option>
+              </select>
+            </div>
+          </label>
+          <div id="state" class="state">Selecciona una col·lecció</div>
+          <div class="decision-legend" aria-label="Llegenda de la revisió">
+            <span><i class="decision accepted">✓</i><b>Acceptada</b></span>
+            <span><i class="decision removed">×</i><b>Descartada</b></span>
+            <span><i class="decision doubt">?</i><b>Dubte</b></span>
+            <span><i class="decision pending">?</i><b>Pendent</b></span>
+          </div>
+          <div class="decision-legend provenance-legend" aria-label="Llegenda de l’origen de la geometria">
+            <span>
+              <i class="review-legend-icon"><svg class="review-badge review-status-accepted review-origin-edited" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M8.4 14.2 14.6 8l2.4 2.4-6.2 6.2-3.2.8.8-3.2Z"/></svg></i>
+              <b>Editada</b>
+            </span>
+            <span>
+              <i class="review-legend-icon"><svg class="review-badge review-status-accepted review-origin-manual" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 7v10M7 12h10"/></svg></i>
+              <b>Creada manualment</b>
+            </span>
+          </div>
+        </section>
+        <section id="proposal-section" class="inspector-section proposal-section" aria-label="Propostes geomètriques" hidden>
+          <p class="section-label">Les meues propostes geomètriques</p>
+          <p id="proposal-mode" class="proposal-mode"></p>
+          <div id="proposal-list" class="proposal-list"></div>
+        </section>
+        <section class="inspector-section automatic-review-section" aria-label="Confiança automàtica">
+          <p class="section-label">Confiança automàtica</p>
+          <label class="filter-field section-filter">
+            <span>Filtra per model de màscara</span>
+            <div class="filter-control">
+              <svg class="filter-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16l-6.5 7v5l-3 2v-7L4 5Z"/></svg>
+              <select id="model-filter" aria-label="Filtra per model de màscara" title="Model que origina la geometria representant; els models de suport i validació no s’hi inclouen">
+                <option value="all">Tots els models</option>
+                <option value="none">Sense model</option>
+              </select>
+            </div>
+          </label>
+          <label class="filter-field section-filter">
+            <span>Filtra per confiança</span>
+            <div class="filter-control">
+              <svg class="filter-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16l-6.5 7v5l-3 2v-7L4 5Z"/></svg>
+              <select id="grade-filter" aria-label="Filtra per confiança automàtica">
+                <option value="all">Tots</option>
+                <option value="green">Confiança alta</option>
+                <option value="orange">Confiança mitjana</option>
+                <option value="red">Confiança baixa</option>
+                <option value="none">Sense confiança</option>
+              </select>
+            </div>
+          </label>
+          <div id="automatic-state" class="state">Selecciona una col·lecció</div>
+          <div class="grade-legend" aria-label="Llegenda de la confiança automàtica">
+            <span><i class="grade green"></i>Confiança alta</span>
+            <span><i class="grade orange"></i>Confiança mitjana</span>
+            <span><i class="grade red"></i>Confiança baixa</span>
+          </div>
+        </section>
+        <section class="inspector-section" aria-label="Exportació">
+          <button id="export-reviewed" class="action-button" type="button" disabled>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg>
+            <span>Exporta revisades</span>
+          </button>
+          <p>GeoJSON de les màscares acceptades amb revisió final. Les propostes geomètriques pendents de consolidar no s’hi inclouen.</p>
+        </section>
+        <div id="message" role="status"></div>
+      </section>
+      <section id="metadata-panel" class="tab-panel" role="tabpanel" aria-labelledby="metadata-tab" hidden>
+        <p class="section-label">Imatgeria de referència</p>
+        <dl id="imagery-details" class="metadata-data"></dl>
+        <p class="section-label">Element</p>
+        <dl id="details" class="metadata-data"></dl>
+      </section>
+    </aside>
+  </main>
+  <dialog id="remove-dialog" class="doubt-dialog remove-dialog">
+    <form id="remove-form">
+      <p class="section-label">Motiu del descart</p>
+      <h2 id="remove-title">Descarta la màscara</h2>
+      <p id="remove-description">Selecciona un o més motius. Es desaran en anglès al GeoPackage.</p>
+      <fieldset class="remove-reasons" aria-describedby="remove-description">
+        <legend>Motius</legend>
+        <label><input type="checkbox" name="removal-reason" value="false_positive"><span>False positive</span></label>
+        <label><input type="checkbox" name="removal-reason" value="duplicate"><span>Duplicate</span></label>
+        <label><input type="checkbox" name="removal-reason" value="incorrect_segmentation"><span>Incorrect segmentation</span></label>
+        <label><input type="checkbox" name="removal-reason" value="partial_installation"><span>Partial installation</span></label>
+        <label><input type="checkbox" name="removal-reason" value="occluded_or_unclear"><span>Occluded or unclear</span></label>
+        <label><input type="checkbox" name="removal-reason" value="outside_area_of_interest"><span>Outside area of interest</span></label>
+        <label><input id="remove-other-toggle" type="checkbox" name="removal-reason" value="other"><span>Other</span></label>
+      </fieldset>
+      <label class="remove-other-field">
+        <span>Other reason</span>
+        <input id="remove-other-text" type="text" autocomplete="off" disabled placeholder="Describe the reason in English">
+      </label>
+      <p id="remove-error" class="dialog-error" role="alert"></p>
+      <div class="dialog-actions">
+        <button id="remove-confirm" class="dialog-danger" type="submit">Descarta</button>
+        <button id="remove-cancel" class="dialog-cancel" type="button">Cancel·la</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="reviewer-dialog" class="doubt-dialog reviewer-dialog" aria-labelledby="reviewer-dialog-title">
+    <form id="reviewer-form">
+      <p class="section-label">Equip de revisió</p>
+      <h2 id="reviewer-dialog-title">Afig un revisor</h2>
+      <p>El nou revisor rebrà totes les màscares de la ronda independent.</p>
+      <label>
+        <span>Nom</span>
+        <input id="reviewer-name" type="text" maxlength="120" autocomplete="name" placeholder="Nom del revisor" aria-label="Nom del nou revisor">
+      </label>
+      <p id="reviewer-error" class="dialog-error" role="alert"></p>
+      <div class="dialog-actions">
+        <button id="reviewer-add" type="submit">Afig</button>
+        <button id="reviewer-cancel" class="dialog-cancel" type="button">Cancel·la</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="doubt-dialog" class="doubt-dialog">
+    <form method="dialog">
+      <p class="section-label">Seguiment pendent</p>
+      <h2>Per què queda en dubte?</h2>
+      <p id="doubt-description">La màscara continuarà pendent i no entrarà en exports de treball revisat.</p>
+      <label>
+        <span>Nota opcional</span>
+        <textarea id="doubt-note" rows="3" placeholder="Què cal comprovar?"></textarea>
+      </label>
+      <div class="dialog-actions">
+        <button type="submit" value="documentation">Documentació</button>
+        <button type="submit" value="fieldwork">Treball de camp</button>
+        <button type="submit" value="general">Revisió general</button>
+        <button class="dialog-cancel" type="submit" value="">Cancel·la</button>
+      </div>
+    </form>
+  </dialog>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://unpkg.com/@geoman-io/leaflet-geoman-free@2.18.0/dist/leaflet-geoman.min.js"></script>
+  <script src="/static/review_logic.js?v=20261119.1"></script>
+  <script src="/static/app.js?v=20261119.1"></script>
+</body>
+</html>

@@ -1,0 +1,8 @@
+numpy==1.26.4
+opencv-python==4.10.0.84
+scipy==1.14.1
+transformers==4.46.3
+huggingface-hub==0.36.2
+timm==0.9.16
+ultralytics==8.3.202
+clip @ git+https://github.com/ultralytics/CLIP.git@a6238961f9fab312d99c7709f8c7485b3f9a9b50

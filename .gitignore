@@ -1,0 +1,90 @@
+# =============================================================================
+# Python
+# =============================================================================
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.pytest_cache/
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Jupyter
+.ipynb_checkpoints/
+
+# IDE
+.vscode/
+.idea/
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# =============================================================================
+# Logs
+# =============================================================================
+*.log
+logs/
+
+# =============================================================================
+# Sandbox (temporary work, NOT versioned)
+# =============================================================================
+sandbox/
+
+# Persistent projects: keep configuration, ignore generated work and results
+projects/*/sandbox/
+projects/*/dist/
+# Ignore runtime generated under the retired pre-sandbox layout.
+projects/*/cache/
+projects/*/runs/
+projects/*/data/orthophotos/*
+!projects/*/data/orthophotos/.gitkeep
+
+# =============================================================================
+# Dist outputs (version selectively)
+# =============================================================================
+dist/masks/**/*.geojson
+dist/masks/**/*.yaml
+dist/masks/**/*.csv
+
+# Keep structure
+!dist/masks/
+!dist/masks/merged/
+!dist/masks/.gitkeep
+
+# =============================================================================
+# Large data files (keep in res/ or external storage)
+# =============================================================================
+*.gpkg
+*.gpkg-wal
+*.gpkg-shm
+
+# Local imagery formats may be very large. Curated exceptions stay explicit.
+projects/*/data/orthophotos/**/*.tif
+projects/*/data/orthophotos/**/*.tiff
+projects/*/data/orthophotos/**/*.jp2
+projects/*/data/orthophotos/**/*.vrt
+projects/*/data/orthophotos/**/*.img
+projects/*/data/orthophotos/**/*.ovr
+projects/*/data/orthophotos/**/*.aux.xml
+
+# The curated point seeds are a small, required project resource.
+!res/data/gpkg/
+!res/data/gpkg/prosumers-tgn-photointerpretation-2024.gpkg
+
+# =============================================================================
+# Temporary files
+# =============================================================================
+tmp/
+temp/
+*.tmp
+
+# =============================================================================
+# Model weights (downloaded to sandbox/models/)
+# =============================================================================
+sandbox/models/**/*.pt
+sandbox/models/**/*.pth
+sandbox/models/**/*.onnx

@@ -1,0 +1,17 @@
+schema_version: 1
+test:
+  id: five-seed
+  description: Cinc llavors reproduibles de Tarragona per validar la font provincial.
+overrides: {}
+selection:
+  count: 5
+  strategy: random
+  stratify_by: null
+  random_seed: 20260823
+  source_fids: []
+  filters: {}
+run:
+  run_id: five-seed
+  prepare_only: false
+  overwrite: false
+  visual_limit: 5

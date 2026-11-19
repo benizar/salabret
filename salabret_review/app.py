@@ -1,0 +1,697 @@
+"""Optional FastAPI application for the browser review interface."""
+
+from __future__ import annotations
+
+from contextlib import asynccontextmanager
+from contextvars import ContextVar
+from pathlib import Path
+from typing import Any, AsyncIterator, Iterable
+
+from shapely.geometry import shape
+
+from .catalog import WorkspaceCatalog
+from .models import ImportItem
+from .repository import (
+    GeoPackageReviewRepository,
+    ItemNotFoundError,
+    ReviewRepositoryError,
+    VersionConflictError,
+)
+from .service import ReviewService
+from .workspace import evidence_feature_collection, list_evidence_layers
+
+try:
+    from fastapi import Body, FastAPI, Query, Request
+    from fastapi.responses import FileResponse, JSONResponse
+    from fastapi.staticfiles import StaticFiles
+    from starlette.middleware.gzip import GZipMiddleware
+except ImportError:  # pragma: no cover - exercised in dependency-light installs
+    FastAPI = None  # type: ignore[assignment,misc]
+
+
+def _collection_json(collection) -> dict[str, Any]:
+    return {
+        "collection_id": collection.collection_id,
+        "name": collection.name,
+        "working_crs": collection.working_crs,
+        "wms": collection.wms,
+        "purpose": collection.purpose,
+        "created_at": collection.created_at,
+        "review_policy": collection.review_policy,
+    }
+
+
+def _event_json(event) -> dict[str, Any]:
+    return {
+        "event_id": event.event_id,
+        "collection_id": event.collection_id,
+        "item_id": event.item_id,
+        "action": event.action,
+        "version": event.version,
+        "payload": event.payload,
+        "created_at": event.created_at,
+        "actor_reviewer_id": event.actor_reviewer_id,
+        "assignment_id": event.assignment_id,
+    }
+
+
+def _reviewer_json(reviewer) -> dict[str, Any]:
+    return {
+        "reviewer_id": reviewer.reviewer_id,
+        "display_name": reviewer.display_name,
+        "active": reviewer.active,
+        "created_at": reviewer.created_at,
+    }
+
+
+def _version(payload: dict[str, Any]) -> int:
+    if "version" not in payload:
+        raise ValueError("version is required")
+    try:
+        version = int(payload["version"])
+    except (TypeError, ValueError) as error:
+        raise ValueError("version must be an integer") from error
+    if version < 1:
+        raise ValueError("version must be at least 1")
+    return version
+
+
+def _item_versions(payload: dict[str, Any]) -> list[tuple[str, int]]:
+    items = payload.get("items")
+    if not isinstance(items, list) or not items:
+        raise ValueError("items must be a non-empty list")
+    selected = []
+    for item in items:
+        if not isinstance(item, dict):
+            raise ValueError("Every selected item must be an object")
+        item_id = str(item.get("item_id", "")).strip()
+        if not item_id:
+            raise ValueError("Every selected item requires item_id")
+        selected.append((item_id, _version(item)))
+    return selected
+
+
+def _geometry(payload: dict[str, Any]):
+    if not isinstance(payload.get("geometry"), dict):
+        raise ValueError("geometry is required")
+    return shape(payload["geometry"])
+
+
+def _create_application(
+    catalog: WorkspaceCatalog,
+    *,
+    static_dir: Path | None = None,
+    direct_repository: GeoPackageReviewRepository | None = None,
+    index_path: str = "/",
+) -> Any:
+    """Create a FastAPI app backed by a portable workspace catalog."""
+    if FastAPI is None:
+        raise RuntimeError(
+            "FastAPI is optional; install fastapi and uvicorn to run review UI"
+        )
+    active_workspace_id: ContextVar[str | None] = ContextVar(
+        "active_review_workspace",
+        default=None,
+    )
+
+    def current_handle():
+        workspace_id = active_workspace_id.get()
+        return (
+            catalog.open(workspace_id)
+            if workspace_id is not None
+            else catalog.open_unscoped()
+        )
+
+    def request_reviewer_id(request: Request) -> str:
+        reviewer_id = request.headers.get("X-Reviewer-ID", "").strip()
+        if not reviewer_id:
+            raise ValueError("Select a reviewer before loading assigned work")
+        return reviewer_id
+
+    class RepositoryProxy:
+        def __getattr__(self, name: str) -> Any:
+            return getattr(current_handle().repository, name)
+
+    class ServiceProxy:
+        def __getattr__(self, name: str) -> Any:
+            return getattr(current_handle().service, name)
+
+    repository = RepositoryProxy()
+    service = ServiceProxy()
+    assets = static_dir or Path(__file__).with_name("static")
+
+    @asynccontextmanager
+    async def lifespan(_application: Any) -> AsyncIterator[None]:
+        yield
+        catalog.flush_open_repositories()
+
+    app = FastAPI(title="salabret review", version="1", lifespan=lifespan)
+    app.add_middleware(GZipMiddleware, minimum_size=1000, compresslevel=5)
+    app.state.catalog = catalog
+    if direct_repository is not None:
+        app.state.repository = direct_repository
+        app.state.service = ReviewService(direct_repository)
+    app.mount("/static", StaticFiles(directory=assets), name="static")
+
+    @app.middleware("http")
+    async def prevent_ui_asset_cache(request: Request, call_next: Any) -> Any:
+        """Scope API requests and prevent stale browser application assets."""
+        original_path = str(request.scope["path"])
+        token = None
+        parts = original_path.split("/")
+        if len(parts) >= 5 and parts[1:3] == ["api", "workspaces"]:
+            token = active_workspace_id.set(parts[3])
+            request.scope["path"] = f"/api/{'/'.join(parts[4:])}"
+        try:
+            response = await call_next(request)
+        finally:
+            if token is not None:
+                active_workspace_id.reset(token)
+            request.scope["path"] = original_path
+        if original_path == index_path or original_path.startswith("/static/"):
+            response.headers["Cache-Control"] = "no-store"
+        return response
+
+    @app.exception_handler(ItemNotFoundError)
+    async def not_found_handler(
+        request: Request,
+        error: ItemNotFoundError,
+    ) -> JSONResponse:
+        return JSONResponse(status_code=404, content={"detail": str(error)})
+
+    @app.exception_handler(VersionConflictError)
+    async def conflict_handler(
+        request: Request,
+        error: VersionConflictError,
+    ) -> JSONResponse:
+        return JSONResponse(
+            status_code=409,
+            content={
+                "detail": str(error),
+                "expected_version": error.expected,
+                "current_version": error.actual,
+            },
+        )
+
+    @app.exception_handler(ValueError)
+    async def value_error_handler(
+        request: Request,
+        error: ValueError,
+    ) -> JSONResponse:
+        return JSONResponse(status_code=422, content={"detail": str(error)})
+
+    @app.exception_handler(ReviewRepositoryError)
+    async def repository_error_handler(
+        request: Request,
+        error: ReviewRepositoryError,
+    ) -> JSONResponse:
+        return JSONResponse(status_code=409, content={"detail": str(error)})
+
+    @app.get(index_path, include_in_schema=False)
+    def index() -> FileResponse:
+        return FileResponse(assets / "index.html")
+
+    @app.get("/api/workspaces")
+    def list_workspaces() -> list[dict[str, Any]]:
+        return [item.as_dict() for item in catalog.list_workspaces()]
+
+    @app.get("/api/workspaces/{workspace_id}")
+    def get_workspace(workspace_id: str) -> dict[str, Any]:
+        return catalog.get_descriptor(workspace_id).as_dict()
+
+    @app.get("/api/collections")
+    def list_collections() -> list[dict[str, Any]]:
+        return [_collection_json(item) for item in repository.list_collections()]
+
+    @app.get("/api/reviewers")
+    def list_reviewers() -> list[dict[str, Any]]:
+        return [_reviewer_json(item) for item in repository.list_reviewers()]
+
+    @app.post("/api/reviewers", status_code=201)
+    def create_reviewer(payload: dict[str, Any] = Body(...)) -> dict[str, Any]:
+        return _reviewer_json(
+            service.create_reviewer(str(payload.get("display_name", "")))
+        )
+
+    @app.delete("/api/reviewers/{reviewer_id}")
+    def delete_reviewer(reviewer_id: str) -> dict[str, str]:
+        service.delete_reviewer(reviewer_id)
+        return {"reviewer_id": reviewer_id, "status": "deleted"}
+
+    @app.get("/api/evidence/layers")
+    def evidence_layers() -> list[str]:
+        return list_evidence_layers(repository.path)
+
+    @app.get("/api/evidence/{layer}")
+    def evidence_layer(
+        layer: str,
+        minx: float | None = Query(default=None),
+        miny: float | None = Query(default=None),
+        maxx: float | None = Query(default=None),
+        maxy: float | None = Query(default=None),
+        sample_id: list[str] = Query(default=[]),
+    ) -> dict[str, object]:
+        values = (minx, miny, maxx, maxy)
+        if any(value is None for value in values) and any(
+            value is not None for value in values
+        ):
+            raise ValueError("Evidence bbox requires minx, miny, maxx, and maxy")
+        bbox = (
+            None
+            if all(value is None for value in values)
+            else tuple(float(value) for value in values if value is not None)
+        )
+        return evidence_feature_collection(
+            repository.path,
+            layer,
+            bbox_wgs84=bbox,  # type: ignore[arg-type]
+            sample_ids=set(sample_id) or None,
+        )
+
+    @app.post("/api/collections", status_code=201)
+    def create_collection(
+        payload: dict[str, Any] = Body(...),
+    ) -> dict[str, Any]:
+        collection = service.create_collection(
+            str(payload.get("name", "")),
+            working_crs=str(payload.get("working_crs", "")),
+            wms=payload.get("wms") or {},
+            collection_id=payload.get("collection_id"),
+            purpose=str(payload.get("purpose", "mask_output")),
+        )
+        return _collection_json(collection)
+
+    @app.get("/api/collections/{collection_id}")
+    def get_collection(collection_id: str) -> dict[str, Any]:
+        return _collection_json(repository.get_collection(collection_id))
+
+    @app.get("/api/collections/{collection_id}/workflow")
+    def workflow_summary(collection_id: str) -> dict[str, Any]:
+        return repository.workflow_summary(collection_id)
+
+    @app.post("/api/collections/{collection_id}/workflow")
+    def configure_workflow(
+        collection_id: str,
+        payload: dict[str, Any] = Body(...),
+    ) -> dict[str, Any]:
+        reviewer_ids = payload.get("reviewer_ids")
+        if not isinstance(reviewer_ids, list):
+            raise ValueError("reviewer_ids must be a list")
+        service.configure_review_workflow(
+            collection_id,
+            [str(value) for value in reviewer_ids],
+        )
+        return repository.workflow_summary(collection_id)
+
+    @app.get("/api/collections/{collection_id}/review-queue")
+    def reviewer_queue(collection_id: str, request: Request) -> JSONResponse:
+        reviewer_id = request_reviewer_id(request)
+        return JSONResponse(
+            content=service.reviewer_feature_collection(
+                collection_id,
+                reviewer_id,
+            )
+        )
+
+    @app.post("/api/collections/{collection_id}/reviews/batch")
+    def submit_reviews(
+        collection_id: str,
+        request: Request,
+        payload: dict[str, Any] = Body(...),
+    ) -> JSONResponse:
+        reviewer_id = request_reviewer_id(request)
+        items = payload.get("items")
+        if not isinstance(items, list):
+            raise ValueError("items must be a list")
+        return JSONResponse(
+            content=service.submit_reviews(
+                collection_id,
+                reviewer_id,
+                [dict(value) for value in items],
+                decision=str(payload.get("decision", "")),
+                reason=(
+                    str(payload["reason"])
+                    if payload.get("reason") is not None
+                    else None
+                ),
+                category=(
+                    str(payload["category"])
+                    if payload.get("category") is not None
+                    else None
+                ),
+                note=(
+                    str(payload["note"])
+                    if payload.get("note") is not None
+                    else None
+                ),
+            )
+        )
+
+    @app.post("/api/collections/{collection_id}/items/import", status_code=201)
+    def import_items(
+        collection_id: str,
+        payload: dict[str, Any] = Body(...),
+    ) -> dict[str, Any]:
+        document = payload.get("geojson", payload)
+        source_crs = payload.get("source_crs")
+        if not source_crs:
+            raise ValueError("source_crs is required for import")
+        if document.get("type") != "FeatureCollection":
+            raise ValueError("Expected a GeoJSON FeatureCollection")
+        items = []
+        for index, feature in enumerate(document.get("features", [])):
+            properties = dict(feature.get("properties") or {})
+            item_id = feature.get("id") or properties.get("id") or str(index)
+            items.append(
+                ImportItem(
+                    item_id=str(item_id),
+                    geometry=_geometry(feature),
+                    properties=properties,
+                    source_id=str(item_id),
+                )
+            )
+        imported = service.import_items(
+            collection_id,
+            items,
+            source_crs=str(source_crs),
+        )
+        return service.feature_collection(collection_id, imported)
+
+    @app.post("/api/collections/{collection_id}/items/manual", status_code=201)
+    def create_manual(
+        collection_id: str,
+        request: Request,
+        payload: dict[str, Any] = Body(...),
+    ) -> dict[str, Any]:
+        if not payload.get("crs"):
+            raise ValueError("crs is required for manual geometry")
+        if repository.get_collection(collection_id).review_policy != "single":
+            proposal = service.propose_new_geometry(
+                collection_id,
+                request_reviewer_id(request),
+                _geometry(payload),
+                geometry_crs=str(payload["crs"]),
+                properties=dict(payload.get("properties") or {}),
+            )
+            return service.geometry_proposal_feature_collection(
+                collection_id,
+                [proposal],
+            )["features"][0]
+        item = service.create_manual(
+            collection_id,
+            _geometry(payload),
+            geometry_crs=str(payload["crs"]),
+            properties=dict(payload.get("properties") or {}),
+        )
+        return service.feature_collection(collection_id, [item])["features"][0]
+
+    @app.get("/api/collections/{collection_id}/items")
+    def list_items(
+        collection_id: str,
+        decision: str | None = Query(default=None),
+        review_state: str | None = Query(default=None),
+    ) -> Any:
+        items = repository.list_items(
+            collection_id,
+            decision=decision,
+            review_state=review_state,
+        )
+        return JSONResponse(
+            content=service.feature_collection(collection_id, items)
+        )
+
+    @app.get("/api/collections/{collection_id}/items/{item_id}")
+    def get_item(collection_id: str, item_id: str) -> dict[str, Any]:
+        item = repository.get_item(collection_id, item_id)
+        return service.feature_collection(collection_id, [item])["features"][0]
+
+    @app.put("/api/collections/{collection_id}/items/batch/geometry")
+    def edit_geometries(
+        collection_id: str,
+        request: Request,
+        payload: dict[str, Any] = Body(...),
+    ) -> dict[str, Any]:
+        if not payload.get("crs"):
+            raise ValueError("crs is required for edited geometries")
+        selected = _item_versions(payload)
+        raw_items = payload["items"]
+        if repository.get_collection(collection_id).review_policy != "single":
+            proposals = service.propose_geometry_edits(
+                collection_id,
+                request_reviewer_id(request),
+                [
+                    (item_id, version, _geometry(raw_item))
+                    for (item_id, version), raw_item in zip(
+                        selected,
+                        raw_items,
+                        strict=True,
+                    )
+                ],
+                geometry_crs=str(payload["crs"]),
+            )
+            return service.geometry_proposal_feature_collection(
+                collection_id,
+                proposals,
+            )
+        edited = service.edit_geometries(
+            collection_id,
+            [
+                (item_id, version, _geometry(raw_item))
+                for (item_id, version), raw_item in zip(
+                    selected,
+                    raw_items,
+                    strict=True,
+                )
+            ],
+            geometry_crs=str(payload["crs"]),
+        )
+        return service.feature_collection(collection_id, edited)
+
+    @app.get("/api/collections/{collection_id}/geometry-proposals")
+    def geometry_proposals(
+        collection_id: str,
+        request: Request,
+        mine: bool = Query(default=True),
+        state: str | None = Query(default=None),
+    ) -> dict[str, Any]:
+        reviewer_id = request_reviewer_id(request) if mine else None
+        proposals = repository.list_geometry_proposals(
+            collection_id,
+            reviewer_id=reviewer_id,
+            state=state,
+        )
+        return service.geometry_proposal_feature_collection(
+            collection_id,
+            proposals,
+        )
+
+    @app.post(
+        "/api/collections/{collection_id}/geometry-proposals/{proposal_id}/accept"
+    )
+    def accept_geometry_proposal(
+        collection_id: str,
+        proposal_id: str,
+        request: Request,
+    ) -> dict[str, Any]:
+        proposal = service.resolve_geometry_proposal(
+            collection_id,
+            proposal_id,
+            request_reviewer_id(request),
+            accept=True,
+        )
+        return service.geometry_proposal_feature_collection(
+            collection_id,
+            [proposal],
+        )["features"][0]
+
+    @app.post(
+        "/api/collections/{collection_id}/geometry-proposals/{proposal_id}/reject"
+    )
+    def reject_geometry_proposal(
+        collection_id: str,
+        proposal_id: str,
+        request: Request,
+    ) -> dict[str, Any]:
+        proposal = service.resolve_geometry_proposal(
+            collection_id,
+            proposal_id,
+            request_reviewer_id(request),
+            accept=False,
+        )
+        return service.geometry_proposal_feature_collection(
+            collection_id,
+            [proposal],
+        )["features"][0]
+
+    @app.post("/api/collections/{collection_id}/items/batch/undo")
+    def undo_items(
+        collection_id: str,
+        payload: dict[str, Any] = Body(...),
+    ) -> dict[str, Any]:
+        items = service.undo_many(collection_id, _item_versions(payload))
+        return service.feature_collection(collection_id, items)
+
+    @app.post("/api/collections/{collection_id}/items/batch/{action}")
+    def review_items(
+        collection_id: str,
+        action: str,
+        payload: dict[str, Any] = Body(...),
+    ) -> dict[str, Any]:
+        items = service.review_many(
+            collection_id,
+            _item_versions(payload),
+            action=action,
+            reason=(
+                str(payload["reason"])
+                if payload.get("reason") is not None
+                else None
+            ),
+            category=(
+                str(payload["category"])
+                if payload.get("category") is not None
+                else None
+            ),
+            note=(
+                str(payload["note"])
+                if payload.get("note") is not None
+                else None
+            ),
+        )
+        return service.feature_collection(collection_id, items)
+
+    @app.post("/api/collections/{collection_id}/items/{item_id}/accept")
+    def accept_item(
+        collection_id: str,
+        item_id: str,
+        payload: dict[str, Any] = Body(...),
+    ) -> dict[str, Any]:
+        item = service.accept(
+            collection_id,
+            item_id,
+            expected_version=_version(payload),
+        )
+        return service.feature_collection(collection_id, [item])["features"][0]
+
+    @app.post("/api/collections/{collection_id}/items/{item_id}/remove")
+    def remove_item(
+        collection_id: str,
+        item_id: str,
+        payload: dict[str, Any] = Body(...),
+    ) -> dict[str, Any]:
+        item = service.remove(
+            collection_id,
+            item_id,
+            reason=str(payload.get("reason", "")),
+            expected_version=_version(payload),
+        )
+        return service.feature_collection(collection_id, [item])["features"][0]
+
+    @app.post("/api/collections/{collection_id}/items/{item_id}/restore")
+    def restore_item(
+        collection_id: str,
+        item_id: str,
+        payload: dict[str, Any] = Body(...),
+    ) -> dict[str, Any]:
+        item = service.restore(
+            collection_id,
+            item_id,
+            expected_version=_version(payload),
+        )
+        return service.feature_collection(collection_id, [item])["features"][0]
+
+    @app.post("/api/collections/{collection_id}/items/{item_id}/follow-up")
+    def flag_item_for_follow_up(
+        collection_id: str,
+        item_id: str,
+        payload: dict[str, Any] = Body(...),
+    ) -> dict[str, Any]:
+        item = service.flag_for_follow_up(
+            collection_id,
+            item_id,
+            category=str(payload.get("category", "")),
+            note=(
+                str(payload["note"])
+                if payload.get("note") is not None
+                else None
+            ),
+            expected_version=_version(payload),
+        )
+        return service.feature_collection(collection_id, [item])["features"][0]
+
+    @app.put("/api/collections/{collection_id}/items/{item_id}/geometry")
+    def edit_geometry(
+        collection_id: str,
+        item_id: str,
+        payload: dict[str, Any] = Body(...),
+    ) -> dict[str, Any]:
+        if not payload.get("crs"):
+            raise ValueError("crs is required for edited geometry")
+        item = service.edit_geometry(
+            collection_id,
+            item_id,
+            _geometry(payload),
+            geometry_crs=str(payload["crs"]),
+            expected_version=_version(payload),
+        )
+        return service.feature_collection(collection_id, [item])["features"][0]
+
+    @app.get("/api/collections/{collection_id}/events")
+    def list_events(
+        collection_id: str,
+        item_id: str | None = Query(default=None),
+    ) -> list[dict[str, Any]]:
+        return [
+            _event_json(event)
+            for event in repository.list_audit_events(
+                collection_id,
+                item_id=item_id,
+            )
+        ]
+
+    @app.get("/api/collections/{collection_id}/export.geojson")
+    def export_geojson(
+        collection_id: str,
+        reviewed_only: bool = Query(default=False),
+        overlap_area_tolerance: float = Query(default=0.0, ge=0.0),
+    ) -> dict[str, Any]:
+        return service.export_feature_collection(
+            collection_id,
+            reviewed_only=reviewed_only,
+            overlap_area_tolerance=overlap_area_tolerance,
+        )
+
+    return app
+
+
+def create_app(
+    workspace_path: Path,
+    *,
+    static_dir: Path | None = None,
+    index_path: str = "/",
+) -> Any:
+    """Create the backward-compatible app for one review GeoPackage."""
+    repository = GeoPackageReviewRepository(
+        Path(workspace_path),
+        defer_layer_sync=True,
+    )
+    catalog = WorkspaceCatalog.from_repository(repository)
+    return _create_application(
+        catalog,
+        static_dir=static_dir,
+        direct_repository=repository,
+        index_path=index_path,
+    )
+
+
+def create_catalog_app(
+    roots: Iterable[Path],
+    *,
+    static_dir: Path | None = None,
+    index_path: str = "/",
+) -> Any:
+    """Create an app that discovers portable review packages below roots."""
+    return _create_application(
+        WorkspaceCatalog(roots),
+        static_dir=static_dir,
+        index_path=index_path,
+    )

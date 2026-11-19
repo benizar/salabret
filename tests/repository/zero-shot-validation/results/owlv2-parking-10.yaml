@@ -1,0 +1,39 @@
+schema_version: 1
+experiment:
+  id: owlv2-parking-10
+  created_at: 2026-08-27T14:51:25Z
+  git_revision: 60ff58b52f66fd3e4d189669c6fb7ce440c760b0
+  working_tree_changes: true
+  interpretation: exploratory grouped-crop comparison, not precision or recall
+selection:
+  base_test: tests/repository/fifty-random/test.yaml
+  count: 10
+  strategy: random
+  random_seed: 20260823
+  source_file_sha256: 724a2d8d9c5a68ff82e886f5f02f9d6d35586c688376178a233f49e6071433af
+  analysis_units: 10
+proposals:
+  model: solarseg
+  raw_detections: 232
+  detections_after_nms: 86
+  groups: 54
+validator:
+  model: owlv2
+  model_revision: cfd3195ba4ea9592eec887ded089f4c08eff231d
+  device: cuda
+  confuser_added: parking lot
+  accepted_groups: 21
+  time_s: 115.21
+comparison:
+  baseline: tests/repository/zero-shot-validation/results/zero-shot-10.yaml
+  baseline_accepted_groups: 21
+  changed_decisions: 0
+  changed_owlv2_fields: 0
+  parking_dominant_groups: 0
+interpretation:
+  - Adding parking lot did not alter any OWLv2 score, label, ratio, or decision in this sample.
+  - This grouped-crop check does not evaluate OWLv2's independent full-chip evidence role.
+  - GroundingDINO, YOLO-World, and OmDet-Turbo should not receive another routine calibration run without a new hypothesis.
+artifact:
+  path: sandbox/repository-tests/fifty-random/model-comparisons/owlv2-parking-10
+  versioned: false

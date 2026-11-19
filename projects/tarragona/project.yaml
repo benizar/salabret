@@ -1,0 +1,210 @@
+schema_version: 1
+project:
+  slug: tarragona
+  name: Tarragona completa (totes les llavors)
+  description: Inventari fotovoltaic de totes les llavors de la font provincial de
+    Tarragona.
+paths:
+  cache_dir: sandbox/cache
+  model_cache_dir: repository://sandbox/models
+  output_dir: dist
+  test_output_dir: sandbox/tests
+pipeline:
+  source:
+    path: repository://res/data/gpkg/prosumers-tgn-photointerpretation-2024.gpkg
+    layer: pv_installations_2024
+    crs: EPSG:25831
+  imagery:
+    provider: ICGC
+    product: Ortofoto Territorial de Catalunya
+    year: 2024
+    attribution: Institut Cartografic i Geologic de Catalunya
+    license: CC-BY-4.0
+    published_at: 2025-07-10
+    terms_url: https://www.icgc.cat/condicions
+    source: icgc-ortho-2024
+    crs: EPSG:25831
+    resolution_m: 0.25
+    context_size_m: 128.0
+    minimum_coverage: 0.99
+    sources:
+    - type: coord_1k_wms
+      name: icgc-ortho-2024
+      service_url: https://geoserveis.icgc.cat/servei/catalunya/orto-territorial/wms
+      layer: ortofoto_25cm_color_2024
+      cache_root: repository://sandbox/imagery-cache
+      tile_resolution_m: 0.25
+      cache_revision: '2024'
+      crs: EPSG:25831
+      version: 1.3.0
+      connect_timeout_s: 10
+      read_timeout_s: 120
+      request_interval_s: 1.0
+      retry_total: 3
+      retry_backoff_factor_s: 1.0
+      retry_jitter_s: 0.5
+      max_width_px: 4096
+      max_height_px: 4096
+      offline: false
+      user_agent: salabret/0.1 (+https://github.com/benizar/salabret)
+      timeout_s: 120
+  parcels:
+    enabled: true
+    cache_dir: sandbox/parcel-cache
+    service_url: https://ovc.catastro.meh.es/INSPIRE/wfsCP.aspx
+    type_name: cp:CadastralParcel
+    query_buffer_m: 10.0
+    context_margin_m: 16.0
+    max_context_width_px: 8192
+    max_context_height_px: 8192
+    timeout_s: 60
+    request_interval_s: 1.0
+    retry_total: 6
+    retry_backoff_factor_s: 2.0
+    spatial_predicate: intersects
+    attribution: Dirección General del Catastro
+    license: CC-BY-4.0
+    name: Parcel·les cadastrals INSPIRE
+  buildings:
+    enabled: false
+    collection_url: https://api.icgc.cat/territorial/collections/construccions-rtt/items
+    filter: tipus='edi'
+    search_radius_m: 50
+    max_candidates: 3
+    timeout_s: 60
+  context_limits:
+    max_context_width_px: 8192
+    max_context_height_px: 8192
+  models:
+  - solarseg
+  - owlv2
+  model_roles:
+    proposal:
+    - solarseg
+    validator: []
+    evidence:
+    - owlv2
+  vocabulary:
+    positive_labels:
+    - regular rows of photovoltaic panels
+    - repeating grid of aligned solar modules
+    - solar panel array
+    negative_labels:
+    - building shadow
+    - roof shadow
+    - uniform dark roof
+    - skylight
+    - air conditioning equipment
+    - parking lot
+  model_settings:
+    solarseg:
+      score_threshold: 0.25
+      clear_proposal_score: 0.7
+      nms_iou_threshold: 0.5
+      image_size_px: 640
+      max_detections: 100
+    owlv2:
+      score_threshold: 0.1
+      nms_iou_threshold: 0.5
+    agademer:
+      score_threshold: 0.05
+      iou_threshold: 0.5
+      nms_iou_threshold: 0.5
+      image_size_px: 640
+      max_detections: 100
+    deeppvmapper:
+      mask_threshold: 0.5
+      minimum_component_pixels: 8
+      nms_iou_threshold: 0.5
+      max_detections: 100
+    groundingdino:
+      box_threshold: 0.2
+      text_threshold: 0.2
+      nms_iou_threshold: 0.5
+      half_precision: false
+      shortest_edge_px: 512
+      longest_edge_px: 768
+    yoloworld:
+      score_threshold: 0.1
+      nms_iou_threshold: 0.5
+      image_size_px: 640
+      max_detections: 100
+    omdet:
+      score_threshold: 0.2
+      nms_iou_threshold: 0.3
+      max_detections: 100
+  crop_profiles: {}
+  prompt_profile: baseline
+  segmenter: sam2
+  segmentation:
+    candidate_policy: accepted_only
+  proposal_validation:
+    enabled: false
+  seed_priority:
+    strategy: none
+    reliability_attribute: null
+    minimum_reliability: 0.8
+  agreement:
+    strategy: proposal_support
+    min_models: 2
+    iou_threshold: 0.3
+    strong_iou_threshold: 0.45
+    iom_threshold: 0.5
+    max_centroid_distance_m: 8
+    sam_box_padding_fraction: 0.05
+    sam_prompt_strategy: smallest_interior_detection
+    chip_edge_margin_px: 2
+  appearance_analysis:
+    luminance_bins: 10
+    saturation_bins: 10
+    light_luminance_threshold: 80
+    dark_luminance_threshold: 35
+    light_fraction_warning: 0.6
+    low_saturation_warning: 0.25
+    ring_fraction: 0.2
+    edge_gradient_threshold: 12
+  installation_grouping:
+    max_gap_m: 2
+  consolidation:
+    duplicates:
+      iou_threshold: 0.5
+      iom_threshold: 0.8
+      max_area_ratio: 4.0
+      min_intersection_area_m2: 0.0
+    installation_max_gap_m: 2
+  visualization:
+    max_cases: 50
+    dpi: 160
+    chip_guide_width_ratio: 0.8
+    chip_display_offset_m: 0.8
+  spatial_context:
+    enabled: false
+    name: Parcel·les cadastrals INSPIRE
+    spatial_predicate: intersects
+    buffer_m: 10.0
+    source:
+      type: local
+      layer: cp:CadastralParcel
+      attribution: Dirección General del Catastro
+      license: CC-BY-4.0
+      path: data/context/context.gpkg
+review:
+  overlap_area_tolerance_m2: 0.0
+  wms:
+    url: https://geoserveis.icgc.cat/servei/catalunya/orto-territorial/wms
+    layers: ortofoto_25cm_color_2024
+    version: 1.3.0
+    attribution: Institut Cartografic i Geologic de Catalunya
+selection:
+  count: null
+  strategy: source_order
+  stratify_by: null
+  random_seed: 0
+  source_fids: []
+  filters: {}
+run:
+  device: auto
+  operators:
+  - benizar
+  prepare_only: false
+  visual_limit: 50

@@ -1,0 +1,17 @@
+schema_version: 1
+test:
+  id: twenty-five-seed
+  description: Vint-i-cinc llavors reproduibles de Tarragona abans del run complet.
+overrides: {}
+selection:
+  count: 25
+  strategy: random
+  stratify_by: null
+  random_seed: 20260823
+  source_fids: []
+  filters: {}
+run:
+  run_id: twenty-five-seed
+  prepare_only: false
+  overwrite: false
+  visual_limit: 25

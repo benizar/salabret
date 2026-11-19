@@ -1,0 +1,11 @@
+.git
+.gitignore
+.pytest_cache
+__pycache__
+*.pyc
+dist
+sandbox
+res/qgis
+projects/*/cache
+projects/*/runs
+projects/*/data/orthophotos

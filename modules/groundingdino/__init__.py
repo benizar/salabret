@@ -1,0 +1,1 @@
+"""Grounding DINO detector configuration."""

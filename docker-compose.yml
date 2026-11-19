@@ -1,0 +1,28 @@
+x-segmentation: &segmentation
+  build:
+    context: .
+    network: host
+  image: salabret-segmentation
+  volumes:
+    - .:/app
+    - ./sandbox:/app/sandbox
+    - ./dist:/app/dist
+  ports:
+    - "127.0.0.1:8000:8000"
+  working_dir: /app
+  user: "${LOCAL_UID:-1000}:${LOCAL_GID:-1000}"
+  environment:
+    HOME: /tmp
+    HF_HOME: /app/sandbox/models/huggingface
+    MPLCONFIGDIR: /tmp/matplotlib
+    PYTEST_ADDOPTS: -p no:cacheprovider
+    YOLO_CONFIG_DIR: /app/sandbox/models/ultralytics
+  command: python -m salabret --help
+
+services:
+  segmentation:
+    <<: *segmentation
+    gpus: all
+
+  segmentation-cpu:
+    <<: *segmentation

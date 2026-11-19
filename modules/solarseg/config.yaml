@@ -1,0 +1,73 @@
+module: solarseg
+description: Domain-specific solar-panel boxes and masks using YOLOv8s-seg
+project_model:
+  label: SolarSeg
+  family: domain_segmentation
+  roles:
+    - proposal
+  native_masks: true
+  text_conditioned: false
+  kind: specialized
+  supports_vocabulary: false
+  summary: Propostes fotovoltaiques especialitzades amb màscares d'instància natives.
+  expected_chip_size_m: 80
+  crop_profile:
+    strategy: regular_grid
+    size_m: 80
+    overlap_m: 32
+  input_preprocessing:
+    mode: square_resize
+    size_parameter: image_size_px
+  configurable_parameters:
+    score_threshold:
+      label: Llindar de proposta
+      type: number
+      default: 0.25
+      minimum: 0
+      maximum: 1
+      step: 0.01
+    clear_proposal_score:
+      label: Proposta clara
+      type: number
+      default: 0.70
+      minimum: 0
+      maximum: 1
+      step: 0.01
+    nms_iou_threshold:
+      label: NMS IoU
+      type: number
+      default: 0.50
+      minimum: 0
+      maximum: 1
+      step: 0.05
+    image_size_px:
+      label: Mida d'inferència (px)
+      type: integer
+      default: 640
+      minimum: 64
+      maximum: 4096
+      step: 32
+    max_detections:
+      label: Màxim de deteccions
+      type: integer
+      default: 100
+      minimum: 1
+      maximum: 10000
+      step: 1
+model_name: finloop/yolov8s-seg-solar-panels
+model_revision: c94c55ff22debf46cdcffb4bbc23a9c464ba83fd
+weights_file: best.pt
+score_threshold: 0.25
+image_size_px: 640
+max_detections: 100
+prompts:
+  - solar panel
+prompt_profiles:
+  baseline:
+    - solar panel
+  appearance:
+    - solar panel
+  aerial:
+    - solar panel
+  contrastive:
+    - solar panel

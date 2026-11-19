@@ -1,0 +1,66 @@
+module: agademer
+description: Domain-specific photovoltaic boxes using Agademer YOLOv8l
+project_model:
+  label: Agademer YOLOv8l
+  family: domain_detection
+  roles:
+    - proposal
+  native_masks: false
+  text_conditioned: false
+  kind: specialized
+  supports_vocabulary: false
+  summary: Detector FV alternatiu per corroborar candidats; pot perdre instal·lacions i no actua com a veto.
+  expected_chip_size_m: 192
+  crop_profile:
+    strategy: regular_grid
+    size_m: 192
+    overlap_m: 48
+  input_preprocessing:
+    mode: square_resize
+    size_parameter: image_size_px
+  configurable_parameters:
+    score_threshold:
+      label: Llindar de proposta
+      type: number
+      default: 0.05
+      minimum: 0
+      maximum: 1
+      step: 0.01
+    iou_threshold:
+      label: NMS intern IoU
+      type: number
+      default: 0.50
+      minimum: 0
+      maximum: 1
+      step: 0.05
+    nms_iou_threshold:
+      label: NMS entre xips IoU
+      type: number
+      default: 0.50
+      minimum: 0
+      maximum: 1
+      step: 0.05
+    image_size_px:
+      label: Mida d'inferència (px)
+      type: integer
+      default: 640
+      minimum: 64
+      maximum: 4096
+      step: 32
+    max_detections:
+      label: Màxim de deteccions
+      type: integer
+      default: 100
+      minimum: 1
+      maximum: 10000
+      step: 1
+model_name: agademer/yolo-remote-sensing-photovoltaic
+model_revision: bb18d65e2091dc0a749bbb367401eafef56365c9
+weights_file: yolo-remote-sensing-photovoltaic-v8l-solar-farms-and-cities-v20260331-detect-1000_epochs.pt
+class_id: 1
+score_threshold: 0.05
+iou_threshold: 0.50
+image_size_px: 640
+max_detections: 100
+prompts:
+  - photovoltaic panel

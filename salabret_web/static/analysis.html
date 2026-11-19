@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="ca">
+<head>
+  <meta charset="utf-8">
+  <link rel="icon" type="image/svg+xml" href="/static/salabret.svg">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>salabret · anàlisi</title>
+  <link rel="stylesheet" href="/web-static/web.css?v=20260831.1">
+</head>
+<body>
+  <svg class="icon-sprite" aria-hidden="true">
+    <symbol id="icon-settings" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10M14 4v6M8 14v6"/></symbol>
+    <symbol id="icon-seeds" viewBox="0 0 24 24"><circle cx="4.5" cy="7" r="1.6"/><circle cx="9" cy="15.5" r="1.6"/><circle cx="13" cy="5" r="1.6"/><circle cx="17.5" cy="11" r="1.6"/><circle cx="20" cy="18" r="1.6"/><circle cx="5" cy="20" r="1.6"/></symbol>
+    <symbol id="icon-review" viewBox="0 0 24 24"><path d="M5 3h14v18H5zM8 8h8M8 12h5M8 16h4M15 15l1.5 1.5L20 13"/></symbol>
+    <symbol id="icon-analysis" viewBox="0 0 24 24"><path d="M4 20V9M10 20V4M16 20v-7M22 20H2"/></symbol>
+    <symbol id="icon-models" viewBox="0 0 24 24"><circle cx="6" cy="6" r="3"/><circle cx="18" cy="6" r="3"/><circle cx="12" cy="18" r="3"/><path d="m8.5 8 2 7M15.5 8l-2 7M9 6h6"/></symbol>
+    <symbol id="icon-device" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2"/><path d="M9 1v4M15 1v4M9 19v4M15 19v4M1 9h4M1 15h4M19 9h4M19 15h4M9 9h6v6H9z"/></symbol>
+    <symbol id="icon-context" viewBox="0 0 24 24"><path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3zM9 3v15M15 6v15"/></symbol>
+    <symbol id="icon-image" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="1"/><circle cx="8" cy="9" r="2"/><path d="m4 18 5-5 3 3 3-4 5 6"/></symbol>
+    <symbol id="icon-duplicate" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="1"/><path d="M16 8V4H4v12h4"/></symbol>
+  </svg>
+  <header class="suite-header">
+    <div class="suite-brand"><img src="/static/salabret.svg" alt="" width="28" height="28">salabret <strong>workbench</strong></div>
+    <label class="suite-project-selector"><span>Projecte</span><select id="project" class="analysis-selector"></select></label>
+    <nav class="tool-navigation" aria-label="Navegació entre eines">
+      <a id="open-execution" href="/segment"><svg class="ui-icon" aria-hidden="true"><use href="#icon-settings"></use></svg><span>Configuració</span></a>
+      <a id="open-review" href="/review"><svg class="ui-icon" aria-hidden="true"><use href="#icon-review"></use></svg><span>Revisió</span></a>
+      <a class="active" href="/analysis" aria-current="page"><svg class="ui-icon" aria-hidden="true"><use href="#icon-analysis"></use></svg><span>Anàlisi</span></a>
+    </nav>
+  </header>
+
+  <main class="page-shell analysis-page">
+    <header class="page-intro analysis-header">
+      <div>
+        <p class="eyebrow">Resultat seleccionat</p>
+        <h1 class="heading-with-icon"><svg class="ui-icon" aria-hidden="true"><use href="#icon-analysis"></use></svg><span>Mètriques de revisió i models</span></h1>
+        <p class="lead">Descriu el resultat immutable seleccionat i, opcionalment, compara’l amb un altre resultat compatible. Els scores són senyals interns, no precisió; les llavors no són veritat terreny.</p>
+      </div>
+      <div class="analysis-controls">
+        <div class="analysis-selectors">
+          <label class="field analysis-selector-field"><span>Comparar amb</span><select id="compare-workspace" class="analysis-selector"><option value="">Sense comparació</option></select></label>
+        </div>
+      </div>
+    </header>
+
+    <div id="analysis-message" class="message analysis-message" role="status"></div>
+    <section id="interpretation-notice" class="analysis-notice" hidden></section>
+    <section id="comparison-panel" class="panel comparison-panel" hidden>
+      <div class="panel-heading"><div><p class="step-label">Referència × resultat seleccionat</p><h2 class="heading-with-icon"><svg class="ui-icon" aria-hidden="true"><use href="#icon-duplicate"></use></svg><span>Compatibilitat de la comparació</span></h2></div><span id="comparison-status" class="status-chip"></span></div>
+      <div class="panel-body">
+        <p id="comparison-explanation" class="comparison-explanation"></p>
+        <div class="table-scroll" role="region" aria-label="Comparació de resultats" tabindex="0"><table id="comparison-table"></table></div>
+      </div>
+    </section>
+    <section id="metrics" class="metric-grid"></section>
+    <section id="duration-projection-panel" class="panel duration-projection-panel" hidden>
+      <div class="panel-heading">
+        <div><p class="step-label">Extrapolació del run seleccionat</p><h2 class="heading-with-icon"><svg class="ui-icon" aria-hidden="true"><use href="#icon-device"></use></svg><span>Projecció de durada</span></h2></div>
+        <span id="duration-projection-status" class="status-chip"></span>
+      </div>
+      <div class="panel-body duration-projection-body">
+        <p id="duration-projection-method" class="analysis-method-note"></p>
+        <div id="duration-projection-presets" class="duration-projection-grid"></div>
+        <div class="duration-projection-detail">
+          <label class="field duration-projection-field" for="duration-projection-seed-count">
+            <span>Nombre personalitzat de llavors</span>
+            <input id="duration-projection-seed-count" type="number" min="1" step="1" inputmode="numeric" placeholder="p. ex. 50000">
+          </label>
+          <div class="duration-projection-result" aria-live="polite">
+            <span>Durada projectada</span>
+            <strong><output id="duration-projection-custom-output" for="duration-projection-seed-count">Introdueix un nombre de llavors</output></strong>
+          </div>
+        </div>
+        <p id="duration-projection-context" class="duration-projection-context"></p>
+        <p id="duration-projection-warning" class="duration-projection-warning"></p>
+      </div>
+    </section>
+    <section id="workflow-panel" class="panel workflow-panel" hidden>
+      <div class="panel-heading">
+        <div><p class="step-label">Revisió independent</p><h2 class="heading-with-icon"><svg class="ui-icon" aria-hidden="true"><use href="#icon-review"></use></svg><span>Progrés de la revisió</span></h2></div>
+        <span id="workflow-status" class="status-chip"></span>
+      </div>
+      <div class="panel-body workflow-body">
+        <section id="workflow-metrics" class="metric-grid workflow-metrics"></section>
+        <div class="workflow-tables">
+          <div>
+            <h3>Col·leccions</h3>
+            <div class="table-scroll" role="region" aria-label="Col·leccions de revisió" tabindex="0"><table id="workflow-collection-table"></table></div>
+          </div>
+          <div>
+            <h3>Revisors</h3>
+            <div class="table-scroll" role="region" aria-label="Persones revisores" tabindex="0"><table id="workflow-reviewer-table"></table></div>
+          </div>
+          <div class="workflow-rounds">
+            <h3>Rondes i revalidació</h3>
+            <div class="table-scroll" role="region" aria-label="Rondes i revalidació" tabindex="0"><table id="workflow-round-table"></table></div>
+          </div>
+          <div id="workflow-contribution-section" class="workflow-rounds" hidden>
+            <h3>Traça de propostes geomètriques</h3>
+            <div class="table-scroll" role="region" aria-label="Traça de propostes geomètriques" tabindex="0"><table id="workflow-contribution-table"></table></div>
+          </div>
+        </div>
+      </div>
+    </section>
+    <div class="analysis-grid">
+      <div class="analysis-primary">
+        <section id="consensus-panel" class="panel analysis-card analysis-consensus" hidden>
+          <div class="panel-heading"><div><p class="step-label">Acord espacial de les deteccions</p><h2 class="heading-with-icon"><svg class="ui-icon" aria-hidden="true"><use href="#icon-models"></use></svg><span>Consens entre models</span></h2></div><span class="chart-note">IoU i IoM inter-models</span></div>
+          <div class="panel-body consensus-body">
+            <p class="analysis-method-note">Descriu la coincidència entre models i evidències. No és IoU contra veritat terreny i no permet calcular precisió, recall ni F-score.</p>
+            <div id="consensus-method" class="consensus-method"></div>
+            <section id="consensus-metrics" class="metric-grid workflow-metrics"></section>
+            <div class="consensus-tables">
+              <div>
+                <h3>Nombre de models coincidents</h3>
+                <div class="table-scroll" role="region" aria-label="Nombre de models coincidents" tabindex="0"><table id="consensus-support-table"></table></div>
+              </div>
+              <div>
+                <h3>Suport dels elements revisables</h3>
+                <div class="table-scroll" role="region" aria-label="Suport dels elements revisables" tabindex="0"><table id="review-support-table"></table></div>
+              </div>
+              <div class="consensus-combinations">
+                <h3>Combinacions de models i evidències</h3>
+                <div class="table-scroll" role="region" aria-label="Combinacions de models i evidències" tabindex="0"><table id="consensus-combination-table"></table></div>
+              </div>
+            </div>
+          </div>
+        </section>
+        <section class="panel analysis-card analysis-confidence">
+          <div class="panel-heading"><div><p class="step-label">Senyals descriptius per decisió humana</p><h2 class="heading-with-icon"><svg class="ui-icon" aria-hidden="true"><use href="#icon-analysis"></use></svg><span>Distribució dels scores</span></h2></div><span class="chart-note">mínim · P25 · mediana · mitjana ○ · P75 · màxim</span></div>
+          <div id="confidence-plots" class="panel-body confidence-plots"></div>
+        </section>
+        <section class="panel analysis-card">
+          <div class="panel-heading"><div><p class="step-label">Origen de la geometria</p><h2 class="heading-with-icon"><svg class="ui-icon" aria-hidden="true"><use href="#icon-context"></use></svg><span>Originals, editades i manuals</span></h2></div></div>
+          <div class="panel-body"><div class="table-scroll" role="region" aria-label="Procedència de les geometries" tabindex="0"><table id="provenance-table"></table></div></div>
+        </section>
+        <section class="panel analysis-card">
+          <div class="panel-heading"><div><p class="step-label">Classificació</p><h2 class="heading-with-icon"><svg class="ui-icon" aria-hidden="true"><use href="#icon-review"></use></svg><span>Confiança automàtica × revisió</span></h2></div></div>
+          <div class="panel-body"><div class="table-scroll" role="region" aria-label="Confiança automàtica i revisió" tabindex="0"><table id="grade-table"></table></div></div>
+        </section>
+        <section class="panel analysis-card analysis-performance">
+          <div class="panel-heading"><div><p class="step-label">Execució immutable</p><h2 class="heading-with-icon"><svg class="ui-icon" aria-hidden="true"><use href="#icon-device"></use></svg><span>Rendiment dels models</span></h2></div></div>
+          <div class="panel-body"><div class="table-scroll" role="region" aria-label="Rendiment dels models" tabindex="0"><table id="model-table"></table></div></div>
+        </section>
+      </div>
+      <aside class="panel analysis-details">
+        <div class="panel-heading"><div><p class="step-label">Traçabilitat</p><h2 class="heading-with-icon"><svg class="ui-icon" aria-hidden="true"><use href="#icon-analysis"></use></svg><span>Fitxa del resultat</span></h2></div></div>
+        <div class="panel-body analysis-details-body">
+          <details class="analysis-detail-group" open><summary>Execució</summary><dl id="run-data" class="data-list"></dl></details>
+          <details class="analysis-detail-group" open><summary>Cohort i imatgeria</summary><dl id="experiment-data" class="data-list"></dl></details>
+          <details class="analysis-detail-group"><summary>Fitxers de resultat</summary><dl id="output-data" class="data-list"></dl></details>
+          <details class="analysis-detail-group"><summary>Maquinari</summary><dl id="hardware-data" class="data-list"></dl></details>
+          <details class="analysis-detail-group"><summary>Auditoria</summary><dl id="audit-data" class="data-list"></dl></details>
+          <details class="analysis-detail-group" open><summary>Motius de descart</summary><dl id="reasons" class="data-list"></dl></details>
+        </div>
+      </aside>
+    </div>
+  </main>
+  <script src="/web-static/analysis_logic.js?v=20260831.1"></script>
+  <script src="/web-static/analysis.js?v=20260831.1"></script>
+</body>
+</html>

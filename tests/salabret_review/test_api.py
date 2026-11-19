@@ -1,0 +1,866 @@
+"""API tests for the optional FastAPI review application."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+pytest.importorskip("fastapi")
+pytest.importorskip("httpx")
+
+from fastapi.testclient import TestClient
+
+from salabret_review import create_app
+
+
+@pytest.fixture
+def client(tmp_path: Path):
+    """Return a test client or skip incompatible optional dependency versions."""
+    app = create_app(tmp_path / "api.gpkg")
+    try:
+        with TestClient(app) as test_client:
+            yield test_client
+    except TypeError as error:
+        pytest.skip(f"Incompatible optional FastAPI/httpx versions: {error}")
+
+
+def test_collection_import_and_review_endpoints(client: TestClient) -> None:
+    """The API exposes defaults, decisions, conflicts, and collection WMS."""
+    response = client.post(
+        "/api/collections",
+        json={
+            "collection_id": "review",
+            "name": "Review",
+            "working_crs": "EPSG:25831",
+            "purpose": "proposal_triage",
+            "wms": {
+                "url": "https://example.test/wms",
+                "layers": "ortho",
+            },
+        },
+    )
+    assert response.status_code == 201
+    assert response.json()["wms"]["layers"] == "ortho"
+    assert response.json()["purpose"] == "proposal_triage"
+
+    response = client.post(
+        "/api/collections/review/items/import",
+        json={
+            "source_crs": "EPSG:25831",
+            "geojson": {
+                "type": "FeatureCollection",
+                "features": [
+                    {
+                        "type": "Feature",
+                        "id": "candidate-1",
+                        "geometry": {
+                            "type": "Polygon",
+                            "coordinates": [
+                                [
+                                    [300000, 4500000],
+                                    [300010, 4500000],
+                                    [300010, 4500010],
+                                    [300000, 4500000],
+                                ]
+                            ],
+                        },
+                        "properties": {"model": "sam2"},
+                    }
+                ],
+            },
+        },
+    )
+    assert response.status_code == 201
+    feature = response.json()["features"][0]
+    assert feature["properties"]["_review_decision"] == "include"
+    assert feature["properties"]["_review_state"] == "pending"
+    assert feature["properties"]["_review_geometry_edited"] is False
+    assert feature["properties"]["_review_last_action"] == "imported"
+
+    accepted = client.post(
+        "/api/collections/review/items/candidate-1/accept",
+        json={"version": 1},
+    )
+    assert accepted.status_code == 200
+    assert accepted.json()["properties"]["_review_version"] == 2
+    assert accepted.json()["properties"]["_review_last_action"] == "accepted"
+    conflict = client.post(
+        "/api/collections/review/items/candidate-1/remove",
+        json={"version": 1, "reason": "shadow"},
+    )
+    assert conflict.status_code == 409
+    assert conflict.json()["current_version"] == 2
+    flagged = client.post(
+        "/api/collections/review/items/candidate-1/follow-up",
+        json={
+            "version": 2,
+            "category": "documentation",
+            "note": "Check construction records",
+        },
+    )
+    assert flagged.status_code == 200
+    assert flagged.json()["properties"]["review_follow_up"] == "documentation"
+    assert flagged.json()["properties"]["_review_state"] == "pending"
+    assert flagged.json()["properties"]["_review_last_action"] == (
+        "flagged_for_follow_up"
+    )
+
+
+def test_reviewed_export_excludes_pending_removed_and_doubt(
+    client: TestClient,
+) -> None:
+    """The web export includes only accepted items with a final review."""
+    created = client.post(
+        "/api/collections",
+        json={
+            "collection_id": "review",
+            "name": "Review",
+            "working_crs": "EPSG:4326",
+        },
+    )
+    assert created.status_code == 201
+    features = []
+    for index, item_id in enumerate(("accepted", "pending", "removed", "doubt")):
+        longitude = 1 + index * 0.02
+        features.append({
+            "type": "Feature",
+            "id": item_id,
+            "geometry": {
+                "type": "Polygon",
+                "coordinates": [[
+                    [longitude, 41],
+                    [longitude + 0.01, 41],
+                    [longitude + 0.01, 41.01],
+                    [longitude, 41],
+                ]],
+            },
+            "properties": {},
+        })
+    imported = client.post(
+        "/api/collections/review/items/import",
+        json={
+            "source_crs": "EPSG:4326",
+            "geojson": {"type": "FeatureCollection", "features": features},
+        },
+    )
+    assert imported.status_code == 201
+    assert client.post(
+        "/api/collections/review/items/accepted/accept",
+        json={"version": 1},
+    ).status_code == 200
+    assert client.post(
+        "/api/collections/review/items/removed/remove",
+        json={"version": 1, "reason": "false_positive"},
+    ).status_code == 200
+    assert client.post(
+        "/api/collections/review/items/doubt/follow-up",
+        json={"version": 1, "category": "documentation"},
+    ).status_code == 200
+
+    exported = client.get(
+        "/api/collections/review/export.geojson",
+        params={"reviewed_only": True},
+    )
+    assert exported.status_code == 200
+    assert [item["id"] for item in exported.json()["features"]] == ["accepted"]
+    assert "crs" not in exported.json()
+
+
+def test_large_item_list_is_gzip_compressed(client: TestClient) -> None:
+    """Large review collections must remain practical through Docker ports."""
+    client.post(
+        "/api/collections",
+        json={
+            "collection_id": "review",
+            "name": "Review",
+            "working_crs": "EPSG:4326",
+        },
+    )
+    client.post(
+        "/api/collections/review/items/import",
+        json={
+            "source_crs": "EPSG:4326",
+            "geojson": {
+                "type": "FeatureCollection",
+                "features": [{
+                    "type": "Feature",
+                    "id": "large-item",
+                    "geometry": {
+                        "type": "Polygon",
+                        "coordinates": [[
+                            [1.0, 41.0],
+                            [1.01, 41.0],
+                            [1.01, 41.01],
+                            [1.0, 41.0],
+                        ]],
+                    },
+                    "properties": {"evidence": "x" * 5000},
+                }],
+            },
+        },
+    )
+
+    response = client.get(
+        "/api/collections/review/items",
+        headers={"Accept-Encoding": "gzip"},
+    )
+
+    assert response.status_code == 200
+    assert response.headers["content-encoding"] == "gzip"
+    assert len(response.json()["features"]) == 1
+
+
+def test_batch_review_endpoint_updates_multiple_items(client: TestClient) -> None:
+    """The browser can persist one audited decision for a map selection."""
+    client.post(
+        "/api/collections",
+        json={
+            "collection_id": "review",
+            "name": "Review",
+            "working_crs": "EPSG:4326",
+        },
+    )
+    imported = client.post(
+        "/api/collections/review/items/import",
+        json={
+            "source_crs": "EPSG:4326",
+            "geojson": {
+                "type": "FeatureCollection",
+                "features": [
+                    {
+                        "type": "Feature",
+                        "id": item_id,
+                        "geometry": {
+                            "type": "Polygon",
+                            "coordinates": [[
+                                [offset, 41],
+                                [offset + 0.01, 41],
+                                [offset + 0.01, 41.01],
+                                [offset, 41],
+                            ]],
+                        },
+                        "properties": {},
+                    }
+                    for item_id, offset in (("first", 1.0), ("second", 1.02))
+                ],
+            },
+        },
+    )
+    assert imported.status_code == 201
+
+    reviewed = client.post(
+        "/api/collections/review/items/batch/accept",
+        json={
+            "items": [
+                {"item_id": "first", "version": 1},
+                {"item_id": "second", "version": 1},
+            ]
+        },
+    )
+
+    assert reviewed.status_code == 200
+    assert [
+        feature["properties"]["_review_item_id"]
+        for feature in reviewed.json()["features"]
+    ] == ["first", "second"]
+    assert all(
+        feature["properties"]["_review_state"] == "reviewed"
+        for feature in reviewed.json()["features"]
+    )
+
+    edited = client.put(
+        "/api/collections/review/items/batch/geometry",
+        json={
+            "crs": "EPSG:4326",
+            "items": [
+                {
+                    "item_id": item_id,
+                    "version": 2,
+                    "geometry": {
+                        "type": "Polygon",
+                        "coordinates": [[
+                            [offset, 41],
+                            [offset + 0.012, 41],
+                            [offset + 0.012, 41.012],
+                            [offset, 41],
+                        ]],
+                    },
+                }
+                for item_id, offset in (("first", 1.0), ("second", 1.02))
+            ],
+        },
+    )
+
+    assert edited.status_code == 200
+    assert all(
+        feature["properties"]["_review_geometry_edited"] is True
+        for feature in edited.json()["features"]
+    )
+    assert all(
+        feature["properties"]["_review_version"] == 3
+        for feature in edited.json()["features"]
+    )
+
+    undone = client.post(
+        "/api/collections/review/items/batch/undo",
+        json={
+            "items": [
+                {"item_id": "first", "version": 3},
+                {"item_id": "second", "version": 3},
+            ]
+        },
+    )
+
+    assert undone.status_code == 200
+    assert all(
+        feature["properties"]["_review_version"] == 4
+        for feature in undone.json()["features"]
+    )
+    assert all(
+        feature["properties"]["_review_last_action"] == "undone"
+        for feature in undone.json()["features"]
+    )
+    assert all(
+        feature["properties"]["_review_can_undo"] is True
+        for feature in undone.json()["features"]
+    )
+
+
+def test_remove_manual_create_export_and_static_ui(client: TestClient) -> None:
+    """Required mutation routes and keyboard-enabled static client are served."""
+    client.post(
+        "/api/collections",
+        json={
+            "collection_id": "review",
+            "name": "Review",
+            "working_crs": "EPSG:4326",
+        },
+    )
+    manual = client.post(
+        "/api/collections/review/items/manual",
+        json={
+            "crs": "EPSG:4326",
+            "geometry": {
+                "type": "Polygon",
+                "coordinates": [[[1, 41], [1.01, 41], [1.01, 41.01], [1, 41]]],
+            },
+        },
+    )
+    assert manual.status_code == 201
+    assert manual.json()["properties"]["_review_state"] == "pending"
+    assert manual.json()["properties"]["_review_manually_created"] is True
+    item_id = manual.json()["properties"]["_review_item_id"]
+    accepted = client.post(
+        f"/api/collections/review/items/{item_id}/accept",
+        json={"version": 1},
+    )
+    assert accepted.status_code == 200
+    assert accepted.json()["properties"]["_review_state"] == "reviewed"
+    blank = client.post(
+        f"/api/collections/review/items/{item_id}/remove",
+        json={"version": 2, "reason": " "},
+    )
+    assert blank.status_code == 422
+    removed = client.post(
+        f"/api/collections/review/items/{item_id}/remove",
+        json={"version": 2, "reason": "duplicate"},
+    )
+    assert removed.status_code == 200
+    exported = client.get("/api/collections/review/export.geojson")
+    assert exported.status_code == 200
+    assert exported.json()["features"] == []
+    assert "crs" not in exported.json()
+
+    index = client.get("/")
+    script = client.get("/static/app.js")
+    styles = client.get("/static/styles.css")
+    assert index.status_code == 200
+    assert styles.status_code == 200
+    assert index.headers["cache-control"] == "no-store"
+    assert script.headers["cache-control"] == "no-store"
+    assert styles.headers["cache-control"] == "no-store"
+    assert "Leaflet-Geoman" not in index.text
+    assert "Enter" in index.text and "Delete" in index.text
+    assert "Ctrl" in index.text and "Shift" in index.text
+    assert 'id="work-tab"' in index.text
+    assert 'id="project"' in index.text
+    assert 'id="collection-field"' in index.text
+    assert 'id="reviewer-field"' in index.text
+    assert 'id="reviewer-form"' in index.text
+    assert 'id="reviewer-name"' in index.text
+    assert 'id="reviewer-open"' in index.text
+    assert 'id="reviewer-remove"' in index.text
+    assert 'id="reviewer-dialog"' in index.text
+    assert 'id="proposal-count"' not in index.text
+    assert 'id="workflow-section"' not in index.text
+    assert 'id="workflow-configure"' not in index.text
+    assert 'id="metadata-tab"' in index.text
+    assert 'class="selection-bar"' in index.text
+    assert 'class="sidebar-counter"' in index.text
+    assert 'class="navigation-counter"' not in index.text
+    assert 'class="edit-bar"' in index.text
+    assert 'class="map-view-controls leaflet-bar"' in index.text
+    assert 'id="status-filter"' in index.text
+    assert 'value="manual"' in index.text
+    assert 'id="model-filter"' in index.text
+    assert 'id="grade-filter"' in index.text
+    assert 'id="current-id"' in index.text
+    assert 'id="automatic-state"' in index.text
+    assert 'id="previous-view"' in index.text
+    assert 'id="fit-current"' in index.text
+    assert 'id="fit-chips"' in index.text
+    assert 'id="box-zoom"' in index.text
+    assert 'id="split-view"' in index.text
+    assert 'id="overview-map"' in index.text
+    assert 'id="overview-scale"' in index.text
+    assert '<option value="2">2×</option>' in index.text
+    assert '<option value="4" selected>4×</option>' in index.text
+    assert '<option value="6">6×</option>' in index.text
+    assert '<option value="8">8×</option>' in index.text
+    assert 'id="undo"' in index.text
+    assert "Control+Z" in index.text
+    assert "Restaura" not in index.text
+    assert 'id="busy"' in index.text
+    assert 'id="doubt"' in index.text
+    assert 'id="doubt-dialog"' in index.text
+    assert 'id="remove-dialog"' in index.text
+    assert 'value="false_positive"' in index.text
+    assert 'value="incorrect_segmentation"' in index.text
+    assert 'value="other"' in index.text
+    assert 'id="multi-select"' in index.text
+    assert 'id="box-select"' in index.text
+    assert 'id="selection-count"' in index.text
+    assert 'id="edit-save-icon"' in index.text
+    assert 'id="draw-manual-icon"' in index.text
+    assert 'id="edit-pencil-icon" class="review-badge review-status-accepted review-origin-edited"' in index.text
+    assert 'id="goto-form"' in index.text
+    assert 'id="goto-input"' in index.text
+    assert index.text.index('id="goto-form"') < index.text.index('id="status-filter"')
+    assert index.text.index('id="status-filter"') < index.text.index('id="grade-filter"')
+    goto_markup = index.text.split('id="goto-form"', 1)[1].split("</form>", 1)[0]
+    assert 'id="current-id"' in goto_markup
+    assert 'current-selection-legend' not in index.text
+    assert index.text.count('class="validation-icon"') == 3
+    assert index.text.count('class="filter-icon"') == 3
+    assert '<i class="decision pending">?</i><b>Pendent</b>' in index.text
+    assert 'class="decision-legend"' in index.text
+    assert "Navegació i filtres" not in index.text
+    assert '>Treball</button>' not in index.text
+    assert 'id="project-field"' in index.text
+    assert 'id="workbench-navigation"' in index.text
+    assert 'id="execution-link"' in index.text
+    assert 'id="review-link"' in index.text
+    assert 'id="analysis-link"' in index.text
+    assert "salabret <strong>workbench</strong>" in index.text
+    assert 'class="suite-header"' in index.text
+    assert 'aria-current="page"' in index.text
+    assert 'id="workspace-field"' not in index.text
+    assert 'id="workspace"' not in index.text
+    assert 'aria-label="Revisió"' in index.text
+    assert 'aria-label="Confiança automàtica"' in index.text
+    assert 'aria-label="Filtra per revisió"' in index.text
+    assert 'aria-label="Filtra per confiança automàtica"' in index.text
+    assert "Confiança alta" in index.text
+    assert "Confiança mitjana" in index.text
+    assert "Confiança baixa" in index.text
+    assert "Grau verd automàtic" not in index.text
+    assert "Grau taronja automàtic" not in index.text
+    assert "Grau roig automàtic" not in index.text
+    assert "Validació contrastiva positiva" not in index.text
+    assert "Baixa confiança als dos models" not in index.text
+    assert "Editada" in index.text
+    assert "Creada manualment" in index.text
+    assert "review-origin-edited" in index.text
+    assert "review-origin-manual" in index.text
+    assert "Detecció i revisió són independents" not in index.text
+    assert "Les dreceres queden desactivades" not in index.text
+    assert 'value="fieldwork"' in index.text
+    assert 'event.key === "Enter"' in script.text
+    assert "activeWorkspace" in script.text
+    assert 'canonicalUrl.searchParams.delete("workspace")' in script.text
+    assert 'ui["analysis-link"].href' in script.text
+    assert 'ui["execution-link"].href' in script.text
+    assert 'ui["review-link"].href' in script.text
+    assert "project.execution?.reviewable && project.execution?.workspace_id" in script.text
+    assert 'searchParams.set("workspace"' not in script.text
+    assert 'event.key === "Delete"' in script.text
+    assert 'event.key === "ArrowUp"' in script.text
+    assert 'event.key === "ArrowDown"' in script.text
+    assert 'event.key.toLowerCase() === "z"' in script.text
+    assert "target.matches" in script.text
+    assert 'request("/api/workspaces")' in script.text
+    assert 'workspaceApi("/evidence/layers")' in script.text
+    assert 'entry.purpose === "mask_output"' in script.text
+    assert "Totes les màscares de proposta" in script.text
+    assert "tile.openstreetmap.org" not in script.text
+    assert "descriptor.transparent === true" in script.text
+    assert "layerControl.addOverlay" in script.text
+    assert "layerControl.removeLayer" in script.text
+    assert "Imatgeria de referència · ${dateOrEdition}" in script.text
+    assert "inferredYear" not in script.text
+    assert ".setView([41.6, 1.6]" not in script.text
+    assert "collectionLayer" in script.text
+    assert "sample_id" in script.text
+    assert "maxZoom: 24" in script.text
+    assert "Crea nova" in index.text
+    assert "_review_geometry_edited" in script.text
+    assert "deriveMissingGrades" in script.text
+    assert "normalizeLegacyAutomaticGrade" in script.text
+    assert 'properties.automatic_acceptance_rule !== "owlv2_rejected"' in script.text
+    assert "viewHistory" in script.text
+    assert "Desant la geometria al GeoPackage" in script.text
+    assert 'mutate("follow-up"' in script.text
+    assert "/items/batch/" in script.text
+    assert "selectedItemIds" in script.text
+    assert '${position + 1} / ${items.length} · ${pending} pendents' in script.text
+    assert "filtre actiu" not in script.text
+    assert '${pending} pendents · ${selectionLabel()}' not in script.text
+    assert 'const selectionColor = "#00C5FF"' in script.text
+    assert 'accepted: "#0072B2"' in script.text
+    assert 'removed: "#A7352A"' in script.text
+    assert "const color = selected ? selectionColor : grade" in script.text
+    assert "fillOpacity: selected ? 0" in script.text
+    assert 'createPane("reviewStatus")' in script.text
+    assert "reviewStatusLayer" in script.text
+    assert "reviewDisplayGroup" in script.text
+    assert "Màscares en revisió" in script.text
+    assert "Edificis candidats (referència)" in script.text
+    assert '"origins", "spatial_context", "cadastral_parcels"' in script.text
+    assert '"cadastral_parcels"' in script.text
+    assert "Geometries d’agrupació/extensió" in script.text
+    assert "Parcel·les cadastrals" not in script.text
+    assert "Entorn espacial" in script.text
+    assert "function reviewMaskPopup" in script.text
+    assert "representative_prompt_model" in script.text
+    assert "representative_segmenter" in script.text
+    assert 'className: "review-mask-popup-shell"' in script.text
+    assert "layer.bindPopup(() => reviewMaskPopup(feature)" in script.text
+    assert "layer.bindTooltip(() =>" not in script.text
+    assert "vectorLayer.bindTooltip" in script.text
+    assert 'viewPreset === "current"' in script.text
+    assert 'viewPreset === "chips"' in script.text
+    assert "boxZoomMode" in script.text
+    assert "splitViewEnabled" in script.text
+    assert "syncOverviewFromDetail" in script.text
+    assert "zoomSnap: 0" in script.text
+    assert 'Math.log2(Number(ui["overview-scale"].value))' in script.text
+    assert "map.getZoom() - overviewZoomOffset" in script.text
+    assert "overviewMap.getZoom() + overviewZoomOffset" in script.text
+    assert 'boxOperation === "zoom"' in script.text
+    assert "function goToItem" in script.text
+    assert "completeBoxSelection" in script.text
+    assert "/items/batch/geometry" in script.text
+    assert '"X-Reviewer-ID"' in script.text
+    assert 'managedReview() ? "review-queue" : "items"' in script.text
+    assert "/reviews/batch" in script.text
+    assert "loadWorkflowSummary" in script.text
+    assert "Acceptades per mi" in script.text
+    assert "Descartades per mi" in script.text
+    assert "Tota la meua revisió" in script.text
+    assert "Esperant la resta de l’equip" not in script.text
+    assert "OWLv2 rebutja" not in script.text
+    assert "automaticReviewGrade" in script.text
+    assert "geometria fora del prompt" in script.text
+    assert "discrepa" in script.text
+    assert "updateAutomaticState(metadata(item))" in script.text
+    assert "itemId(item)) updateAutomaticState(properties)" not in script.text
+    assert "originalGeometryById" in script.text
+    assert 'storedReasons.join("; ")' in script.text
+    assert "window.prompt" not in script.text
+    assert '["#0072B2", "#E69F00", "#009E73", "#CC79A7"]' in script.text
+    assert "chip-map-label" in script.text
+    assert 'createPane("originalSeeds")' in script.text
+    assert 'overviewMap.createPane("originalSeeds")' in script.text
+    assert "overviewOriginsGroup" in script.text
+    assert "sampleScopedEvidence" in script.text
+    assert '"origins", "spatial_context", "cadastral_parcels", "chip_bounds"' in script.text
+    assert "layerControl.removeLayer(group)" in script.text
+    assert "origin-star-marker" in script.text
+    assert "permanent: true" in script.text
+    assert ".evidence-chip" in styles.text
+    assert ".evidence-parcel" in styles.text
+    assert ".evidence-context" in styles.text
+    assert ".review-origin-edited path" in styles.text
+    assert ".review-mask-popup-model.is-representative" in styles.text
+    assert ".review-mask-popup-provenance-warning" in styles.text
+    assert ".filter-icon" in styles.text
+    assert "background: transparent" in styles.text
+    assert ".layer-key.key-chips" in styles.text
+    assert ".review-mask-selected" in styles.text
+    assert "box-selection-active" in styles.text
+    assert ".origin-star-shape" in styles.text
+    assert ".review-status-removed" in styles.text
+    assert ".review-status-accepted" in styles.text
+    assert ".review-status-doubt" in styles.text
+    assert ".review-status-pending" in styles.text
+    assert ".state.is-pending" in styles.text
+    assert "background: var(--doubt)" in styles.text
+    assert "properties._review_geometry_edited === true" in script.text
+    assert "properties._review_manually_created === true" in script.text
+    assert '? "manual"' in script.text
+    assert '? "edited"' in script.text
+    assert 'if (reviewStatus === "pending") return' not in script.text
+    assert 'pending: "M9.8 9' in script.text
+    assert "reviewBadgePaths[badgeShape]" in script.text
+    assert "badges.push" not in script.text
+    assert "--selection: #00C5FF" in styles.text
+    assert "background: var(--accepted)" in styles.text
+    assert '.map-view-button[aria-pressed="true"]' in styles.text
+    assert ".map-view-button" in styles.text
+    assert ".goto-control" in styles.text
+    assert ".key-parcel" in styles.text
+    assert ".key-imagery" in styles.text
+    assert ".map-shell.split-view #map" in styles.text
+    assert ".overview-scale-control" in styles.text
+    assert ".inspector-section" in styles.text
+    assert ".selection-bar, .edit-bar" in styles.text
+    assert ".reviewer-dialog" in styles.text
+    assert ".reviewer-control" in styles.text
+    assert "grid-column: 1 / -1" in styles.text
+    assert ".inspector { grid-column: 2; grid-row: 2;" in styles.text
+    assert ".tool-navigation a.active" in styles.text
+
+
+def test_static_model_filter_uses_private_loaded_queue(
+    client: TestClient,
+) -> None:
+    """Model filtering is derived client-side from the active reviewer's items."""
+    index = client.get("/").text
+    script = client.get("/static/app.js").text
+
+    assert 'aria-label="Filtra per model de màscara"' in index
+    assert '<option value="none">Sense model</option>' in index
+    assert '<span id="project-label">Projecte</span>' in index
+    assert '<a id="execution-link" href="/segment">' in index
+    assert '<span>Configuració</span></a>' in index
+    assert '<a id="review-link" class="active" href="/review" aria-current="page">' in index
+    assert '<span>Revisió</span></a>' in index
+    assert '<a id="analysis-link" href="/analysis">' in index
+    assert '<span>Anàlisi</span></a>' in index
+    assert "const reviewModelLineage = (properties)" in script
+    assert "reviewModelContributions(properties)" in script
+    assert '.replace(/_crop$/, "")' in script
+    logic = client.get("/static/review_logic.js").text
+    assert 'properties._review_manually_created === true' in logic
+    assert "representative_prompt_model" in logic
+    assert "function populateModelFilter" in script
+    assert 'modelLineage.includes(model)' in script
+    assert "return statusMatches && modelMatches && gradeMatches" in script
+    assert '[ui["status-filter"], ui["model-filter"], ui["grade-filter"]]' in script
+    population = script.split("function populateModelFilter", 1)[1].split(
+        "function reviewMaskPopup", 1
+    )[0]
+    assert "allItems.forEach((item) =>" in population
+    assert "request(" not in population
+    assert "reviewers" not in population
+
+
+def test_export_endpoint_reports_active_topology_overlap(
+    client: TestClient,
+) -> None:
+    """API exports reject overlap unless its area is explicitly tolerated."""
+    client.post(
+        "/api/collections",
+        json={
+            "collection_id": "review",
+            "name": "Review",
+            "working_crs": "EPSG:25831",
+        },
+    )
+    imported = client.post(
+        "/api/collections/review/items/import",
+        json={
+            "source_crs": "EPSG:25831",
+            "geojson": {
+                "type": "FeatureCollection",
+                "features": [
+                    {
+                        "type": "Feature",
+                        "id": "first",
+                        "geometry": {
+                            "type": "Polygon",
+                            "coordinates": [
+                                [[0, 0], [10, 0], [10, 10], [0, 0]]
+                            ],
+                        },
+                        "properties": {},
+                    },
+                    {
+                        "type": "Feature",
+                        "id": "second",
+                        "geometry": {
+                            "type": "Polygon",
+                            "coordinates": [
+                                [[5, 0], [15, 0], [15, 10], [5, 0]]
+                            ],
+                        },
+                        "properties": {},
+                    },
+                ],
+            },
+        },
+    )
+    assert imported.status_code == 201
+
+    rejected = client.get("/api/collections/review/export.geojson")
+    assert rejected.status_code == 422
+    assert "first/second" in rejected.json()["detail"]
+
+    allowed = client.get(
+        "/api/collections/review/export.geojson",
+        params={"overlap_area_tolerance": 25},
+    )
+    assert allowed.status_code == 200
+    assert "crs" not in allowed.json()
+
+
+def test_api_assigns_every_item_and_records_geometry_proposals(
+    client: TestClient,
+) -> None:
+    """The API enrolls a dynamic roster without an activation step."""
+    client.post(
+        "/api/collections",
+        json={
+            "collection_id": "review",
+            "name": "Review",
+            "working_crs": "EPSG:4326",
+        },
+    )
+    client.post(
+        "/api/collections/review/items/import",
+        json={
+            "source_crs": "EPSG:4326",
+            "geojson": {
+                "type": "FeatureCollection",
+                "features": [{
+                    "type": "Feature",
+                    "id": "candidate",
+                    "geometry": {
+                        "type": "Polygon",
+                        "coordinates": [[
+                            [1, 41], [1.01, 41], [1.01, 41.01], [1, 41]
+                        ]],
+                    },
+                    "properties": {},
+                }],
+            },
+        },
+    )
+    typo = client.post(
+        "/api/reviewers",
+        json={"display_name": "Nom incorrecte"},
+    ).json()
+    deleted = client.delete(f"/api/reviewers/{typo['reviewer_id']}")
+    assert deleted.status_code == 200
+    reviewers = [
+        client.post("/api/reviewers", json={"display_name": name}).json()
+        for name in ("Ada", "Bernat", "Carla")
+    ]
+    summary = client.get("/api/collections/review/workflow").json()
+    assert summary["policy"] == "all_reviewers_independent"
+    assert summary["assignment_count"] == 3
+    assert client.get("/api/collections/review/review-queue").status_code == 422
+
+    queues = {
+        reviewer["reviewer_id"]: client.get(
+            "/api/collections/review/review-queue",
+            headers={"X-Reviewer-ID": reviewer["reviewer_id"]},
+        ).json()["features"][0]
+        for reviewer in reviewers
+    }
+    assert all(
+        feature["properties"]["_review_assignment_role"] == "reviewer"
+        for feature in queues.values()
+    )
+
+    proposal = client.put(
+        "/api/collections/review/items/batch/geometry",
+        headers={"X-Reviewer-ID": reviewers[0]["reviewer_id"]},
+        json={
+            "crs": "EPSG:4326",
+            "items": [{
+                "item_id": "candidate",
+                "version": 1,
+                "geometry": {
+                    "type": "Polygon",
+                    "coordinates": [[
+                        [1, 41], [1.02, 41], [1.02, 41.02], [1, 41]
+                    ]],
+                },
+            }],
+        },
+    )
+    assert proposal.status_code == 200, proposal.text
+    proposal_properties = proposal.json()["features"][0]["properties"]
+    assert proposal_properties["_proposal_kind"] == "edit"
+    assert proposal_properties["_proposal_reviewer_name"] == "Ada"
+    proposal_id = proposal_properties["_proposal_id"]
+    second_proposal = client.post(
+        "/api/collections/review/items/manual",
+        headers={"X-Reviewer-ID": reviewers[1]["reviewer_id"]},
+        json={
+            "crs": "EPSG:4326",
+            "geometry": {
+                "type": "Polygon",
+                "coordinates": [[
+                    [1.03, 41], [1.04, 41], [1.04, 41.01], [1.03, 41]
+                ]],
+            },
+        },
+    )
+    assert second_proposal.status_code == 201
+    listed = client.get(
+        "/api/collections/review/geometry-proposals",
+        headers={"X-Reviewer-ID": reviewers[0]["reviewer_id"]},
+    )
+    assert listed.status_code == 200
+    assert len(listed.json()["features"]) == 1
+    all_proposals = client.get(
+        "/api/collections/review/geometry-proposals",
+        params={"mine": False},
+        headers={"X-Reviewer-ID": reviewers[0]["reviewer_id"]},
+    )
+    assert len(all_proposals.json()["features"]) == 2
+
+    for reviewer_id, feature in queues.items():
+        submitted = client.post(
+            "/api/collections/review/reviews/batch",
+            headers={"X-Reviewer-ID": reviewer_id},
+            json={
+                "items": [{
+                    "item_id": "candidate",
+                    "assignment_version": feature["properties"][
+                        "_review_assignment_version"
+                    ],
+                }],
+                "decision": "include",
+            },
+        )
+        assert submitted.status_code == 200
+
+    item = client.get("/api/collections/review/items/candidate").json()
+    assert item["properties"]["_review_state"] == "reviewed"
+    summary = client.get("/api/collections/review/workflow").json()
+    assert summary["finalized_by_agreement"] == 1
+    accepted_proposal = client.post(
+        f"/api/collections/review/geometry-proposals/{proposal_id}/accept",
+        headers={"X-Reviewer-ID": reviewers[1]["reviewer_id"]},
+    )
+    assert accepted_proposal.status_code == 200, accepted_proposal.text
+    assert accepted_proposal.json()["properties"]["_proposal_state"] == "accepted"
+    materialized = client.get("/api/collections/review/items/candidate").json()
+    assert materialized["properties"]["_review_state"] == "pending"
+    assert materialized["properties"]["review_contribution_reviewer_name"] == "Ada"
+    revalidation = client.get(
+        "/api/collections/review/review-queue",
+        headers={"X-Reviewer-ID": reviewers[0]["reviewer_id"]},
+    ).json()["features"][0]
+    assert revalidation["properties"]["_review_round_no"] == 2
+    protected = client.delete(f"/api/reviewers/{reviewers[0]['reviewer_id']}")
+    assert protected.status_code == 409
+    bypass = client.post(
+        "/api/collections/review/items/candidate/remove",
+        json={"version": 2, "reason": "last writer"},
+    )
+    assert bypass.status_code == 422

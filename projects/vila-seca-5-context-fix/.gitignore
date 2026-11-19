@@ -1,0 +1,5 @@
+sandbox/
+dist/**/*.gpkg-wal
+dist/**/*.gpkg-shm
+data/orthophotos/*
+!data/orthophotos/.gitkeep

@@ -1,0 +1,5 @@
+module: sam2
+description: Box-prompted segmentation using SAM 2.1 tiny
+model_name: sam2.1_t.pt
+image_size_px: 512
+box_like_fill_threshold: 0.95

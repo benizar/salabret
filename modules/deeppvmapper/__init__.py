@@ -1,0 +1,1 @@
+"""DeepPVMapper semantic segmentation configuration."""

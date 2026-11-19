@@ -1,0 +1,415 @@
+<!doctype html>
+<html lang="ca">
+<head>
+  <meta charset="utf-8">
+  <link rel="icon" type="image/svg+xml" href="/static/salabret.svg">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>salabret · configuració</title>
+  <link rel="stylesheet" href="/web-static/web.css?v=20261119.1">
+</head>
+<body>
+  <svg class="icon-sprite" aria-hidden="true">
+    <symbol id="icon-settings" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10M14 4v6M8 14v6"/></symbol>
+    <symbol id="icon-seeds" viewBox="0 0 24 24"><circle cx="4.5" cy="7" r="1.6"/><circle cx="9" cy="15.5" r="1.6"/><circle cx="13" cy="5" r="1.6"/><circle cx="17.5" cy="11" r="1.6"/><circle cx="20" cy="18" r="1.6"/><circle cx="5" cy="20" r="1.6"/></symbol>
+    <symbol id="icon-person" viewBox="0 0 24 24"><circle cx="12" cy="7.5" r="3.5"/><path d="M5 20c.6-4.3 3-6.5 7-6.5s6.4 2.2 7 6.5"/></symbol>
+    <symbol id="icon-save" viewBox="0 0 24 24"><path d="M5 3h12l2 2v16H5zM8 3v6h8V3M8 21v-7h8v7"/></symbol>
+    <symbol id="icon-validate" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></symbol>
+    <symbol id="icon-play" viewBox="0 0 24 24"><path d="m8 5 11 7-11 7z"/></symbol>
+    <symbol id="icon-image" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="1"/><circle cx="8" cy="9" r="2"/><path d="m4 18 5-5 3 3 3-4 5 6"/></symbol>
+    <symbol id="icon-device" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2"/><path d="M9 1v4M15 1v4M9 19v4M15 19v4M1 9h4M1 15h4M19 9h4M19 15h4M9 9h6v6H9z"/></symbol>
+    <symbol id="icon-models" viewBox="0 0 24 24"><circle cx="6" cy="6" r="3"/><circle cx="18" cy="6" r="3"/><circle cx="12" cy="18" r="3"/><path d="m8.5 8 2 7M15.5 8l-2 7M9 6h6"/></symbol>
+    <symbol id="icon-crop" viewBox="0 0 24 24"><path d="M7 3v14h14M3 7h14v14"/></symbol>
+    <symbol id="icon-context" viewBox="0 0 24 24"><path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3zM9 3v15M15 6v15"/></symbol>
+    <symbol id="icon-review" viewBox="0 0 24 24"><path d="M5 3h14v18H5zM8 8h8M8 12h5M8 16h4M15 15l1.5 1.5L20 13"/></symbol>
+    <symbol id="icon-analysis" viewBox="0 0 24 24"><path d="M4 20V9M10 20V4M16 20v-7M22 20H2"/></symbol>
+    <symbol id="icon-duplicate" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="1"/><path d="M16 8V4H4v12h4"/></symbol>
+    <symbol id="icon-delete" viewBox="0 0 24 24"><path d="M4 7h16M9 3h6l1 4H8zM7 7l1 14h8l1-14M10 11v6M14 11v6"/></symbol>
+    <symbol id="icon-log" viewBox="0 0 24 24"><path d="M5 3h14v18H5zM8 8h8M8 12h8M8 16h5"/></symbol>
+    <symbol id="icon-add" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="icon-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7h.01"/></symbol>
+    <symbol id="icon-tune" viewBox="0 0 24 24"><path d="M4 7h5M15 7h5M4 17h9M19 17h1M9 4v6M13 14v6"/></symbol>
+    <symbol id="icon-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+  </svg>
+  <header class="suite-header">
+    <div class="suite-brand"><img src="/static/salabret.svg" alt="" width="28" height="28">salabret <strong>workbench</strong></div>
+    <label class="suite-project-selector"><span>Projecte</span><select id="project-select"><option value="">Selecciona una configuració</option></select></label>
+    <nav class="tool-navigation" aria-label="Navegació entre eines">
+      <a class="active" href="/segment" aria-current="page"><svg class="ui-icon" aria-hidden="true"><use href="#icon-settings"></use></svg><span>Configuració</span></a>
+      <a id="segment-open-review" href="/review"><svg class="ui-icon" aria-hidden="true"><use href="#icon-review"></use></svg><span>Revisió</span></a>
+      <a id="segment-open-analysis" href="/analysis"><svg class="ui-icon" aria-hidden="true"><use href="#icon-analysis"></use></svg><span>Anàlisi</span></a>
+    </nav>
+  </header>
+
+  <main class="page-shell segment-page">
+    <header class="page-intro compact-intro">
+      <div>
+        <p class="eyebrow">De l’esborrany al resultat</p>
+        <h1>Configuració de l’execució</h1>
+        <p class="lead">Edita una configuració, valida-la i executa-la una sola vegada. L’execució produeix un resultat immutable; per provar una variant, duplica la configuració.</p>
+      </div>
+      <div class="page-actions">
+        <button id="duplicate-project" class="button button-with-icon" type="button" hidden><svg class="ui-icon" aria-hidden="true"><use href="#icon-duplicate"></use></svg><span>Duplica la configuració</span></button>
+        <button id="new-project" class="button primary button-with-icon" type="button"><svg class="ui-icon" aria-hidden="true"><use href="#icon-add"></use></svg><span>Configuració nova</span></button>
+      </div>
+    </header>
+
+    <div class="segment-grid">
+      <div class="main-column">
+        <section id="empty-panel" class="panel">
+          <div class="empty-state">Selecciona una configuració o crea’n una de nova.</div>
+        </section>
+
+        <section id="editor-panel" class="panel" hidden>
+          <div class="panel-heading editor-heading">
+            <div>
+              <p id="editor-mode" class="step-label">Configuració editable</p>
+              <h2 id="editor-title">Configuració</h2>
+              <p id="editor-description">Tots els valors d’aquesta pantalla defineixen una única execució immutable.</p>
+            </div>
+            <span id="project-state" class="status-chip">Sense executar</span>
+          </div>
+
+          <form id="project-form" class="panel-body">
+            <section class="form-section identity-section">
+              <h3 class="heading-with-icon"><svg class="ui-icon" aria-hidden="true"><use href="#icon-settings"></use></svg><span>0. Identitat</span></h3>
+              <p>Nom i identificador estable de la configuració. No formen part de les dades de cerca.</p>
+              <div class="form-grid four">
+                <label class="field"><span>Slug</span><input name="slug" required pattern="[a-z0-9]+(?:-[a-z0-9]+)*" placeholder="estudi-fv"></label>
+                <label class="field"><span>Nom</span><input name="name" required placeholder="Detecció fotovoltaica · zona d’estudi"></label>
+                <label class="field wide"><span>Descripció</span><textarea name="description" rows="2"></textarea></label>
+              </div>
+            </section>
+
+            <section class="form-section seed-section">
+              <h3 class="heading-with-icon"><svg class="ui-icon seed-icon" aria-hidden="true"><use href="#icon-seeds"></use></svg><span>1. Llavors de cerca</span></h3>
+              <div class="resource-toolbar">
+                <label class="field resource-select-field"><span class="visually-hidden">Recurs de llavors</span><select id="seed-resource" required><option value="">Selecciona un recurs</option></select></label>
+                <button id="view-seed-resource" class="button compact button-with-icon" type="button" disabled><svg class="ui-icon" aria-hidden="true"><use href="#icon-info"></use></svg><span>Veure detall</span></button>
+                <button class="button compact button-with-icon" data-add-resource="seed_sources" type="button"><svg class="ui-icon" aria-hidden="true"><use href="#icon-add"></use></svg><span>Afig paquet</span></button>
+                <span id="seed-resource-note" class="resource-note"></span>
+              </div>
+              <div class="seed-selection-strip">
+                <div id="seed-selection-summary" class="seed-selection-summary" aria-live="polite"></div>
+                <button id="configure-seed-selection" class="button compact button-with-icon" type="button"><svg class="ui-icon" aria-hidden="true"><use href="#icon-tune"></use></svg><span>Configura la mostra</span></button>
+              </div>
+              <div class="form-grid four resource-backed-fields">
+                <label class="field wide"><span>Fitxer SIG</span><span class="input-action"><input name="source_path" placeholder="Selecciona o introdueix una ruta"><button id="browse-seeds" class="button compact" type="button">Explora</button></span></label>
+                <label class="field"><span>Capa de punts</span><select id="seed-layer-select" name="source_layer"><option value="">Selecciona un fitxer SIG</option></select></label>
+                <label class="field"><span>CRS de les llavors</span><input name="source_crs" placeholder="CRS detectat o explícit"></label>
+                <div id="seed-dataset-summary" class="dataset-summary wide">Explora un fitxer per descobrir capes i camps.</div>
+              </div>
+              <dialog id="seed-selection-dialog" class="seed-selection-dialog" aria-labelledby="seed-selection-dialog-title">
+                <div class="dialog-heading">
+                  <div><p class="eyebrow">Mostra de l’execució</p><h2 id="seed-selection-dialog-title">Selecciona les llavors</h2></div>
+                  <button id="close-seed-selection" class="button compact" type="button">Tanca</button>
+                </div>
+                <div class="seed-selection-body">
+                  <p>Limita la prova sense modificar el paquet de llavors. La mateixa selecció s’aplica a tots els models de l’execució.</p>
+                  <div class="seed-trial-presets">
+                    <div><b>Comparació curta</b><span>Configura ràpidament una primera prova abans d’ampliar-la.</span></div>
+                    <button class="button compact" data-seed-count="5" type="button">5 llavors</button>
+                    <button class="button compact" data-seed-count="10" type="button">10 llavors</button>
+                  </div>
+                  <div class="form-grid four">
+                    <label class="field"><span>Selecció</span><select id="selection-mode" name="selection_mode"><option value="all">Totes les filtrades</option><option value="count">Nombre de llavors</option><option value="fids">FIDs concrets</option></select></label>
+                    <label class="field count-field" hidden><span>Nombre total</span><input name="count" type="number" min="1" value="50"></label>
+                    <label class="field fids-field" hidden><span>FIDs interns separats per coma</span><input name="source_fids"></label>
+                    <label class="field strategy-field" hidden><span>Estratègia</span><select name="selection_strategy"><option value="source_order">Ordre de la font</option><option value="maximin">Màxima separació</option><option value="random">Aleatòria reproduïble</option></select></label>
+                    <label class="field random-field" hidden><span>Llavor aleatòria</span><input name="random_seed" type="number" value="0"></label>
+                    <label class="field stratify-field" hidden><span>Repartir equilibradament per</span><select id="stratify-field-select" name="stratify_by"><option value="">Selecciona un camp</option></select></label>
+                    <div class="filter-builder wide">
+                      <label class="field"><span>Camp del filtre</span><select id="filter-attribute" data-transient><option value="">Selecciona un camp</option></select></label>
+                      <label class="field"><span>Operador</span><select id="filter-operator" data-transient><option value="eq">= · igual a</option><option value="ne">≠ · diferent de</option></select></label>
+                      <label class="field"><span>Valor de comparació</span><input id="filter-value" data-transient placeholder="Valor exacte"><select id="filter-boolean-value" data-transient hidden><option value="">Selecciona un valor</option><option value="true">true · Sí</option><option value="false">false · No</option></select></label>
+                      <button id="add-source-filter" class="button compact button-with-icon filter-action" type="button"><svg class="ui-icon" aria-hidden="true"><use href="#icon-add"></use></svg><span>Afegeix el filtre</span></button>
+                    </div>
+                    <label class="field wide"><span>Filtres aplicats (JSON editable, combinats amb AND)</span><input name="source_filters" placeholder='{"categoria":{"operator":"eq","value":"valor"}}'></label>
+                  </div>
+                  <p class="field-note stratify-field" hidden>Amb selecció aleatòria i un nombre finit, reparteix la quota entre els valors del camp i completa els estrats amb més registres.</p>
+                </div>
+                <div class="dialog-actions"><button id="accept-seed-selection" class="button primary" type="button">Fet</button></div>
+              </dialog>
+            </section>
+
+            <section class="form-section imagery-section">
+              <h3 class="heading-with-icon"><svg class="ui-icon" aria-hidden="true"><use href="#icon-image"></use></svg><span>2. Ortofoto</span></h3>
+              <div class="resource-toolbar">
+                <label class="field resource-select-field"><span class="visually-hidden">Recurs d’imatgeria</span><select id="imagery-resource" required><option value="">Selecciona un recurs</option></select></label>
+                <button id="view-imagery-resource" class="button compact button-with-icon" type="button" disabled><svg class="ui-icon" aria-hidden="true"><use href="#icon-info"></use></svg><span>Veure detall</span></button>
+                <button class="button compact button-with-icon" data-add-resource="imagery_sources" type="button"><svg class="ui-icon" aria-hidden="true"><use href="#icon-add"></use></svg><span>Afig recurs</span></button>
+                <span id="imagery-resource-note" class="resource-note"></span>
+              </div>
+              <dl id="imagery-resource-summary" class="resource-summary" aria-label="Ortofoto configurada"></dl>
+              <div class="form-grid four resource-backed-fields">
+                <label class="field"><span>Tipus de font</span><select id="imagery-type" name="imagery_type"><option value="mgrs_1k_wms">WMS · cache MGRS d’1 km</option><option value="coord_1k_wms">WMS · cache oficial COORD_1K (anterior)</option><option value="wms">Servei WMS directe</option><option value="geotiff_collection">Fitxers GeoTIFF/JP2</option></select></label>
+                <label class="field"><span>Nom visible</span><input name="imagery_name" placeholder="Font d’ortofoto"></label>
+                <label class="field span-2 wms-field"><span>URL WMS completa</span><input name="wms_url" placeholder="https://example.org/wms"></label>
+                <label class="field span-3 wms-field"><span>Capa WMS</span><input name="wms_layer" placeholder="nom_capa"></label>
+                <label class="field wms-field"><span>Versió WMS</span><input name="wms_version" value="1.3.0"></label>
+                <label class="field span-2 local-imagery-field" hidden><span>Carpetes locals, una per línia</span><textarea name="imagery_folders" rows="2" placeholder="Una ruta per línia"></textarea></label>
+              </div>
+              <details class="secondary-settings resource-backed-fields">
+                <summary>Metadades, resolució i cobertura</summary>
+                <div class="form-grid four">
+                  <label class="field"><span>Proveïdor</span><input name="imagery_provider" placeholder="Organització proveïdora"></label>
+                  <label class="field"><span>Producte</span><input name="imagery_product" placeholder="Nom del producte"></label>
+                  <label class="field"><span>Data / edició</span><input name="imagery_year" placeholder="Any, interval o identificador d’edició"></label>
+                  <label class="field"><span>CRS</span><input name="imagery_crs" placeholder="CRS de la font seleccionada"></label>
+                  <label class="field"><span>Resolució (m/px)</span><input name="resolution_m" type="number" min="0.000001" step="any" placeholder="Resolució de la font"></label>
+                  <label class="field"><span>Cobertura mínima</span><input name="minimum_coverage" type="number" min="0" max="1" step="0.01" value="0.99"></label>
+                  <label class="field"><span>Atribució</span><input name="imagery_attribution"></label>
+                  <label class="field"><span>Llicència</span><input name="imagery_license"></label>
+                </div>
+              </details>
+            </section>
+
+            <section class="form-section context-section">
+              <h3 class="heading-with-icon"><svg class="ui-icon" aria-hidden="true"><use href="#icon-context"></use></svg><span>3. Entorn espacial</span></h3>
+              <div class="resource-toolbar">
+                <label class="field resource-select-field"><span class="visually-hidden">Recurs d’entorn</span><select id="context-resource"><option value="">Selecciona un recurs</option></select></label>
+                <button id="view-context-resource" class="button compact button-with-icon" type="button" disabled><svg class="ui-icon" aria-hidden="true"><use href="#icon-info"></use></svg><span>Veure detall</span></button>
+                <button class="button compact button-with-icon" data-add-resource="context_sources" type="button"><svg class="ui-icon" aria-hidden="true"><use href="#icon-add"></use></svg><span>Afig recurs</span></button>
+                <span id="context-resource-note" class="resource-note"></span>
+              </div>
+              <dl id="context-resource-summary" class="resource-summary" aria-label="Entorn espacial configurat"></dl>
+              <div id="legacy-context-summary" class="legacy-context-summary" hidden>
+                <b>Configuració contextual addicional</b>
+                <span id="legacy-context-description"></span>
+                <label class="check-field"><input id="preserve-legacy-context" type="checkbox" checked> Conserva aquesta configuració avançada en desar</label>
+              </div>
+              <div class="form-grid four context-fields resource-backed-fields">
+                <label class="field span-2 context-source"><span>Tipus de font</span><select id="context-source-type" name="context_source_type"><option value="disabled">Sense font d’entorn</option><option value="local">Fitxer vectorial local</option><option value="wfs">Servei WFS de context</option><option value="ogc_api_features">OGC API Features</option><option value="extent_wfs">Servei WFS · agrupació i extensió d’anàlisi</option><option value="extent_local">Parcel·les locals · agrupació i extensió d’anàlisi</option></select></label>
+                <label class="field context-common" hidden><span>Nom visible</span><input name="context_name" placeholder="Font d’entorn"></label>
+                <label class="field context-buffer" hidden><span>Buffer de consulta (m)</span><input name="context_buffer_m" type="number" min="0" value="10"></label>
+                <label class="field span-3 context-local" hidden><span>Fitxer vectorial (GPKG, GeoJSON, SHP…)</span><span class="input-action"><input name="context_path" placeholder="Selecciona o introdueix una ruta"><button id="browse-context" class="button compact" type="button">Explora</button></span></label>
+                <label class="field span-3 context-remote" hidden><span id="context-service-label">URL del servei</span><input name="context_service_url" placeholder="https://example.org/wfs"></label>
+                <label class="field context-predicate" hidden><span>Predicat llavor → geometria</span><select name="context_spatial_predicate"><option value="intersects" selected>Intersects · interseca</option><option value="within">Within · estrictament dins</option><option value="covered_by">Covered by · dins o al límit</option><option value="touches">Touches · toca el límit</option></select></label>
+                <label class="field span-2 context-local context-layer" hidden><span>Capa geomètrica</span><select id="context-layer-select"><option value="">Selecciona un fitxer vectorial</option></select></label>
+                <label class="field span-2 context-remote context-layer" hidden><span>Capa / typeName</span><input name="context_layer" placeholder="nom_capa"></label>
+                <label class="field span-2 context-local context-common context-id-field" hidden><span>Atribut ID opcional</span><select id="context-id-select"><option value="">Sense atribut ID</option></select></label>
+                <label class="field span-2 context-remote context-common context-id-field" hidden><span>Atribut ID opcional</span><input name="context_id_attribute" placeholder="id"></label>
+                <label class="field context-extent" hidden><span>Marge addicional de l’extensió (m)</span><input name="context_margin_m" type="number" min="0" value="16"></label>
+                <label class="field span-2 context-ogc context-remote" hidden><span>Filtre CQL2 opcional</span><input name="context_filter" placeholder="camp='valor'"></label>
+                <label class="field span-2 context-common" hidden><span>Atribució</span><input name="context_attribution"></label>
+                <label class="field span-2 context-common" hidden><span>Llicència</span><input name="context_license"></label>
+                <div class="dataset-summary context-extent wide" hidden>Aquesta modalitat pot agrupar llavors relacionades i usar la geometria completa per definir l’extensió d’anàlisi.</div>
+                <div id="context-dataset-summary" class="dataset-summary context-neutral wide" hidden>La font neutral es consulta per a cada mostra i no canvia l’extensió d’imatgeria.</div>
+              </div>
+              <details class="secondary-settings building-settings">
+                <summary>Edificis candidats (opcional)</summary>
+                <p>Desactivats per defecte. Només es consultarà una font d’edificis si la selecciones explícitament ací.</p>
+                <div class="form-grid four">
+                  <label class="field span-2"><span>Font d’edificis</span><select name="building_source"><option value="disabled">No adquirir edificis</option><option value="ogc_api_features">OGC API Features</option></select></label>
+                  <label class="field span-2 building-remote" hidden><span>URL de la col·lecció</span><input name="building_url" placeholder="https://example.org/collections/buildings/items"></label>
+                  <label class="field span-2 building-remote" hidden><span>Filtre CQL2 opcional</span><input name="building_filter" placeholder="tipus='edi'"></label>
+                  <label class="field building-remote" hidden><span>Radi de cerca (m)</span><input name="building_search_radius_m" type="number" min="0" value="50"></label>
+                  <label class="field building-remote" hidden><span>Màxim de candidats</span><input name="building_max_candidates" type="number" min="1" value="3"></label>
+                </div>
+              </details>
+            </section>
+
+            <section class="form-section inference-section">
+              <h3 class="heading-with-icon"><svg class="ui-icon" aria-hidden="true"><use href="#icon-crop"></use></svg><span>4. Retalls d’inferència</span></h3>
+              <p>Cada model usa sempre el seu perfil físic. Els especialitzats cobreixen tot el context amb la seua graella; els zero-shot reben retalls centrats en les propostes resultants.</p>
+              <div class="form-grid three">
+                <label class="field inference-context"><span>Context mínim (m)</span><input name="context_size_m" type="number" min="1" value="128"></label>
+                <label class="field inference-max-width"><span>Amplada màxima context (px)</span><input name="max_context_width_px" type="number" min="1" value="4096"></label>
+                <label class="field inference-max-height"><span>Alçada màxima context (px)</span><input name="max_context_height_px" type="number" min="1" value="4096"></label>
+              </div>
+              <p class="field-note chip-explanation">Els perfils apareixen en cada targeta de model i es desen en les metadades de l’execució.</p>
+            </section>
+
+            <section class="form-section specialized-model-section">
+              <h3 class="heading-with-icon"><svg class="ui-icon" aria-hidden="true"><use href="#icon-models"></use></svg><span>5. Proposta especialitzada</span></h3>
+              <p>Els generadors especialitzats s’executen primer, cadascun sobre la seua graella. Cap model actua com a veto i l’adequació s’ha de validar amb casos revisats, no amb els punts de cerca.</p>
+              <div id="specialized-models" class="model-config-grid specialized-model-grid"></div>
+            </section>
+
+            <section class="form-section zero-shot-section">
+              <h3 class="heading-with-icon"><svg class="ui-icon" aria-hidden="true"><use href="#icon-models"></use></svg><span>6. Comparació zero-shot</span></h3>
+              <p>Selecciona models sobre retalls centrats en les propostes especialitzades. Tots hereten el vocabulari general i comparen senyals FV amb confusors habituals. Només aporten evidència: no generen màscares ni prompts per a SAM2.</p>
+              <div class="model-family vocabulary-family">
+                <div class="subsection-heading"><b>Vocabulari general</b><span>Senyals fotovoltaics i confusors que hereten tots els models seleccionats.</span></div>
+                <div class="vocabulary-panel">
+                  <div class="form-grid two">
+                    <label class="field"><span>Senyals fotovoltaics, un per línia</span><textarea name="vocabulary_positive_labels" rows="4">regular rows of photovoltaic panels
+repeating grid of aligned solar modules
+solar panel array</textarea></label>
+                    <label class="field"><span>Confusors, un per línia</span><textarea name="vocabulary_negative_labels" rows="5">building shadow
+roof shadow
+uniform dark roof
+skylight
+air conditioning equipment</textarea></label>
+                  </div>
+                </div>
+              </div>
+              <div class="zero-shot-workbench">
+                <div class="model-family zero-shot-family">
+                  <div class="subsection-heading"><b>Models per comparar</b><span id="zero-shot-model-summary">Carregant el catàleg de models integrats…</span></div>
+                  <div id="zero-shot-models" class="model-config-grid zero-shot-model-grid"></div>
+                </div>
+              </div>
+            </section>
+
+            <section class="form-section execution-section">
+              <h3 class="heading-with-icon"><svg class="ui-icon" aria-hidden="true"><use href="#icon-play"></use></svg><span>7. Execució</span></h3>
+              <p>Identifica totes les persones operadores, tria el dispositiu i valida abans d’executar. Cada configuració produeix un únic resultat immutable; duplica-la per provar una variant.</p>
+              <div id="execution-plan-summary" class="execution-plan-summary" aria-live="polite"></div>
+              <div class="form-grid four">
+                <div class="field execution-operators">
+                  <span class="field-heading-with-icon"><svg class="ui-icon" aria-hidden="true"><use href="#icon-person"></use></svg>Operadors</span>
+                  <div class="operator-control">
+                    <select id="run-operators" aria-label="Operadors atribuïts a l’execució"><option value="">Cap operador indicat</option></select>
+                    <button id="operator-open" class="compact-icon-button" type="button" title="Afig un operador" aria-label="Afig un operador"><svg class="ui-icon" aria-hidden="true"><use href="#icon-person"></use></svg></button>
+                    <button id="operator-remove" class="compact-icon-button danger" type="button" title="Elimina l’operador seleccionat" aria-label="Elimina l’operador seleccionat" disabled><svg class="ui-icon" aria-hidden="true"><use href="#icon-delete"></use></svg></button>
+                  </div>
+                </div>
+                <label class="field execution-device"><span class="field-heading-with-icon"><svg class="ui-icon" aria-hidden="true"><use href="#icon-device"></use></svg>Dispositiu</span><select name="device"><option value="auto">Auto</option><option value="cuda">GPU CUDA</option><option value="cpu">CPU</option></select></label>
+                <label class="field execution-qa"><span>Casos QA visuals</span><input name="visual_limit" type="number" min="0" value="50"></label>
+                <label class="field execution-check"><span>Mode d’execució</span><span class="check-field"><input name="prepare_only" type="checkbox"> Només preparar imatges i context</span></label>
+              </div>
+              <div id="preflight-grid" class="preflight-grid"></div>
+              <section id="execution-estimate" class="execution-estimate" aria-live="polite" hidden></section>
+              <div class="form-actions editor-actions project-actions">
+                <div id="project-message" class="message" role="status"></div>
+                <div class="validation-action-group" aria-label="Validació">
+                  <button id="validate-project" class="button button-with-icon" type="button"><svg class="ui-icon" aria-hidden="true"><use href="#icon-validate"></use></svg><span>Valida la configuració</span></button>
+                </div>
+                <div class="run-action-group" aria-label="Desament i execució">
+                  <button id="save-project" class="button button-with-icon" type="submit"><svg class="ui-icon" aria-hidden="true"><use href="#icon-save"></use></svg><span>Desa</span></button>
+                  <button id="execute-project" class="button primary button-with-icon" type="button" disabled><svg class="ui-icon" aria-hidden="true"><use href="#icon-play"></use></svg><span>Executa</span></button>
+                </div>
+              </div>
+            </section>
+          </form>
+        </section>
+
+        <section id="execution-panel" class="panel" hidden>
+          <div class="panel-heading"><div><p class="step-label">Execució immutable</p><h2 class="heading-with-icon"><svg class="ui-icon" aria-hidden="true"><use href="#icon-analysis"></use></svg><span>Estat i resultat</span></h2></div><span id="execution-state" class="job-state">configurada</span></div>
+          <div class="panel-body">
+            <div id="execution-summary" class="execution-summary"></div>
+            <div id="execution-models" class="execution-model-grid"></div>
+            <pre id="job-log" class="job-log" aria-label="Registre d’execució" hidden></pre>
+            <div id="execution-actions" class="execution-actions"></div>
+          </div>
+        </section>
+
+        <section id="danger-panel" class="panel danger-zone" hidden>
+          <div class="panel-heading"><div><p class="step-label">Acció irreversible</p><h2 class="heading-with-icon"><svg class="ui-icon" aria-hidden="true"><use href="#icon-delete"></use></svg><span>Elimina la configuració</span></h2></div></div>
+          <div class="panel-body danger-content">
+            <p>Aquesta acció elimina la configuració i tota la seua carpeta gestionada, inclosos caches, resultat i decisions de revisió. No elimina fitxers externs referenciats.</p>
+            <button id="request-delete" class="button danger button-with-icon" type="button"><svg class="ui-icon" aria-hidden="true"><use href="#icon-delete"></use></svg><span>Elimina la configuració</span></button>
+          </div>
+        </section>
+      </div>
+    </div>
+  </main>
+
+  <dialog id="operator-dialog" class="confirm-dialog operator-dialog" aria-labelledby="operator-dialog-title">
+    <form id="operator-form" method="dialog">
+      <p class="eyebrow">Equip d’execució</p>
+      <h2 id="operator-dialog-title">Afig un operador</h2>
+       <p>Totes les persones de la llista quedaran atribuïdes a aquesta execució.</p>
+      <label class="field"><span>Nom</span><input id="operator-name" type="text" maxlength="120" autocomplete="name" aria-label="Nom del nou operador"></label>
+      <div id="operator-error" class="message" role="alert"></div>
+      <div class="form-actions">
+        <button id="operator-cancel" class="button" type="button">Cancel·la</button>
+        <button class="button primary" type="submit">Afig</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="spatial-dialog" class="spatial-dialog" aria-labelledby="spatial-dialog-title">
+    <div class="dialog-heading">
+      <div>
+        <p class="eyebrow">Fonts configurades</p>
+        <h2 id="spatial-dialog-title">Selecciona un fitxer SIG</h2>
+      </div>
+      <button id="close-spatial-dialog" class="button compact" type="button">Tanca</button>
+    </div>
+    <div class="spatial-browser-toolbar">
+      <label class="field"><span>Arrel</span><select id="spatial-root"></select></label>
+      <button id="spatial-parent" class="button compact" type="button">Carpeta superior</button>
+      <code id="spatial-path">/</code>
+    </div>
+    <p id="spatial-formats" class="field-note"></p>
+    <div class="spatial-browser-layout">
+      <div id="spatial-entries" class="spatial-entries"></div>
+      <section id="spatial-inspection" class="spatial-inspection" hidden>
+        <p class="step-label">Dataset seleccionat</p>
+        <h3 id="spatial-dataset-name"></h3>
+        <label class="field"><span>Capa</span><select id="spatial-layer"></select></label>
+        <div id="spatial-layer-summary" class="dataset-summary"></div>
+        <div id="spatial-fields" class="field-tags"></div>
+        <button id="use-spatial-dataset" class="button primary" type="button">Utilitza aquest dataset</button>
+      </section>
+    </div>
+    <div id="spatial-message" class="message" role="status"></div>
+  </dialog>
+
+  <dialog id="delete-dialog" class="confirm-dialog" aria-labelledby="delete-dialog-title">
+    <form id="delete-form" method="dialog">
+      <p class="eyebrow">Confirmació destructiva</p>
+      <h2 id="delete-dialog-title">Eliminar <code id="delete-project-name"></code></h2>
+      <p>Escriu exactament el slug de la configuració per confirmar.</p>
+      <label class="field"><span>Slug</span><input id="delete-confirmation" autocomplete="off"></label>
+      <div class="form-actions">
+        <button id="cancel-delete" class="button" type="button">Cancel·la</button>
+        <button class="button danger button-with-icon" type="submit"><svg class="ui-icon" aria-hidden="true"><use href="#icon-delete"></use></svg><span>Elimina definitivament</span></button>
+      </div>
+      <div id="delete-message" class="message" role="status"></div>
+    </form>
+  </dialog>
+
+  <dialog id="resource-detail-dialog" class="resource-detail-dialog" aria-labelledby="resource-detail-title">
+    <div class="dialog-heading">
+      <div><p id="resource-detail-kind" class="eyebrow">Recurs</p><h2 id="resource-detail-title">Detall del recurs</h2></div>
+      <button id="close-resource-detail" class="button compact" type="button">Tanca</button>
+    </div>
+    <div class="resource-detail-body">
+      <p id="resource-detail-description"></p>
+      <dl id="resource-detail-data" class="resource-detail-data"></dl>
+      <p id="resource-detail-file" class="field-note"></p>
+    </div>
+  </dialog>
+
+  <dialog id="resource-dialog" class="resource-editor-dialog" aria-labelledby="resource-dialog-title">
+    <form id="resource-form" method="dialog">
+        <div class="dialog-heading"><div><p class="eyebrow">Catàleg versionable</p><h2 id="resource-dialog-title">Afig un recurs</h2></div><button id="cancel-resource" class="button compact" type="button">Tanca</button></div>
+        <div class="resource-editor-body">
+          <p id="resource-dialog-description">El recurs s’afegirà al fitxer YAML corresponent i quedarà seleccionat en aquesta configuració.</p>
+        <div class="form-grid three">
+          <label class="field"><span>ID estable</span><input name="resource_id" required pattern="[a-z0-9]+(?:-[a-z0-9]+)*" placeholder="font-reutilitzable"></label>
+          <label class="field span-2"><span>Nom visible</span><input name="resource_label" required></label>
+          <label class="field wide"><span>Descripció</span><textarea name="resource_description" rows="2"></textarea></label>
+        </div>
+        <div id="resource-config-editor" class="form-grid three resource-config-editor"></div>
+        <label class="check-field"><input name="resource_default" type="checkbox"> Utilitza’l per defecte en configuracions noves</label>
+        <div class="form-actions">
+          <button id="submit-resource" class="button primary button-with-icon" type="submit"><svg class="ui-icon" aria-hidden="true"><use href="#icon-add"></use></svg><span>Afig el recurs</span></button>
+        </div>
+        <div id="resource-message" class="message" role="status"></div>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="duplicate-dialog" class="confirm-dialog" aria-labelledby="duplicate-dialog-title">
+    <form id="duplicate-form" method="dialog">
+      <p class="eyebrow">Nou experiment</p>
+       <h2 id="duplicate-dialog-title" class="heading-with-icon"><svg class="ui-icon" aria-hidden="true"><use href="#icon-duplicate"></use></svg><span>Duplica la configuració desada</span></h2>
+       <p>Crea una configuració editable independent amb els mateixos paràmetres. No copia dades, cache, resultats ni decisions de revisió.</p>
+      <label class="field"><span>Slug nou</span><input name="slug" required pattern="[a-z0-9]+(?:-[a-z0-9]+)*" placeholder="estudi-fv-experiment"></label>
+      <label class="field"><span>Nom</span><input name="name" required></label>
+      <label class="field"><span>Descripció</span><textarea name="description" rows="3"></textarea></label>
+      <div class="form-actions">
+        <button id="cancel-duplicate" class="button" type="button">Cancel·la</button>
+         <button class="button primary button-with-icon" type="submit"><svg class="ui-icon" aria-hidden="true"><use href="#icon-duplicate"></use></svg><span>Crea la variant</span></button>
+      </div>
+      <div id="duplicate-message" class="message" role="status"></div>
+    </form>
+  </dialog>
+
+  <script src="/web-static/segment_logic.js?v=20261119.1"></script>
+  <script src="/web-static/segment.js?v=20261119.1"></script>
+</body>
+</html>

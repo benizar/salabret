@@ -1,0 +1,121 @@
+module: groundingdino
+description: Open-vocabulary boxes using Grounding DINO tiny
+project_model:
+  label: GroundingDINO
+  family: open_vocabulary_detection
+  roles:
+    - validator
+    - evidence
+  native_masks: false
+  text_conditioned: true
+  kind: zero_shot
+  supports_vocabulary: true
+  summary: Evidència contrastiva de vocabulari obert sobre propostes especialitzades i confusors.
+  crop_profile:
+    strategy: proposal_centered
+    padding_m: 16
+    minimum_size_m: 96
+    maximum_size_m: 192
+  input_preprocessing:
+    mode: short_long_resize
+    shortest_edge_parameter: shortest_edge_px
+    longest_edge_parameter: longest_edge_px
+  configurable_parameters:
+    box_threshold:
+      label: Llindar de caixa
+      type: number
+      default: 0.20
+      minimum: 0
+      maximum: 1
+      step: 0.01
+    text_threshold:
+      label: Llindar de text
+      type: number
+      default: 0.20
+      minimum: 0
+      maximum: 1
+      step: 0.01
+    validator_score_threshold:
+      label: Emissió del validador
+      type: number
+      default: 0.01
+      minimum: 0
+      maximum: 1
+      step: 0.01
+    minimum_positive_score:
+      label: Mínim senyal positiu
+      type: number
+      default: 0.02
+      minimum: 0
+      maximum: 1
+      step: 0.01
+    minimum_positive_negative_ratio:
+      label: Ràtio positiu/confusor
+      type: number
+      default: 0.65
+      minimum: 0
+      maximum: 100
+      step: 0.05
+    nms_iou_threshold:
+      label: NMS IoU
+      type: number
+      default: 0.50
+      minimum: 0
+      maximum: 1
+      step: 0.05
+    half_precision:
+      label: Mitja precisió
+      type: boolean
+      default: false
+    shortest_edge_px:
+      label: Costat curt (px)
+      type: integer
+      default: 512
+      minimum: 64
+      maximum: 4096
+      step: 32
+    longest_edge_px:
+      label: Costat llarg (px)
+      type: integer
+      default: 768
+      minimum: 64
+      maximum: 4096
+      step: 32
+model_name: IDEA-Research/grounding-dino-tiny
+model_revision: a2bb814dd30d776dcf7e30523b00659f4f141c71
+# The PyTorch fallback attention path mixes FP32 tensors when custom kernels are absent.
+half_precision: false
+box_threshold: 0.20
+text_threshold: 0.20
+shortest_edge_px: 512
+longest_edge_px: 768
+prompts:
+  - solar panel
+  - photovoltaic panel
+  - photovoltaic module
+  - rooftop solar array
+prompt_profiles:
+  baseline:
+    - solar panel
+    - photovoltaic panel
+    - photovoltaic module
+    - rooftop solar array
+  appearance:
+    - dark rectangular solar panels
+    - blue black photovoltaic modules
+    - rows of dark rooftop panels
+    - repeating rectangular solar panels on a roof
+  aerial:
+    - solar panels seen from above
+    - aerial view of rooftop solar panels
+    - rooftop photovoltaic array from above
+  contrastive:
+    - regular rows of photovoltaic panels
+    - repeating grid of aligned solar modules
+    - solar panel array
+    - building shadow
+    - roof shadow
+    - uniform dark roof
+    - skylight
+    - air conditioning equipment
+    - parking lot

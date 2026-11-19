@@ -1,0 +1,51 @@
+schema_version: 1
+experiment:
+  id: zero-shot-10
+  created_at: 2026-08-25T11:54:00Z
+  git_revision: 60ff58b52f66fd3e4d189669c6fb7ce440c760b0
+  working_tree_changes: true
+  interpretation: exploratory grouped-crop comparison, not precision or recall
+selection:
+  base_test: tests/repository/fifty-random/test.yaml
+  count: 10
+  strategy: random
+  random_seed: 20260823
+  source_sha256: 724a2d8d9c5a68ff82e886f5f02f9d6d35586c688376178a233f49e6071433af
+  analysis_units: 10
+  chips: 97
+proposals:
+  model: solarseg
+  model_revision: c94c55ff22debf46cdcffb4bbc23a9c464ba83fd
+  device: cuda
+  raw_detections: 232
+  detections_after_nms: 86
+  groups: 54
+  time_s: 8.89
+validators:
+  owlv2:
+    model_revision: cfd3195ba4ea9592eec887ded089f4c08eff231d
+    device: cuda
+    accepted_groups: 21
+    time_s: 105.82
+  groundingdino:
+    model_revision: a2bb814dd30d776dcf7e30523b00659f4f141c71
+    device: cuda
+    prompt_mode: one_prompt_per_inference
+    accepted_groups: 54
+    median_positive_score: 0.591
+    median_confusor_score: 0.527
+    median_positive_confusor_ratio: 1.120
+    time_s: 247.0
+  yoloworld:
+    weights_sha256: 9b2c17ab6124a913e9b3a5c170617920d91b0f01111a8479da69f00e2cf27792
+    device: cuda
+    accepted_groups: 1
+    time_s: 7.12
+interpretation:
+  - GroundingDINO accepted every group under the shared thresholds and did not discriminate confusors sufficiently.
+  - YOLO-World accepted only one group and is too conservative under the shared thresholds.
+  - OWLv2 produced an intermediate 21 of 54 acceptances and remains the production validator pending human review.
+  - Acceptance counts are not false-positive counts because the source seeds are not ground truth.
+artifact:
+  path: sandbox/repository-tests/fifty-random/model-comparisons/zero-shot-10
+  versioned: false

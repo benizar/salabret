@@ -1,0 +1,38 @@
+# salabret configuration
+
+project_name: salabret
+version: "0.1.0"
+projects_path: projects
+default_project: null
+
+# Paths (relative to project root)
+ortho_path: sandbox/data/ortho/
+output_path: dist/masks/
+tiles_path: res/data/tiles/
+
+# Default module
+default_module: langsam
+
+# Docker settings
+docker:
+  image: salabret
+  gpu: true
+
+# WMS/WMTS services for orthophoto download
+wms_services:
+  icgc:
+    name: ICGC Ortofoto Territorial (Catalunya)
+    url: https://geoserveis.icgc.cat/servei/catalunya/orto-territorial/wms
+    version: "1.3.0"
+    default_layer: ortofoto_color_vigent
+    crs: EPSG:25831
+    resolution_cm: 25
+    notes: Catalunya only, 25cm resolution, updated annually
+  ign:
+    name: IGN PNOA Maxima Actualidad (Espana)
+    url: https://www.ign.es/wms-inspire/pnoa-ma
+    version: "1.3.0"
+    default_layer: OI.OrthoimageCoverage
+    crs: EPSG:25830
+    resolution_cm: 25
+    notes: Spain-wide, mixed resolution (Sentinel2 at low zoom)

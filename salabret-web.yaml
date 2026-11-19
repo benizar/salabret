@@ -1,0 +1,24 @@
+schema_version: 1
+server:
+  host: 0.0.0.0
+  port: 8000
+storage:
+  projects_root: projects
+  review_roots:
+    - projects
+    - sandbox/repository-tests
+  input_roots:
+    - id: repository-data
+      label: Dades del repositori
+      path: res/data
+    - id: project-data
+      label: Dades dels projectes
+      path: projects
+  jobs_database: sandbox/web/jobs.sqlite
+  logs_dir: sandbox/web/logs
+  resource_catalogs:
+    seed_sources: res/catalogs/seed-sources.yaml
+    imagery_sources: res/catalogs/imagery-sources.yaml
+    context_sources: res/catalogs/context-sources.yaml
+workers:
+  max_parallel_runs: 1
