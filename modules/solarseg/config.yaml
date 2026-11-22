@@ -1,4 +1,25 @@
 module: solarseg
+catalog:
+  type: detector
+  status: ready
+  order: 10
+adapter: hf_ultralytics_segmentation
+provenance:
+  publisher: finloop
+  model_card: https://huggingface.co/finloop/yolov8s-seg-solar-panels
+  code: https://github.com/ultralytics/ultralytics
+  architecture: YOLOv8s-seg
+  target_classes: [solar panel]
+  training_data: https://app.roboflow.com/rzeszow-university-of-technology/solar-panels-seg/2
+  license_declared_by_publisher: MIT
+  verified_on: '2026-11-20'
+  limitations: SolarSeg is a local display name for third-party weights; no local precision benchmark is implied.
+download:
+  provider: huggingface_hub
+  gated: false
+resources:
+  devices: [cpu, cuda]
+  measurements: null
 description: Domain-specific solar-panel boxes and masks using YOLOv8s-seg
 project_model:
   label: SolarSeg

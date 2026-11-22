@@ -8,6 +8,8 @@ from typing import Any, Mapping
 
 import yaml
 
+from salabret_pipeline.transfer import DEFAULT_MAX_BYTES
+
 
 @dataclass(frozen=True)
 class InputRoot:
@@ -31,6 +33,7 @@ class WebConfig:
     max_parallel_runs: int
     input_roots: tuple[InputRoot, ...] = ()
     resource_catalogs: tuple[tuple[str, Path], ...] = ()
+    project_transfer_max_bytes: int = DEFAULT_MAX_BYTES
 
 
 def _mapping(value: object, name: str) -> Mapping[str, Any]:
@@ -70,6 +73,9 @@ def load_web_config(path: Path) -> WebConfig:
     parallel = int(workers.get("max_parallel_runs", 1))
     if parallel < 1:
         raise ValueError("Web max_parallel_runs must be at least one")
+    transfer_max_bytes = int(storage.get("project_transfer_max_bytes", DEFAULT_MAX_BYTES))
+    if transfer_max_bytes < 1:
+        raise ValueError("Web project_transfer_max_bytes must be positive")
     base = config_path.parent
     raw_input_roots = storage.get("input_roots", [])
     if not isinstance(raw_input_roots, list):
@@ -119,6 +125,7 @@ def load_web_config(path: Path) -> WebConfig:
         ),
         logs_dir=_resolved(base, storage.get("logs_dir"), "logs_dir"),
         max_parallel_runs=parallel,
+        project_transfer_max_bytes=transfer_max_bytes,
         input_roots=tuple(input_roots),
         resource_catalogs=tuple(
             (

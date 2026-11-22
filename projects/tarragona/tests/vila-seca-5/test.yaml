@@ -1,0 +1,18 @@
+schema_version: 1
+test:
+  id: vila-seca-5
+  description: Cinc llavors de Vila-seca; fonts, entorn i models del projecte base.
+overrides: {}
+selection:
+  count: 5
+  strategy: random
+  stratify_by: null
+  random_seed: 20260823
+  source_fids: []
+  filters:
+    municipality: Vila-seca
+run:
+  run_id: vila-seca-5
+  prepare_only: false
+  overwrite: false
+  visual_limit: 5

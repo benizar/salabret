@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 import yaml
 import fiona
-from shapely.geometry import MultiPoint, Point, mapping
+from shapely.geometry import MultiPoint, Point, box, mapping
 
 pytest.importorskip("fastapi")
 pytest.importorskip("httpx")
@@ -18,7 +18,7 @@ from click.testing import CliRunner
 from fastapi.testclient import TestClient
 
 import salabret_web.app as web_app_module
-from salabret_review import GeoPackageReviewRepository, ReviewService
+from salabret_review import GeoPackageReviewRepository, ImportItem, ReviewService
 from salabret_pipeline.project import initialize_project
 from salabret_web import WebConfig, create_web_app, load_web_config
 from salabret_web.app import _run_spec
@@ -146,6 +146,85 @@ def test_web_app_clones_a_saved_project_for_an_experiment(tmp_path: Path) -> Non
     cloned = config.projects_root / "configured-experiment"
     assert (cloned / "project.yaml").is_file()
     assert not (cloned / "dist" / "run.yaml").exists()
+
+
+def test_web_transports_project_and_discovers_restored_reviews(tmp_path: Path) -> None:
+    """Download/upload preserves review metadata and refreshes both catalogs."""
+    source_config = _web_config(tmp_path)
+    context = initialize_project("portable", projects_root=source_config.projects_root)
+    context = context.with_overrides({"paths": {"model_cache_dir": "sandbox/models"}})
+    context.layout.config_path.write_text(yaml.safe_dump(context.config), encoding="utf-8")
+    workspace = context.layout.dist_dir / "review.gpkg"
+    workspace.parent.mkdir(exist_ok=True)
+    service = ReviewService(GeoPackageReviewRepository(workspace))
+    service.create_collection("Reviewed masks", collection_id="masks", working_crs="EPSG:4326")
+    item = service.import_items(
+        "masks", [ImportItem("mask", box(1, 1, 2, 2))], source_crs="EPSG:4326",
+    )[0]
+    service.review_many(
+        "masks", [(item.item_id, item.version)], action="remove", reason="shadow",
+    )
+    reviewer = service.create_reviewer("Ada")
+    (context.layout.cache_dir / "prepared.tif").write_bytes(b"cached crop")
+    with TestClient(create_web_app(source_config)) as client:
+        page = client.get("/segment").text
+        assert 'id="export-project"' in page
+        assert 'id="import-project-form"' in page
+        response = client.get("/api/control/projects/portable/export")
+        assert response.status_code == 200
+        assert "portable.salabret.zip" in response.headers["content-disposition"]
+        archive = response.content
+
+    destination = replace(
+        source_config, projects_root=tmp_path / "restored",
+        review_roots=(tmp_path / "restored",),
+    )
+    with TestClient(create_web_app(destination)) as client:
+        assert client.get("/api/control/catalog").json()["projects"] == []
+        response = client.post(
+            "/api/control/projects/import", content=archive,
+            headers={"Content-Type": "application/zip"},
+        )
+        assert response.status_code == 201, response.text
+        assert response.json()["slug"] == "portable"
+        catalog = client.get("/api/control/catalog").json()
+        assert catalog["projects"][0]["slug"] == "portable"
+        assert len(client.get("/api/workspaces").json()) == 1
+        restored = GeoPackageReviewRepository(destination.projects_root / "portable/dist/review.gpkg")
+        assert restored.list_reviewers()[0].reviewer_id == reviewer.reviewer_id
+        decision = restored.get_item("masks", "mask")
+        assert decision.decision == "remove"
+        assert decision.review_state == "reviewed"
+        assert decision.geometry.equals(item.geometry)
+        assert (destination.projects_root / "portable/sandbox/cache/prepared.tif").read_bytes() == b"cached crop"
+        conflict = client.post("/api/control/projects/import", content=archive)
+        assert conflict.status_code == 409
+        invalid = client.post("/api/control/projects/import", content=b"not a zip")
+        assert invalid.status_code == 422
+
+
+def test_web_transfer_rejects_active_runs_and_oversized_uploads(tmp_path: Path) -> None:
+    """An executing project cannot be archived and upload size is bounded."""
+    config = replace(_web_config(tmp_path), project_transfer_max_bytes=10)
+    initialize_project("active", projects_root=config.projects_root)
+    app = create_web_app(config)
+    with TestClient(app) as client:
+        app.state.job_store.create_job("active", "active", "cpu", {})
+        assert client.get("/api/control/projects/active/export").status_code == 409
+        response = client.post("/api/control/projects/import", content=b"x" * 11)
+        assert response.status_code == 422
+        assert "size limit" in response.json()["detail"]
+
+
+def test_web_model_metadata_exposes_provenance_and_planned_candidates(tmp_path: Path) -> None:
+    """One YAML registry backs selectable models and inspectable future models."""
+    with TestClient(create_web_app(_web_config(tmp_path))) as client:
+        models = {item["name"]: item for item in client.get("/api/control/models").json()}
+        manifests = {item["name"]: item for item in client.get("/api/control/model-manifests").json()}
+        assert models["solarseg"]["provenance"]["publisher"] == "finloop"
+        assert models["solarseg"]["download"]["filename"] == "best.pt"
+        assert "sam3" not in models
+        assert manifests["sam3"]["status"] == "planned"
 
 
 def test_control_catalog_caches_reads_and_invalidates_mutations(
@@ -340,7 +419,8 @@ def test_web_app_serves_all_tools_and_workspace_statistics(tmp_path: Path) -> No
         assert "5. Proposta especialitzada" in segment.text
         assert "6. Comparació zero-shot" in segment.text
         assert "Només aporten evidència" in segment.text
-        assert "no generen màscares ni prompts per a SAM2" in segment.text
+        assert "objectes buscats amb possibles confusors" in segment.text
+        assert "regular rows of photovoltaic panels" not in segment.text
         assert "7. Execució" in segment.text
         assert segment.text.index('id="validate-project"') < segment.text.index(
             'id="save-project"'

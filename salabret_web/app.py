@@ -4,10 +4,21 @@ from __future__ import annotations
 
 from dataclasses import asdict
 from pathlib import Path
+import tempfile
 from threading import Lock
 from typing import Any, Mapping
 
+try:
+    from starlette.background import BackgroundTask
+    from starlette.concurrency import run_in_threadpool
+    from starlette.requests import Request
+except ImportError:  # pragma: no cover - dependency-light CLI installations
+    pass
+
 from salabret_pipeline.project import ProjectContext, RunSpec, normalize_operators
+from salabret_pipeline.transfer import export_project, import_project
+from salabret_pipeline.config import model_config_paths
+from salabret_pipeline.model_catalog import list_model_manifests
 from salabret_review import create_catalog_app
 
 from .analysis import workspace_statistics
@@ -99,6 +110,9 @@ def create_web_app(config: WebConfig) -> Any:
                     stat.st_size,
                 )
             )
+        for path in model_config_paths():
+            state = path.stat()
+            revision.append((f"model:{path}", state.st_mtime_ns, state.st_size))
         return tuple(revision)
 
     def invalidate_catalog_cache() -> None:
@@ -151,6 +165,10 @@ def create_web_app(config: WebConfig) -> Any:
     def models() -> list[dict[str, object]]:
         return model_catalog_descriptors()
 
+    @app.get("/api/control/model-manifests")
+    def model_manifests() -> list[dict[str, Any]]:
+        return list(list_model_manifests())
+
     @app.post("/api/control/resource-catalogs/{kind}", status_code=201)
     def add_resource(
         kind: str,
@@ -186,6 +204,47 @@ def create_web_app(config: WebConfig) -> Any:
         context = create_project(config.projects_root, payload)
         invalidate_catalog_cache()
         return project_descriptor(context)
+
+    @app.post("/api/control/projects/import", status_code=201)
+    async def restore_project(request: Request) -> dict[str, Any]:
+        with tempfile.TemporaryDirectory(prefix="salabret-upload-") as work:
+            path = Path(work) / "project.zip"
+            size = 0
+            with path.open("wb") as stream:
+                async for chunk in request.stream():
+                    size += len(chunk)
+                    if size > config.project_transfer_max_bytes:
+                        raise ValueError("Project upload exceeds the transfer size limit")
+                    stream.write(chunk)
+            context = await run_in_threadpool(
+                import_project, path, config.projects_root,
+                max_bytes=config.project_transfer_max_bytes,
+            )
+        app.state.catalog.refresh()
+        invalidate_catalog_cache()
+        return project_descriptor(context)
+
+    @app.get("/api/control/projects/{slug}/export")
+    def download_project(slug: str) -> FileResponse:
+        if store.has_active_job(slug):
+            raise FileExistsError("Cannot export a project while it is executing")
+        try:
+            context = ProjectContext.load(slug, projects_root=config.projects_root)
+        except FileNotFoundError as error:
+            raise KeyError(f"Project not found: {slug}") from error
+        temporary = tempfile.TemporaryDirectory(prefix="salabret-download-")
+        try:
+            path = export_project(
+                context, Path(temporary.name) / "project.zip",
+                allowed_input_roots=tuple(root.path for root in config.input_roots),
+            )
+        except Exception:
+            temporary.cleanup()
+            raise
+        return FileResponse(
+            path, media_type="application/zip", filename=f"{slug}.salabret.zip",
+            background=BackgroundTask(temporary.cleanup),
+        )
 
     @app.get("/api/control/projects/{slug}")
     def project(slug: str) -> dict[str, Any]:
@@ -317,6 +376,7 @@ def create_web_app(config: WebConfig) -> Any:
             projects_payload, matched_workspace_ids, _ = project_payloads()
         return {
             "models": model_catalog_descriptors(),
+            "model_manifests": list(list_model_manifests()),
             "resource_catalogs": resource_store.catalogs(),
             "projects": projects_payload,
             "external_workspaces": [

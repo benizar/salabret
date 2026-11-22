@@ -1,0 +1,30 @@
+module: sam3
+description: Candidate for direct text/exemplar concept segmentation.
+catalog:
+  type: concept_segmenter
+  status: planned
+  label: SAM 3
+  order: 90
+  blocking_reason: Requires an inference adapter, granted checkpoint access and a separately tested modern runtime.
+adapter: null
+model_name: facebook/sam3
+model_revision: null
+provenance:
+  publisher: Meta
+  model_card: https://huggingface.co/facebook/sam3
+  code: https://github.com/facebookresearch/sam3
+  architecture: SAM 3 Promptable Concept Segmentation
+  target_classes: open vocabulary
+  license_declared_by_publisher: SAM License
+  verified_on: '2026-11-20'
+  limitations: Upstream results are not a benchmark on our orthophotos; this entry is not executable in Salabret.
+download:
+  provider: huggingface_hub
+  gated: true
+  access_url: https://huggingface.co/facebook/sam3
+resources:
+  upstream_runtime:
+    python: '>=3.12'
+    pytorch: '>=2.7'
+    cuda: '>=12.6'
+  measurements: null

@@ -20,9 +20,9 @@ from shapely.geometry import shape
 from shapely.geometry.base import BaseGeometry
 from shapely.ops import unary_union
 
-from .config import load_model_config
+from .config import load_model_config, load_task_defaults
+from .model_catalog import model_definition, model_manifest
 from .model_cache import cache_downloaded_weights
-from .model_catalog import model_definition
 from .types import Consensus, Detection, PreparedSample, Segmentation
 
 log = logging.getLogger(__name__)
@@ -324,8 +324,14 @@ def run_sam2(
     detections: list[Detection] | None = None,
     candidate_policy: str = "all",
     prompt_models: tuple[str, ...],
+    segmenter_name: str | None = None,
 ) -> tuple[list[Segmentation], dict[str, Any]]:
     """Segment prompts from the explicitly selected detector allowlist."""
+    name = segmenter_name or str(load_task_defaults()["new_project"]["segmenter"])
+    manifest = model_manifest(name)
+    if (manifest["status"] != "ready" or manifest["type"] != "segmenter"
+            or manifest["adapter"] != "ultralytics_sam"):
+        raise ValueError(f"Segmenter {name} has no supported executable adapter")
     candidates = select_segmentation_prompts(
         consensuses,
         candidate_policy=candidate_policy,
@@ -354,7 +360,7 @@ def run_sam2(
             "invalid_prompt_count": invalid_prompt_count,
         }
 
-    config = load_model_config("sam2")
+    config = load_model_config(name)
     total_consensus_count = len(candidates)
     native_segmentations, candidates = segment_native_masks(
         candidates,
@@ -458,7 +464,7 @@ def run_sam2(
                     geometry, normalized_mask = _mask_geometry(mask, chip.path)
                     if geometry is None:
                         continue
-                    mask_id = f"{consensus.consensus_id}-sam2"
+                    mask_id = f"{consensus.consensus_id}-{name}"
                     raw_mask_path: Path | None = None
                     if diagnostics_dir is not None:
                         diagnostics_dir.mkdir(parents=True, exist_ok=True)
@@ -472,7 +478,7 @@ def run_sam2(
                             consensus,
                             geometry,
                             mask_id=mask_id,
-                            segmenter="sam2",
+                            segmenter=name,
                             proposal_model=detection_by_id[
                                 consensus.prompt_detection_id or ""
                             ].model,

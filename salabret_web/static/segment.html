@@ -48,10 +48,26 @@
         <p class="lead">Edita una configuració, valida-la i executa-la una sola vegada. L’execució produeix un resultat immutable; per provar una variant, duplica la configuració.</p>
       </div>
       <div class="page-actions">
+        <a id="export-project" class="button" hidden download title="Inclou dades, cachés, resultats i decisions de revisió">Exporta el projecte complet</a>
+        <button id="import-project" class="button" type="button">Importa un projecte</button>
         <button id="duplicate-project" class="button button-with-icon" type="button" hidden><svg class="ui-icon" aria-hidden="true"><use href="#icon-duplicate"></use></svg><span>Duplica la configuració</span></button>
         <button id="new-project" class="button primary button-with-icon" type="button"><svg class="ui-icon" aria-hidden="true"><use href="#icon-add"></use></svg><span>Configuració nova</span></button>
       </div>
     </header>
+
+    <p id="transfer-message" role="status" aria-live="polite"></p>
+    <dialog id="import-project-dialog" aria-labelledby="import-project-title">
+      <form id="import-project-form">
+        <div class="dialog-heading"><h2 id="import-project-title">Importa un projecte complet</h2></div>
+        <p>Selecciona un paquet .salabret.zip exportat des d’un altre ordinador. Es restauraran les dades, les cachés, els tests, els resultats i les decisions de revisió. Un projecte existent amb el mateix identificador no se sobreescriu.</p>
+        <label class="field"><span>Paquet del projecte</span><input id="project-archive" type="file" accept=".zip,application/zip" required></label>
+        <p id="import-project-message" role="status" aria-live="polite"></p>
+        <div class="dialog-actions">
+          <button id="cancel-import-project" class="button" type="button">Cancel·la</button>
+          <button id="submit-import-project" class="button primary" type="submit">Importa</button>
+        </div>
+      </form>
+    </dialog>
 
     <div class="segment-grid">
       <div class="main-column">
@@ -223,23 +239,21 @@
               <h3 class="heading-with-icon"><svg class="ui-icon" aria-hidden="true"><use href="#icon-models"></use></svg><span>5. Proposta especialitzada</span></h3>
               <p>Els generadors especialitzats s’executen primer, cadascun sobre la seua graella. Cap model actua com a veto i l’adequació s’ha de validar amb casos revisats, no amb els punts de cerca.</p>
               <div id="specialized-models" class="model-config-grid specialized-model-grid"></div>
+              <details class="secondary-settings">
+                <summary>Candidats pendents d’integració</summary>
+                <div id="planned-models"></div>
+              </details>
             </section>
 
             <section class="form-section zero-shot-section">
               <h3 class="heading-with-icon"><svg class="ui-icon" aria-hidden="true"><use href="#icon-models"></use></svg><span>6. Comparació zero-shot</span></h3>
-              <p>Selecciona models sobre retalls centrats en les propostes especialitzades. Tots hereten el vocabulari general i comparen senyals FV amb confusors habituals. Només aporten evidència: no generen màscares ni prompts per a SAM2.</p>
+              <p>Selecciona models sobre retalls centrats en les propostes especialitzades. Tots hereten el vocabulari general i comparen els objectes buscats amb possibles confusors. Només aporten evidència sobre les propostes en aquesta pipeline.</p>
               <div class="model-family vocabulary-family">
-                <div class="subsection-heading"><b>Vocabulari general</b><span>Senyals fotovoltaics i confusors que hereten tots els models seleccionats.</span></div>
+                <div class="subsection-heading"><b>Vocabulari general</b><span>Conceptes de la tasca i confusors que hereten tots els models seleccionats.</span></div>
                 <div class="vocabulary-panel">
                   <div class="form-grid two">
-                    <label class="field"><span>Senyals fotovoltaics, un per línia</span><textarea name="vocabulary_positive_labels" rows="4">regular rows of photovoltaic panels
-repeating grid of aligned solar modules
-solar panel array</textarea></label>
-                    <label class="field"><span>Confusors, un per línia</span><textarea name="vocabulary_negative_labels" rows="5">building shadow
-roof shadow
-uniform dark roof
-skylight
-air conditioning equipment</textarea></label>
+                    <label class="field"><span>Objectes buscats, un concepte per línia</span><textarea name="vocabulary_positive_labels" rows="4" placeholder="Defineix els conceptes d’aquesta tasca"></textarea></label>
+                    <label class="field"><span>Confusors, un per línia</span><textarea name="vocabulary_negative_labels" rows="5" placeholder="Objectes que es poden confondre amb els buscats"></textarea></label>
                   </div>
                 </div>
               </div>
@@ -410,6 +424,6 @@ air conditioning equipment</textarea></label>
   </dialog>
 
   <script src="/web-static/segment_logic.js?v=20261119.1"></script>
-  <script src="/web-static/segment.js?v=20261119.1"></script>
+  <script src="/web-static/segment.js?v=20261120.1"></script>
 </body>
 </html>

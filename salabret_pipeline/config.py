@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping
+from copy import deepcopy
+from functools import lru_cache
 from pathlib import Path
+import re
 from typing import Any
 
 import yaml
@@ -13,13 +16,42 @@ import yaml
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
 
+def model_config_paths() -> tuple[Path, ...]:
+    """Discover model YAML files without maintaining a model-name list."""
+    return tuple(sorted((PROJECT_ROOT / "modules").glob("*/config.yaml")))
+
+
 def load_model_config(model_name: str) -> dict[str, Any]:
     """Load one model-specific YAML configuration."""
+    if not re.fullmatch(r"[a-z0-9]+(?:[-_][a-z0-9]+)*", model_name):
+        raise ValueError(f"Invalid model identifier: {model_name}")
     path = PROJECT_ROOT / "modules" / model_name / "config.yaml"
     if not path.exists():
         raise FileNotFoundError(f"Model configuration not found: {path}")
+    state = path.stat()
+    config = deepcopy(_read_model_yaml(path, state.st_mtime_ns, state.st_size))
+    if not isinstance(config, dict):
+        raise ValueError(f"Model configuration must be a mapping: {path}")
+    if config.get("module") != model_name:
+        raise ValueError(f"Model identifier does not match its directory: {path}")
+    return config
+
+
+@lru_cache(maxsize=128)
+def _read_model_yaml(path: Path, mtime_ns: int, size: int) -> Any:
+    """Cache YAML parsing by file revision while returning isolated copies."""
     with path.open(encoding="utf-8") as stream:
         return yaml.safe_load(stream) or {}
+
+
+def load_task_defaults() -> dict[str, Any]:
+    """Read explicit task presets and compatibility defaults from YAML."""
+    path = PROJECT_ROOT / "res" / "catalogs" / "task-defaults.yaml"
+    with path.open(encoding="utf-8") as stream:
+        config = yaml.safe_load(stream)
+    if not isinstance(config, dict) or config.get("schema_version") != 1:
+        raise ValueError(f"Invalid task defaults: {path}")
+    return config
 
 
 def validate_seed_priority(config: dict[str, Any]) -> dict[str, Any]:

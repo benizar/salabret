@@ -231,11 +231,7 @@ def test_repository_compare_models_uses_the_canonical_test_context(
     context = captured["context"]
     assert isinstance(context, ProjectContext)
     assert context.config["test"]["id"] == "fifty-random"
-    assert captured["options"]["models"] == (
-        "owlv2",
-        "groundingdino",
-        "yoloworld",
-    )
+    assert captured["options"]["models"] is None
 
 
 def test_project_run_reports_existing_outputs_as_a_cli_error(

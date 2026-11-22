@@ -1,4 +1,24 @@
 module: sam2
+catalog:
+  type: segmenter
+  status: ready
+  label: SAM 2.1 tiny
+  order: 80
+adapter: ultralytics_sam
+provenance:
+  publisher: Meta; Ultralytics checkpoint distribution
+  model_card: https://docs.ultralytics.com/models/sam-2/
+  code: https://github.com/facebookresearch/sam2
+  architecture: SAM 2.1 tiny
+  target_classes: geometric prompts
+  license_declared_by_publisher: unknown
+  limitations: Needs geometric prompts; native proposal masks bypass this stage.
+download:
+  provider: ultralytics_asset
+  gated: false
+resources:
+  devices: [cpu, cuda]
+  measurements: null
 description: Box-prompted segmentation using SAM 2.1 tiny
 model_name: sam2.1_t.pt
 image_size_px: 512

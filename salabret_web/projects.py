@@ -16,8 +16,6 @@ import fiona
 import yaml
 
 from salabret_pipeline.model_catalog import (
-    DEFAULT_NEGATIVE_LABELS,
-    DEFAULT_POSITIVE_LABELS,
     effective_model_settings,
     list_model_definitions,
     model_definition,
@@ -47,9 +45,6 @@ from salabret_pipeline.project_test import (
 )
 
 
-_POSITIVE_LABELS = list(DEFAULT_POSITIVE_LABELS)
-_NEGATIVE_LABELS = list(DEFAULT_NEGATIVE_LABELS)
-_SUPPORTED_MODELS = project_model_names()
 
 
 def _text(payload: Mapping[str, Any], name: str, *, required: bool = True) -> str:
@@ -136,8 +131,6 @@ def _lines(
     if not isinstance(raw_values, list):
         raise ValueError(f"Project field '{name}' must be a list or text lines")
     values = [str(value).strip() for value in raw_values if str(value).strip()]
-    if not values:
-        raise ValueError(f"Project field '{name}' must contain at least one label")
     return values
 
 
@@ -539,8 +532,11 @@ def _configure_context_limits(
 def _configure_models(config: dict[str, Any], payload: Mapping[str, Any]) -> None:
     raw_proposal_models = payload.get("proposal_models")
     if raw_proposal_models is None:
-        proposal_model = _text(payload, "proposal_model", required=False) or "solarseg"
-        proposal_models = [proposal_model]
+        proposal_model = _text(payload, "proposal_model", required=False)
+        proposal_models = [proposal_model] if proposal_model else [
+            str(name) for name in payload.get("models", [])
+            if "proposal" in model_definition(str(name)).roles
+        ]
     elif isinstance(raw_proposal_models, list):
         proposal_models = list(
             dict.fromkeys(
@@ -560,7 +556,7 @@ def _configure_models(config: dict[str, Any], payload: Mapping[str, Any]) -> Non
     if not isinstance(raw_models, list):
         raise ValueError("models must be a list")
     models = [str(value).strip() for value in raw_models if str(value).strip()]
-    unsupported = sorted(set(models) - _SUPPORTED_MODELS)
+    unsupported = sorted(set(models) - project_model_names())
     if unsupported:
         raise ValueError(f"Unsupported project models: {', '.join(unsupported)}")
     proposal_set = set(proposal_models)
@@ -569,18 +565,21 @@ def _configure_models(config: dict[str, Any], payload: Mapping[str, Any]) -> Non
         if "evidence" not in model_definition(model_name).roles:
             raise ValueError(f"Model {model_name} cannot be used as evidence")
     config["pipeline"]["models"] = [*proposal_models, *evidence_models]
+    current_vocabulary = config["pipeline"].get("vocabulary", {})
+    positive_labels = list(current_vocabulary.get("positive_labels", []))
+    negative_labels = list(current_vocabulary.get("negative_labels", []))
     raw_vocabulary = payload.get("vocabulary")
     if isinstance(raw_vocabulary, Mapping):
         vocabulary = {
             "positive_labels": _lines(
                 raw_vocabulary,
                 "positive_labels",
-                _POSITIVE_LABELS,
+                positive_labels,
             ),
             "negative_labels": _lines(
                 raw_vocabulary,
                 "negative_labels",
-                _NEGATIVE_LABELS,
+                negative_labels,
             ),
         }
     else:
@@ -588,12 +587,12 @@ def _configure_models(config: dict[str, Any], payload: Mapping[str, Any]) -> Non
             "positive_labels": _lines(
                 payload,
                 "validator_positive_labels",
-                _POSITIVE_LABELS,
+                positive_labels,
             ),
             "negative_labels": _lines(
                 payload,
                 "validator_negative_labels",
-                _NEGATIVE_LABELS,
+                negative_labels,
             ),
         }
     raw_settings = payload.get("model_settings", {})
@@ -1914,7 +1913,7 @@ def preflight_project(context: ProjectContext, spec: RunSpec) -> dict[str, Any]:
         )
     except (KeyError, TypeError, ValueError) as error:
         checks.append({"name": "crops", "status": "error", "message": str(error)})
-    unsupported_models = sorted(set(spec.model_names) - _SUPPORTED_MODELS)
+    unsupported_models = sorted(set(spec.model_names) - project_model_names())
     role_errors: list[str] = []
     configured_roles: dict[str, list[str]] = {
         "proposal": [],
@@ -2014,6 +2013,8 @@ def preflight_project(context: ProjectContext, spec: RunSpec) -> dict[str, Any]:
         normalize_model_settings(pipeline)
         for model_name in zero_shot_models:
             effective_model_settings(pipeline, model_name)
+        if zero_shot_models and not vocabulary["positive_labels"]:
+            raise ValueError("Selected zero-shot models require positive vocabulary labels")
     except (OSError, TypeError, ValueError) as error:
         vocabulary = {"positive_labels": [], "negative_labels": []}
         vocabulary_errors.append(str(error))

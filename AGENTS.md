@@ -2,8 +2,20 @@
 
 ## Visio del projecte
 
-salabret converteix punts de cerca en mascares fotovoltaiques consolidades i
-revisables sobre ortofoto. Els punts son llavors, no veritat terreny.
+Salabret aplica models de segmentacio guiats per llavors geoespacials i permet
+consolidar, revisar i exportar mascares. La fotovoltaica es el cas d'us actual,
+no el limit del producte. Els punts son llavors, no veritat terreny. Altres
+geometries llavor i generadors per a altres classes requereixen adaptadors.
+
+## Operacio
+
+- Fer servir `make` per construir, servir, aturar, provar i operar missions.
+- Docker i el CLI son detalls interns dels objectius Make. Per a ordres
+  avancades usar `make cli ARGS="..."`; no donar ordres Docker directes com
+  a flux habitual a l'usuari.
+- Una missio correspon a un projecte persistent; no introdueix un altre motor.
+- Els objectius generics no han d'assumir classe, model, proveidor ni territori.
+- Els casos de Vila-seca i Tarragona son exemples explicits i reproduibles.
 
 ## Estructura clau
 
@@ -38,11 +50,18 @@ revisables sobre ortofoto. Els punts son llavors, no veritat terreny.
 - Inputs externs explicits poden ser absoluts o `repository://...`
 - Outputs gestionats no poden escapar del directori del projecte
 - `imagery.source` selecciona una sola font; mai hi ha fallback implicit
+- Models, checkpoints, procedencia i recursos es declaren en un YAML per model
+  sota `modules/<model>/config.yaml`; la web i el CLI descobreixen el registre.
+- El codi registra adaptadors d'arquitectura, no inventaris de models o classes.
+- Els candidats `planned` no es presenten com a executables. No inventar mesures
+  de precisio o recursos ni interpretar les llavors com a referencia d'avaluacio.
 
 ### Execucio
 
 - Projecte i test han de construir el mateix `RunSpec`
 - Projecte i test han d'executar `run_project()`
+- Les comparacions de models han de construir variants amb el mateix `RunSpec`
+  i motor canonic; pesos, prompts i overrides queden registrats.
 - La consolidacio de `salabret_masks` no ha de dependre de la pipeline
 - La revisio de `salabret_review` ha de poder importar resultats externs
 
@@ -63,18 +82,34 @@ revisables sobre ortofoto. Els punts son llavors, no veritat terreny.
 ## Comandes utils
 
 ```bash
-# Llistar i executar projectes
-python -m salabret project list
-python -m salabret test run tests/repository/fifty-random/test.yaml
-python -m salabret project test <slug>
-python -m salabret project run <slug>
+# Web i missions
+make build
+make up
+make status
+make logs
+make down
+make missions
+make mission PROJECT=<slug>
+make mission-test PROJECT=<slug>
+
+# Proves petites, revisio independent i exportacio
+make vila-seca-test SAMPLES=5
+make vila-seca-review SAMPLES=5
+make vila-seca-export SAMPLES=5
+make mission-export PROJECT=<slug>
+
+# Trasllat complet i models
+make export PROJECT=<slug>
+make import ARCHIVE=dist/transfers/<slug>.salabret.zip
+make models
+make model MODEL=<model>
+make compare-models PROJECT=<slug> MODELS="model-a model-b" COUNT=5
 
 # Consolidar mascares externes
-python -m salabret masks consolidate input.geojson \
-  --target-crs EPSG:25831 --output-dir dist/consolidated
+make consolidate PROJECT=<slug> INPUTS=input.geojson CRS=EPSG:25831
 
 # Servir la revisio autocontinguda d'un run
-python -m salabret review serve --workspace dist/full/review.gpkg
+make review REVIEW_WORKSPACE=dist/full/review.gpkg
 
 # Suite rapida dins Docker
 make test

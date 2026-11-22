@@ -16,6 +16,12 @@ function test(name, callback) {
   }
 }
 
+test("workbench JavaScript parses before binding the transfer controls", () => {
+  const fs = require("fs");
+  const vm = require("vm");
+  new vm.Script(fs.readFileSync(require.resolve("../../../salabret_web/static/segment.js"), "utf8"));
+});
+
 test("saved imagery is described explicitly even without a matching catalog entry", () => {
   const result = logic.resourcePresentation("imagery_sources", {
     imagery_provider: "ICGC", imagery_product: "Ortofoto Territorial de Catalunya",

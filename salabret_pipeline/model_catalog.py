@@ -7,32 +7,75 @@ from collections.abc import Mapping
 from dataclasses import asdict, dataclass
 from typing import Any
 
-from .config import load_model_config
+from .config import load_model_config, load_task_defaults, model_config_paths
+from .model_adapters import DETECTOR_ADAPTERS, SEGMENTER_ADAPTERS
 
 
-_PROJECT_MODEL_NAMES = (
-    "solarseg",
-    "agademer",
-    "deeppvmapper",
-    "owlv2",
-    "groundingdino",
-    "yoloworld",
-    "omdet",
-)
 _MODEL_ROLES = {"proposal", "validator", "evidence"}
-DEFAULT_POSITIVE_LABELS = (
-    "regular rows of photovoltaic panels",
-    "repeating grid of aligned solar modules",
-    "solar panel array",
-)
-DEFAULT_NEGATIVE_LABELS = (
-    "building shadow",
-    "roof shadow",
-    "uniform dark roof",
-    "skylight",
-    "air conditioning equipment",
-    "parking lot",
-)
+_LEGACY_VOCABULARY = load_task_defaults()["legacy_vocabulary"]
+DEFAULT_POSITIVE_LABELS = tuple(_LEGACY_VOCABULARY["positive_labels"])
+DEFAULT_NEGATIVE_LABELS = tuple(_LEGACY_VOCABULARY["negative_labels"])
+
+
+def model_manifest(name: str) -> dict[str, Any]:
+    """Describe origin, artifacts, resources and implementation status of a model."""
+    config = load_model_config(name)
+    catalog = config.get("catalog")
+    if not isinstance(catalog, Mapping):
+        raise ValueError(f"Model {name} is missing catalog metadata")
+    status = catalog.get("status")
+    if status not in {"ready", "planned"}:
+        raise ValueError(f"Model {name} has invalid implementation status")
+    if status == "ready" and not config.get("adapter"):
+        raise ValueError(f"Model {name} is missing an inference adapter")
+    if status == "ready":
+        supported = (
+            DETECTOR_ADAPTERS if catalog.get("type") == "detector"
+            else SEGMENTER_ADAPTERS if catalog.get("type") == "segmenter" else ()
+        )
+        if config["adapter"] not in supported:
+            raise ValueError(f"Model {name} declares an unsupported inference adapter")
+    for field in ("provenance", "download", "resources"):
+        if not isinstance(config.get(field), Mapping):
+            raise ValueError(f"Model {name} requires {field} metadata")
+    provenance = config["provenance"]
+    if not provenance.get("publisher") or not provenance.get("model_card"):
+        raise ValueError(f"Model {name} requires a publisher and model card")
+    if not config.get("model_name") or not config["download"].get("provider"):
+        raise ValueError(f"Model {name} requires a downloadable artifact")
+    if config["download"]["provider"] not in {
+        "huggingface_hub", "transformers_pretrained", "ultralytics_asset",
+    }:
+        raise ValueError(f"Model {name} has an unsupported download provider")
+    if (status == "ready" and config["download"]["provider"] == "huggingface_hub"
+            and not config.get("weights_file")):
+        raise ValueError(f"Model {name} requires a weights filename")
+    return {
+        "name": name, "status": status,
+        "type": catalog.get("type"),
+        "order": int(catalog.get("order", 100)),
+        "label": config.get("project_model", {}).get(
+            "label", catalog.get("label", name),
+        ),
+        "adapter": config.get("adapter"),
+        "model_name": config["model_name"],
+        "model_revision": config.get("model_revision"),
+        "weights_file": config.get("weights_file"),
+        "provenance": dict(provenance),
+        "download": dict(config["download"]),
+        "resources": dict(config["resources"]),
+        "blocking_reason": catalog.get("blocking_reason"),
+    }
+
+
+def list_model_manifests() -> tuple[dict[str, Any], ...]:
+    """Discover ready models and planned candidates, omitting legacy modules."""
+    records = [
+        model_manifest(path.parent.name)
+        for path in model_config_paths()
+        if "catalog" in load_model_config(path.parent.name)
+    ]
+    return tuple(sorted(records, key=lambda item: (item["order"], item["name"])))
 
 
 @dataclass(frozen=True)
@@ -53,6 +96,10 @@ class ModelDefinition:
     configurable_parameters: dict[str, dict[str, object]]
     defaults: dict[str, object]
     summary: str
+    adapter: str
+    provenance: dict[str, Any]
+    download: dict[str, Any]
+    resources: dict[str, Any]
 
     def as_dict(self) -> dict[str, object]:
         """Return a JSON-safe model descriptor for control-plane clients."""
@@ -132,8 +179,12 @@ def _crop_profile(
 
 def model_definition(name: str) -> ModelDefinition:
     """Load and validate one registered project detector definition."""
-    if name not in _PROJECT_MODEL_NAMES:
-        raise ValueError(f"Unsupported project detector: {name}")
+    try:
+        manifest = model_manifest(name)
+    except FileNotFoundError as error:
+        raise ValueError(f"Unsupported project detector: {name}") from error
+    if manifest["type"] != "detector" or manifest["status"] != "ready":
+        raise ValueError(f"Model {name} is not an executable project detector")
     config = load_model_config(name)
     contract = config.get("project_model")
     if not isinstance(contract, dict):
@@ -225,6 +276,14 @@ def model_definition(name: str) -> ModelDefinition:
         configurable_parameters=parameters,
         defaults=defaults,
         summary=str(contract.get("summary") or config.get("description") or ""),
+        adapter=str(manifest["adapter"]),
+        provenance=manifest["provenance"],
+        download={
+            **manifest["download"], "model_name": manifest["model_name"],
+            "revision": manifest["model_revision"],
+            "filename": manifest["weights_file"],
+        },
+        resources=manifest["resources"],
     )
     if (
         definition.expected_chip_size_m is not None
@@ -237,12 +296,16 @@ def model_definition(name: str) -> ModelDefinition:
 
 def list_model_definitions() -> tuple[ModelDefinition, ...]:
     """Return every registered project detector in stable display order."""
-    return tuple(model_definition(name) for name in _PROJECT_MODEL_NAMES)
+    return tuple(
+        model_definition(item["name"])
+        for item in list_model_manifests()
+        if item["type"] == "detector" and item["status"] == "ready"
+    )
 
 
 def project_model_names() -> frozenset[str]:
     """Return model names accepted by project and web run configuration."""
-    return frozenset(_PROJECT_MODEL_NAMES)
+    return frozenset(item.name for item in list_model_definitions())
 
 
 def normalize_crop_profiles(
@@ -277,8 +340,10 @@ def normalize_crop_profiles(
     return profiles
 
 
-def _label_list(value: object, *, name: str) -> list[str]:
-    if not isinstance(value, list) or not value:
+def _label_list(
+    value: object, *, name: str, allow_empty: bool = False,
+) -> list[str]:
+    if not isinstance(value, list) or (not value and not allow_empty):
         raise ValueError(f"{name} must contain at least one label")
     if any(not isinstance(item, str) for item in value):
         raise ValueError(f"{name} must contain strings")
@@ -305,10 +370,12 @@ def normalize_vocabulary(pipeline: Mapping[str, Any]) -> dict[str, list[str]]:
     positive = _label_list(
         raw.get("positive_labels"),
         name="Vocabulary positive_labels",
+        allow_empty=True,
     )
     negative = _label_list(
         raw.get("negative_labels"),
         name="Vocabulary negative_labels",
+        allow_empty=True,
     )
     if set(positive).intersection(negative):
         raise ValueError("Vocabulary labels cannot be both positive and negative")
@@ -402,6 +469,7 @@ def normalize_model_settings(
                     vocabulary[key] = _label_list(
                         raw_vocabulary[key],
                         name=f"Model {model_name} vocabulary {key}",
+                        allow_empty=key == "negative_labels",
                     )
             model_settings["vocabulary"] = vocabulary
         _validate_input_parameters(

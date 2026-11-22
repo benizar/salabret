@@ -1,18 +1,87 @@
 """Tests for explicit project model capabilities and role assignment."""
 
 import pytest
+from pathlib import Path
+import shutil
+from typing import Any
+import yaml
+
+import salabret_pipeline.config as model_config
+import salabret_pipeline.models as model_runners
 
 from salabret_pipeline.model_catalog import (
     DEFAULT_NEGATIVE_LABELS,
     effective_model_settings,
     list_model_definitions,
     model_definition,
+    list_model_manifests,
+    model_manifest,
     normalize_crop_profiles,
     normalize_model_settings,
     normalize_model_roles,
     normalize_vocabulary,
     project_model_names,
 )
+
+
+def test_new_model_yaml_is_discovered_and_dispatched_without_name_changes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A new task can reuse an adapter through a YAML-only model registration."""
+    root = model_config.PROJECT_ROOT
+    shutil.copytree(root / "modules", tmp_path / "modules")
+    shutil.copytree(root / "res/catalogs", tmp_path / "res/catalogs")
+    config = model_config.load_model_config("solarseg")
+    config["module"] = "bicycle-racks"
+    config["model_name"] = "example/bicycle-rack-segmentation"
+    config["project_model"]["label"] = "Bicycle racks"
+    config["provenance"]["target_classes"] = ["bicycle rack"]
+    path = tmp_path / "modules/bicycle-racks/config.yaml"
+    path.parent.mkdir()
+    path.write_text(yaml.safe_dump(config), encoding="utf-8")
+    monkeypatch.setattr(model_config, "PROJECT_ROOT", tmp_path)
+    assert "bicycle-racks" in project_model_names()
+    definition = model_definition("bicycle-racks")
+    assert definition.label == "Bicycle racks"
+    assert definition.download["model_name"] == "example/bicycle-rack-segmentation"
+    captured: dict[str, Any] = {}
+
+    def fake_runner(
+        settings: dict[str, Any], device: str, cache: Path,
+    ) -> tuple[Any, Any]:
+        captured.update(model=settings["model_name"], device=device, cache=cache)
+        return lambda _image: [], lambda: None
+
+    monkeypatch.setattr(model_runners, "_hf_ultralytics_segmentation_runner", fake_runner)
+    model_runners._runner_for("bicycle-racks", config, "cpu", tmp_path / "weights")
+    assert captured["model"] == config["model_name"]
+    from salabret_web.projects import model_catalog_descriptors
+    assert "bicycle-racks" in {item["name"] for item in model_catalog_descriptors()}
+    # The loader observes edits while retaining a cache of parsed file revisions.
+    config["project_model"]["label"] = "Updated bicycle rack checkpoint"
+    path.write_text(yaml.safe_dump(config), encoding="utf-8")
+    assert model_definition("bicycle-racks").label == "Updated bicycle rack checkpoint"
+    config["adapter"] = "arbitrary.python.import"
+    path.write_text(yaml.safe_dump(config), encoding="utf-8")
+    with pytest.raises(ValueError, match="unsupported inference adapter"):
+        model_definition("bicycle-racks")
+
+
+def test_registry_separates_planned_candidates_and_known_adapters() -> None:
+    """SAM3 metadata is inspectable without pretending inference is integrated."""
+    records = {item["name"]: item for item in list_model_manifests()}
+    assert records["sam3"]["status"] == "planned"
+    assert records["sam3"]["download"]["gated"] is True
+    assert "sam3" not in project_model_names()
+    with pytest.raises(ValueError, match="executable project detector"):
+        model_definition("sam3")
+    assert model_manifest("solarseg")["provenance"]["publisher"] == "finloop"
+
+
+def test_model_config_cannot_escape_its_directory() -> None:
+    """Model identifiers must not become arbitrary filesystem reads."""
+    with pytest.raises(ValueError, match="Invalid model identifier"):
+        model_config.load_model_config("../config")
 
 
 def test_default_confusers_include_parking_lots() -> None:

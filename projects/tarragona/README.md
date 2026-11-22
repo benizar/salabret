@@ -26,10 +26,22 @@ elements canviats tornen a una ronda curta de revalidacio. Analisi permet compar
 decisions, propostes i contribucions materialitzades per persona. La seleccio del
 nom es traçabilitat local, no autenticacio.
 
-Els mateixos mostrejos queden versionats com a tests CLI:
+Per operar les proves des de Make, les definicions municipals sota
+`tests/vila-seca-5/` i `tests/vila-seca-25/` hereten la configuració del projecte
+Tarragona i limiten explícitament el mostreig a Vila-seca. Usen els models del
+projecte provincial; no són les configuracions comparatives de quatre models
+`vila-seca-5` i `vila-seca-25` llistades més amunt.
 
 ```bash
-python -m salabret project run vila-seca-5
-python -m salabret project run vila-seca-25
-python -m salabret project run tarragona
+make vila-seca-test SAMPLES=5
+make vila-seca-test SAMPLES=25
+make up
+# Revisar en la web el resultat de prova corresponent.
+make vila-seca-export SAMPLES=5
+make down
+
+# Executar les configuracions persistents comparatives o la provincial:
+make mission PROJECT=vila-seca-5
+make mission PROJECT=vila-seca-25
+make mission PROJECT=tarragona
 ```

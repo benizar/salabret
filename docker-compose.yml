@@ -1,3 +1,12 @@
+name: salabret
+
+x-runtime-environment: &runtime-environment
+  HOME: /tmp
+  HF_HOME: /app/sandbox/models/huggingface
+  MPLCONFIGDIR: /tmp/matplotlib
+  PYTEST_ADDOPTS: -p no:cacheprovider
+  YOLO_CONFIG_DIR: /app/sandbox/models/ultralytics
+
 x-segmentation: &segmentation
   build:
     context: .
@@ -7,17 +16,27 @@ x-segmentation: &segmentation
     - .:/app
     - ./sandbox:/app/sandbox
     - ./dist:/app/dist
-  ports:
-    - "127.0.0.1:8000:8000"
   working_dir: /app
   user: "${LOCAL_UID:-1000}:${LOCAL_GID:-1000}"
-  environment:
-    HOME: /tmp
-    HF_HOME: /app/sandbox/models/huggingface
-    MPLCONFIGDIR: /tmp/matplotlib
-    PYTEST_ADDOPTS: -p no:cacheprovider
-    YOLO_CONFIG_DIR: /app/sandbox/models/ultralytics
+  environment: *runtime-environment
   command: python -m salabret --help
+
+x-web: &web
+  <<: *segmentation
+  init: true
+  command: ["python", "-m", "salabret", "web", "serve", "--config", "${SALABRET_WEB_CONFIG:-salabret-web.yaml}"]
+  ports:
+    - "${SALABRET_BIND_HOST:-127.0.0.1}:${SALABRET_PORT:-8000}:${SALABRET_CONTAINER_PORT:-8000}"
+  environment:
+    <<: *runtime-environment
+    SALABRET_CONTAINER_PORT: "${SALABRET_CONTAINER_PORT:-8000}"
+  healthcheck:
+    test: ["CMD", "python", "-c", "import os, urllib.request; urllib.request.urlopen('http://127.0.0.1:' + os.environ['SALABRET_CONTAINER_PORT'] + '/api/control/projects', timeout=3).close()"]
+    interval: 5s
+    timeout: 5s
+    retries: 20
+    start_period: 15s
+  stop_grace_period: 30s
 
 services:
   segmentation:
@@ -26,3 +45,16 @@ services:
 
   segmentation-cpu:
     <<: *segmentation
+
+  checks:
+    <<: *segmentation
+    tmpfs:
+      - /tmp:rw,size=2g,mode=1777
+
+  web:
+    <<: *web
+
+  web-gpu:
+    <<: *web
+    profiles: [gpu]
+    gpus: all

@@ -1,0 +1,20 @@
+schema_version: 1
+# Compatibility for existing photovoltaic projects which omitted vocabulary.
+# New tasks should set their vocabulary explicitly in project.yaml.
+legacy_vocabulary:
+  positive_labels:
+    - regular rows of photovoltaic panels
+    - repeating grid of aligned solar modules
+    - solar panel array
+  negative_labels:
+    - building shadow
+    - roof shadow
+    - uniform dark roof
+    - skylight
+    - air conditioning equipment
+    - parking lot
+new_project:
+  segmenter: sam2
+  vocabulary:
+    positive_labels: []
+    negative_labels: []

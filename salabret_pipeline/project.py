@@ -13,6 +13,7 @@ from typing import Any
 import yaml
 
 from .filters import normalize_attribute_filters
+from .config import load_task_defaults
 
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
@@ -661,6 +662,7 @@ def scaffold_config(
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Create portable project and smoke-test configuration mappings."""
     normalized_slug = validate_project_slug(slug)
+    task_defaults = load_task_defaults()["new_project"]
     if imagery_source not in {
         "mgrs_1k_wms",
         "coord_1k_wms",
@@ -746,24 +748,10 @@ def scaffold_config(
                 "validator": [],
                 "evidence": [],
             },
-            "vocabulary": {
-                "positive_labels": [
-                    "regular rows of photovoltaic panels",
-                    "repeating grid of aligned solar modules",
-                    "solar panel array",
-                ],
-                "negative_labels": [
-                    "building shadow",
-                    "roof shadow",
-                    "uniform dark roof",
-                    "skylight",
-                    "air conditioning equipment",
-                    "parking lot",
-                ],
-            },
+            "vocabulary": deepcopy(task_defaults["vocabulary"]),
             "model_settings": {},
             "crop_profiles": {},
-            "segmenter": "sam2",
+            "segmenter": task_defaults["segmenter"],
             "segmentation": {
                 "candidate_policy": "all",
                 "quality": {

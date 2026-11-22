@@ -1,6 +1,8 @@
 """Tests for detector device fallback classification."""
 
 from pathlib import Path
+import sys
+from types import SimpleNamespace
 from typing import Any, Callable
 
 import numpy as np
@@ -21,6 +23,7 @@ from salabret_pipeline.models import (
     group_proposals_for_validation,
     resolve_prompts,
     run_detectors,
+    _groundingdino_runner,
     validate_proposal_groups,
 )
 from salabret_pipeline.grading import (
@@ -61,6 +64,38 @@ def test_mixed_precision_error_triggers_cpu_fallback() -> None:
 def test_unrelated_model_error_does_not_trigger_cpu_retry() -> None:
     """Configuration failures should not be hidden behind an unnecessary retry."""
     assert not _is_cuda_failure(ValueError("missing model configuration"))
+
+
+@pytest.mark.parametrize("legacy", [False, True])
+def test_groundingdino_uses_project_cache_for_all_pretrained_loads(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, legacy: bool,
+) -> None:
+    """An imported model cache must override the old machine's global HF_HOME."""
+    calls = []
+    expected = tmp_path / "hub" if legacy else tmp_path
+    (expected / "models--example--model").mkdir(parents=True)
+
+    class Model:
+        def to(self, _device: str) -> "Model":
+            return self
+
+        def eval(self) -> "Model":
+            return self
+
+    def load(_checkpoint: str, **kwargs: Any) -> Any:
+        calls.append(kwargs)
+        return Model()
+
+    loader = SimpleNamespace(from_pretrained=load)
+    monkeypatch.setitem(sys.modules, "transformers", SimpleNamespace(
+        AutoConfig=loader, AutoProcessor=loader,
+        AutoModelForZeroShotObjectDetection=loader,
+    ))
+    _groundingdino_runner({
+        "model_name": "example/model", "cache_dir": str(tmp_path), "prompts": [],
+    }, "cpu")
+    assert len(calls) == 3
+    assert all(call["cache_dir"] == str(expected) for call in calls)
 
 
 def test_resolve_prompts_selects_named_profile() -> None:

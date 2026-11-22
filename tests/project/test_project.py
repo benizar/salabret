@@ -51,6 +51,15 @@ def test_project_paths_are_isolated_by_project_root(tmp_path: Path) -> None:
     )
 
 
+def test_new_project_has_no_assumed_object_class_or_proposal_model(tmp_path: Path) -> None:
+    """Photovoltaic defaults must not leak into a new unrelated task."""
+    context = initialize_project("bicycle-parking", projects_root=tmp_path)
+    assert context.pipeline_config["models"] == []
+    assert context.pipeline_config["vocabulary"] == {
+        "positive_labels": [], "negative_labels": [],
+    }
+
+
 def test_managed_paths_cannot_escape_or_be_absolute(tmp_path: Path) -> None:
     """Managed project paths cannot read or write outside the project."""
     context = initialize_project("safe", projects_root=tmp_path / "projects")

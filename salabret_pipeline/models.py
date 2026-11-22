@@ -32,6 +32,7 @@ from .agreement import (
 from .config import load_model_config
 from .model_cache import cache_downloaded_weights
 from .model_catalog import effective_model_settings, model_definition
+from .model_adapters import DETECTOR_ADAPTERS
 from .types import Detection, PreparedSample
 
 log = logging.getLogger(__name__)
@@ -253,21 +254,37 @@ def _release_torch() -> None:
 
 
 def _groundingdino_runner(
-    config: dict[str, Any], device_name: str
+    config: dict[str, Any], device_name: str, model_cache: Path | None = None,
 ) -> tuple[Callable[[Image.Image], list[RawDetection]], Callable[[], None]]:
     import torch
     from transformers import AutoConfig, AutoModelForZeroShotObjectDetection, AutoProcessor
 
     checkpoint = config["model_name"]
     revision = config.get("model_revision")
+    cache_dir = config.get("cache_dir")
+    if cache_dir is None and model_cache is not None:
+        cache_dir = str(model_cache / "huggingface")
+    if cache_dir is not None:
+        cache_root = Path(cache_dir)
+        repository_name = f"models--{str(checkpoint).replace('/', '--')}"
+        legacy_cache = cache_root / "hub"
+        if (not (cache_root / repository_name).is_dir()
+                and (legacy_cache / repository_name).is_dir()):
+            # Older runs used HF_HOME/hub instead of an explicit cache_dir.
+            cache_dir = str(legacy_cache)
     use_half = device_name == "cuda" and bool(config.get("half_precision", False))
     dtype = torch.float16 if use_half else torch.float32
-    model_config = AutoConfig.from_pretrained(checkpoint, revision=revision)
+    model_config = AutoConfig.from_pretrained(
+        checkpoint, revision=revision, cache_dir=cache_dir,
+    )
     model_config.disable_custom_kernels = True
-    processor = AutoProcessor.from_pretrained(checkpoint, revision=revision)
+    processor = AutoProcessor.from_pretrained(
+        checkpoint, revision=revision, cache_dir=cache_dir,
+    )
     model = AutoModelForZeroShotObjectDetection.from_pretrained(
         checkpoint,
         revision=revision,
+        cache_dir=cache_dir,
         config=model_config,
         torch_dtype=dtype,
         use_safetensors=True,
@@ -352,7 +369,7 @@ def _groundingdino_runner(
 
 
 def _owlv2_runner(
-    config: dict[str, Any], device_name: str
+    config: dict[str, Any], device_name: str, model_cache: Path | None = None,
 ) -> tuple[Callable[[Image.Image], list[RawDetection]], Callable[[], None]]:
     import torch
     from transformers import AutoModelForZeroShotObjectDetection, AutoProcessor
@@ -360,6 +377,8 @@ def _owlv2_runner(
     checkpoint = config["model_name"]
     revision = config.get("model_revision")
     cache_dir = config.get("cache_dir")
+    if cache_dir is None and model_cache is not None:
+        cache_dir = str(model_cache / "huggingface")
     dtype = torch.float16 if device_name == "cuda" else torch.float32
     processor = AutoProcessor.from_pretrained(
         checkpoint,
@@ -485,7 +504,7 @@ def _yoloworld_runner(
     return infer, close
 
 
-def _solarseg_runner(
+def _hf_ultralytics_segmentation_runner(
     config: dict[str, Any], device_name: str, model_cache: Path
 ) -> tuple[Callable[[Image.Image], list[RawDetection]], Callable[[], None]]:
     from huggingface_hub import hf_hub_download
@@ -555,7 +574,7 @@ def _solarseg_runner(
     return infer, close
 
 
-def _agademer_runner(
+def _hf_ultralytics_detection_runner(
     config: dict[str, Any], device_name: str, model_cache: Path
 ) -> tuple[Callable[[Image.Image], list[RawDetection]], Callable[[], None]]:
     from huggingface_hub import hf_hub_download
@@ -579,7 +598,7 @@ def _agademer_runner(
     def infer(image: Image.Image) -> list[RawDetection]:
         result = model.predict(
             source=image,
-            classes=[int(config.get("class_id", 1))],
+            classes=([int(config["class_id"])] if "class_id" in config else None),
             imgsz=int(config.get("image_size_px", 640)),
             conf=float(config.get("score_threshold", 0.05)),
             iou=float(config.get("iou_threshold", 0.5)),
@@ -699,6 +718,7 @@ def _semantic_mask_detections(
     threshold: float,
     minimum_component_pixels: int,
     max_detections: int,
+    output_label: str = "object",
 ) -> list[RawDetection]:
     """Convert one semantic probability surface into instance-like components."""
     from scipy.ndimage import find_objects, label
@@ -728,7 +748,7 @@ def _semantic_mask_detections(
                         float(y_slice.stop),
                     ),
                     float(np.asarray(probability)[component_mask].mean()),
-                    "photovoltaic surface",
+                    output_label,
                     mask=component_mask,
                 ),
             )
@@ -737,7 +757,7 @@ def _semantic_mask_detections(
     return [item[1] for item in detections[:max_detections]]
 
 
-def _deeppvmapper_runner(
+def _hf_torchvision_deeplab_runner(
     config: dict[str, Any], device_name: str, model_cache: Path
 ) -> tuple[Callable[[Image.Image], list[RawDetection]], Callable[[], None]]:
     import torch
@@ -788,6 +808,7 @@ def _deeppvmapper_runner(
                 config.get("minimum_component_pixels", 8)
             ),
             max_detections=int(config.get("max_detections", 100)),
+            output_label=str(config.get("output_label", "object")),
         )
 
     def close() -> None:
@@ -804,21 +825,11 @@ def _runner_for(
     device_name: str,
     model_cache: Path,
 ) -> tuple[Callable[[Image.Image], list[RawDetection]], Callable[[], None]]:
-    if model_name == "groundingdino":
-        return _groundingdino_runner(config, device_name)
-    if model_name == "owlv2":
-        return _owlv2_runner(config, device_name)
-    if model_name == "yoloworld":
-        return _yoloworld_runner(config, device_name, model_cache)
-    if model_name == "solarseg":
-        return _solarseg_runner(config, device_name, model_cache)
-    if model_name == "agademer":
-        return _agademer_runner(config, device_name, model_cache)
-    if model_name == "deeppvmapper":
-        return _deeppvmapper_runner(config, device_name, model_cache)
-    if model_name == "omdet":
-        return _omdet_runner(config, device_name, model_cache)
-    raise ValueError(f"Unsupported project detector: {model_name}")
+    adapter = model_definition(model_name).adapter
+    if adapter not in DETECTOR_ADAPTERS:
+        raise ValueError(f"Unsupported inference adapter for {model_name}: {adapter}")
+    runner = globals()[DETECTOR_ADAPTERS[adapter]]
+    return runner(config, device_name, model_cache)
 
 
 def group_proposals_for_validation(
@@ -1012,7 +1023,7 @@ def validate_proposal_groups(
 
     positive_labels = tuple(str(value) for value in config["positive_labels"])
     negative_labels = tuple(str(value) for value in config["negative_labels"])
-    source_model = str(config.get("model", "owlv2"))
+    source_model = str(config["model"])
     validator_model = str(config.get("output_model", source_model))
     crop_profile = dict(model_definition(source_model).crop_profile)
     configured_crop = config.get("crop_profile", {})
@@ -1029,7 +1040,7 @@ def validate_proposal_groups(
     runtime_config["score_threshold"] = float(
         config.get("score_threshold", 0.01)
     )
-    if source_model == "groundingdino":
+    if model_definition(source_model).adapter == "transformers_grounding_dino":
         runtime_config["box_threshold"] = runtime_config["score_threshold"]
         runtime_config["text_threshold"] = runtime_config["score_threshold"]
         runtime_config["separate_prompts"] = True

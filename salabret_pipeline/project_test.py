@@ -41,6 +41,7 @@ from .models import run_detectors, validate_proposal_groups
 from .model_catalog import (
     effective_model_settings,
     model_definition,
+    model_manifest,
     normalize_crop_profiles,
     normalize_model_roles,
     normalize_model_settings,
@@ -723,6 +724,8 @@ def run_project(context: ProjectContext, spec: RunSpec) -> dict[str, Any]:
     }
     run_crop_profiles = normalize_crop_profiles(config, selected_models)
     vocabulary = normalize_vocabulary(config)
+    if zero_shot_models and not vocabulary["positive_labels"]:
+        raise ValueError("Selected zero-shot models require positive vocabulary labels")
     model_settings = normalize_model_settings(config)
     proposal_validation_config = dict(config.get("proposal_validation", {}))
     explicit_validation_settings = set(proposal_validation_config)
@@ -954,6 +957,7 @@ def run_project(context: ProjectContext, spec: RunSpec) -> dict[str, Any]:
             detections=analysis_detections,
             candidate_policy=segmentation_config["candidate_policy"],
             prompt_models=tuple(specialized_models),
+            segmenter_name=config.get("segmenter"),
         )
         segmentations = group_segmentations(
             segmentations,
@@ -1033,6 +1037,13 @@ def run_project(context: ProjectContext, spec: RunSpec) -> dict[str, Any]:
             },
             "consolidation": consolidation_config,
             "models": model_metadata,
+            "model_registry": {
+                name: model_manifest(name)
+                for name in dict.fromkeys([
+                    *selected_models,
+                    *([config["segmenter"]] if config.get("segmenter") else []),
+                ])
+            },
             "segmenter": segmenter_metadata,
             "hardware": hardware_metadata,
         }

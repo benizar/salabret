@@ -1,4 +1,24 @@
 module: omdet
+catalog:
+  type: detector
+  status: ready
+  order: 70
+adapter: transformers_omdet
+provenance:
+  publisher: OmLab
+  model_card: https://huggingface.co/omlab/omdet-turbo-swin-tiny-hf
+  code: https://github.com/om-ai-lab/OmDet
+  architecture: OmDet Turbo Swin Tiny
+  target_classes: open vocabulary
+  license_declared_by_publisher: Apache-2.0
+  verified_on: '2026-11-20'
+  limitations: Emits text-conditioned boxes; local overhead-image accuracy is unmeasured.
+download:
+  provider: transformers_pretrained
+  gated: false
+resources:
+  devices: [cpu, cuda]
+  measurements: null
 description: Open-vocabulary boxes using OmDet-Turbo Swin-T
 project_model:
   label: OmDet-Turbo

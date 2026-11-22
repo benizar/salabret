@@ -12,6 +12,31 @@ d'implantació d'energies renovables a Tarragona i territoris comparables. La
 separació d'abast i els criteris del nom estan documentats
 a [`NAMING.md`](NAMING.md).
 
+## La metàfora del salabre
+
+Un salabre serveix per pescar. En Salabret, les **llavors són l'esquer**:
+pistes geomètriques que indiquen on val la pena buscar un objecte, sense donar
+per fet que hi siga ni definir-ne el contorn. La **xarxa és el conjunt de
+chips** que cobreix un context amb els perfils físics de cada model. Fer una
+calada és explorar aquest context, proposar objectes, segmentar-los i revisar
+què s'ha recollit.
+
+La forma i l'extensió de la cerca es poden adaptar a l'estructura del paisatge.
+Les parcel·les formen part del guiatge geomètric: agrupen llavors d'una mateixa
+unitat i ajuden a construir-ne el context complet, amb un marge configurable.
+Actualment els models reben retalls rectangulars que cobreixen aquesta extensió;
+el límit parcel·lari no es passa automàticament al model com una màscara exacta.
+Els polígons contextuals no equivalen al polígon de l'objecte que busquem.
+
+El cas actual són els panells solars sobre ortofoto. El propòsit és treballar
+amb objectes com arbres, aparcaments de bicicletes o altres classes sobre
+ortofotos o imatges de satèl·lit georeferenciades preparades per als adaptadors.
+Canviar d'objecte requereix pesos especialitzats adequats o prompts de text
+adequats per als models de vocabulari obert, i validar-los amb imatges de
+resolució i domini comparables. Les llavors continuen sent pistes, no veritat
+terreny. Les noves geometries llavor i les entrades multiespectrals necessiten
+els seus adaptadors o una preparació explícita.
+
 ## Arquitectura
 
 ```text
@@ -48,12 +73,35 @@ Els models tenen contractes diferents i la GUI els presenta en blocs separats:
   especialitzada; mai generen prompts ni màscares amb SAM2. Tots hereten el
   mateix vocabulari general del projecte.
 
-Les capacitats es declaren sota `project_model` en cada
-`modules/<model>/config.yaml` i es validen al catàleg
-`salabret_pipeline/model_catalog.py`. Afegir una família nova requereix aquest
-contracte, configuració i revisions de pesos, un adaptador `RawDetection` i
-tests del rol. El workbench desactiva `proposal_validation` i aplica el consens
-simètric sobre tots els models seleccionats.
+Cada `modules/<model>/config.yaml` és la fitxa del model: declara el registre,
+l'adaptador d'inferència, procedència, pesos i revisió, descàrrega, capacitats,
+preprocessament i recursos. El catàleg descobreix aquests YAML; Python i la web
+no mantenen una llista de checkpoints. Un model nou que reutilitza un adaptador
+existent s'afegeix amb una fitxa; una arquitectura nova necessita també codi
+d'adaptació i proves. Els projectes nous no assumeixen una classe ni seleccionen
+cap generador de propostes. El vocabulari fotovoltaic antic només es conserva
+com a compatibilitat explícita en un YAML de defaults.
+
+**SolarSeg** és el nom local dels pesos
+[`finloop/yolov8s-seg-solar-panels`](https://huggingface.co/finloop/yolov8s-seg-solar-panels),
+un YOLOv8s-seg de tercers. No és un model entrenat pel projecte. La fitxa
+inclou autor, dataset publicat, revisió seleccionada i fitxer `best.pt`.
+El registre complet i el protocol d'avaluació són a
+[`docs/models.md`](docs/models.md). **SAM 3** hi figura com a candidat pendent
+d'integració, separat dels models executables.
+
+```bash
+make models
+make model MODEL=solarseg
+make model MODEL=sam3
+# Mateixes llavors i motor canònic; cada variant té un run revisable propi.
+make compare-models PROJECT=tarragona MODELS="solarseg owlv2" COUNT=5 RUN_ID=models-5
+```
+
+La comparació genera `comparison.csv` i `comparison.yaml`, configuracions
+efectives i un directori `runs/` amb els resultats de cada variant. Són mesures
+exploratòries de recompte, temps i recursos; la precisió requereix anotacions
+de referència independents. El resultat de producció a `dist/` no es modifica.
 
 El mateix contracte declara `input_preprocessing`. SolarSeg i YOLO-World
 redimensionen el retall a una entrada quadrada configurable, GroundingDINO usa
@@ -64,47 +112,74 @@ del retall original.
 
 ## Inici ràpid
 
-Docker és l'entorn recomanat:
+Les operacions habituals es fan amb **Make**. Docker queda encapsulat darrere
+dels objectius; cal tenir Make i Docker amb Compose disponibles.
 
 Els pesos descarregats de SAM2 i YOLO-World es traslladen a la memòria cau
 configurada fins i tot quan la descàrrega i `sandbox/models` són en volums Docker
 diferents; la còpia es completa abans de publicar el fitxer a la memòria cau.
 
 ```bash
-docker compose build segmentation-cpu
+make build
+make up
+make status
+make missions
 
-# Llistar projectes persistents
-docker compose run --rm segmentation-cpu \
-  python -m salabret project list
+# Generar una prova municipal de 5 llavors (també SAMPLES=25)
+make vila-seca-test SAMPLES=5
 
-# Smoke integral ràpid: una localització fixa, models, galeria i revisió
-docker compose run --rm segmentation-cpu \
-  python -m salabret test run tests/repository/single-location/test.yaml
-
-# Test integral reproduïble: 50 llavors aleatòries, models, galeria i revisió
-docker compose run --rm segmentation-cpu \
-  python -m salabret test run tests/repository/fifty-random/test.yaml
-
-# Test agrupat: 100 llavors concentrades, parcel·les grans i múltiples xips
-docker compose run --rm segmentation-cpu \
-  python -m salabret test run tests/repository/hundred-clustered/test.yaml
-
-# Descobrir i servir tots els paquets de revisió sota el directori actual
-docker compose run --rm segmentation-cpu \
-  python -m salabret review serve \
-  --host 0.0.0.0
-
-# Servir el workbench unificat: segmentar, revisar i analitzar
-docker compose run --rm --service-ports segmentation-cpu \
-  python -m salabret web serve --config salabret-web.yaml
+# Revisar en http://127.0.0.1:8000/review, triant el resultat de la prova.
+# Després exportar només les geometries acceptades amb revisió final:
+make vila-seca-export SAMPLES=5
+make down
 ```
 
-Equivalents curts:
+`make up` espera que la web responga correctament i la deixa en segon pla.
+`make serve` la manté en primer pla; `make logs` segueix els logs. `make down`
+atura els serveis sense eliminar les dades persistents, els pesos ni la cache.
+`make serve-up` i `make serve-down` són àlies. `PORT=8001` canvia el port local;
+`WEB_CONFIG` selecciona un altre YAML i `WEB_CONTAINER_PORT` ha de coincidir
+amb el port intern declarat en eixe YAML. Per a GPU, usar
+`make up SERVICE=segmentation` o `make mission-test SERVICE=segmentation ...`.
+El valor habitual és CPU i no necessita una GPU per arrancar.
+
+Una **missió** és un projecte persistent. Les ordres són independents de la
+classe dels objectes; les llavors, fonts, models, vocabulari i paràmetres es
+declaren al `project.yaml`. Generació FV és el cas actual dels adaptadors
+especialitzats; aquest embolcall operatiu no afegeix generadors d'altres classes.
+
+```bash
+make mission-init PROJECT=la-meua-missio IMAGERY_SOURCE=geotiff_collection
+# Configurar project.yaml o usar el formulari de la web abans d'executar.
+make mission PROJECT=la-meua-missio
+make mission-export PROJECT=la-meua-missio
+
+# Prova d'una missió, amb un resultat propi sense substituir dist/:
+make mission-test PROJECT=tarragona COUNT=5 TEST_RUN_ID=prova-5
+make mission-export PROJECT=tarragona TEST_RUN_ID=prova-5
+```
+
+Els accessos `vila-seca-*` usen el projecte base `tarragona` i les definicions
+`tests/vila-seca-5/test.yaml` o `tests/vila-seca-25/test.yaml`. El filtre
+`municipality: Vila-seca` i la llavor aleatòria queden versionats. Els outputs
+van a `projects/tarragona/sandbox/tests/vila-seca-5/` o `vila-seca-25/`.
+Hereten les fonts, els models i l'entorn del projecte base, incloent-hi el
+Cadastre si està activat: una fallada del servei no el desactiva automàticament.
+No sobreescriuen una prova existent; es pot indicar un `TEST_RUN_ID` nou o,
+explícitament, `OVERWRITE=1`. Si s'usa un identificador nou, cal reutilitzar-lo
+en revisar i exportar.
+
+Amb la web aturada, `make vila-seca-review SAMPLES=5` serveix directament el
+GeoPackage d'eixa prova. `make mission-review PROJECT=nom` fa el mateix per a
+un resultat real; `TEST_RUN_ID` selecciona un resultat de prova.
+
+Altres proves integrals:
 
 ```bash
 make repository-smoke
 make repository-test
 make repository-review
+make repository-test REPOSITORY_TEST_CONFIG=tests/repository/hundred-clustered/test.yaml
 ```
 
 El workbench usa `salabret-web.yaml` per definir host, port, arrel de
@@ -140,14 +215,14 @@ El flux del workbench és `projecte editable -> execució -> revisió -> mètriq
 Per crear un projecte nou:
 
 ```bash
-python -m salabret project init nou-projecte --imagery-source wms
+make mission-init PROJECT=nou-projecte IMAGERY_SOURCE=wms
 ```
 
 `project run` executa exclusivament el `project.yaml` desat; només accepta
 `--operator` repetible com a metadada de llançament i rebutja un projecte que ja
 té outputs. El workbench exigeix escriure exactament el slug abans d'eliminar
 tota la carpeta gestionada. L'equivalent no interactiu és
-`python -m salabret project delete <slug> --yes`.
+`make cli ARGS='project delete <slug> --yes'`.
 
 `selection.filters` combina totes les condicions amb AND. El format històric
 `{municipality: Vila-seca}` continua sent una igualtat. Per a operadors
@@ -317,7 +392,11 @@ El repositori distribueix tres configuracions de referència: `vila-seca-5` i
 processa totes les llavors provincials amb SolarSeg i OWLv2. Els casos integrals
 independents continuen sota `tests/repository/`.
 
-## Pipeline FV
+## Generació de màscares
+
+Els adaptadors especialitzats disponibles actualment proposen objectes
+fotovoltaics. El contracte operatiu de missió, la consolidació i la revisió
+han de continuar independents de la classe segmentada.
 
 Els models especialitzats s'executen primer sobre graelles físiques pròpies. Els
 models zero-shot reben retalls centrats en les propostes especialitzades. La
@@ -379,13 +458,64 @@ GeoPackage d'altres repositoris, normalitza geometries i CRS, elimina duplicats
 globalment i agrupa instal·lacions:
 
 ```bash
-python -m salabret masks consolidate masks-a.geojson masks-b.gpkg \
-  --target-crs EPSG:25831 \
-  --output-dir dist/consolidated
+make consolidate PROJECT=la-meua-missio INPUTS='masks-a.geojson masks-b.gpkg' \
+  CRS=EPSG:25831
 ```
 
 El resultat inclou `installations.geojson` i `installations.gpkg` amb lineage
 dels polígons font.
+
+## Traslladar un projecte entre ordinadors
+
+`make mission-export` exporta geometries revisades. Per traslladar **tot el
+projecte** amb la seua configuració i estat de treball:
+
+```bash
+# Ordinador d’origen; el paquet es crea fora de la carpeta del projecte.
+make export PROJECT=la-meua-missio
+# Copia dist/transfers/la-meua-missio.salabret.zip a l’altre ordinador.
+# Ordinador de destinació, amb Salabret instal·lat:
+make import ARCHIVE=dist/transfers/la-meua-missio.salabret.zip
+make up
+```
+
+`ARCHIVE=ruta/al/paquet.zip` permet triar el fitxer d’exportació. Les rutes han
+de ser accessibles dins l’entorn de Make; les rutes relatives al repositori
+funcionen en la configuració estàndard. També existeixen `make project-export`
+i `make project-import`.
+
+A la web, selecciona el projecte i prem **Exporta el projecte complet**. A
+l’altre ordinador, prem **Importa un projecte**, selecciona el ZIP i importa’l.
+El projecte i les seues revisions apareixen als selectors després de restaurar.
+Cal desar els canvis de configuració i esperar que acabe qualsevol execució
+abans d’exportar. La descàrrega es prepara al servidor i el navegador desa el
+fitxer sense carregar el paquet complet en memòria.
+
+El paquet inclou tots els fitxers del projecte: vectors, ortofotos locals,
+cachés, definicions i resultats dels tests, resultats finals, GeoPackages amb
+decisions, revisors i historial. Inclou també els inputs externs configurats i
+les cachés compartides de models i imatgeria que existisquen, amb els components
+auxiliars dels shapefiles. Les dependències externes passen a rutes relatives
+dins del projecte restaurat. Les cachés compartides es copien completes: amb
+models i ortofotos, el paquet pot ocupar molts GB. Els directoris interns de
+Git, bytecode Python i caché de pytest s’ometen.
+
+La configuració d’origen no es modifica. Els GeoPackages i altres bases SQLite
+es copien amb una instantània que inclou les transaccions desades al WAL. El
+manifest del paquet conserva els hashes de configuració abans i després de
+localitzar les rutes; els runs que coincidien amb la configuració d’origen
+continuen coincidint amb la restaurada. Les metadades històriques dels runs
+conserven les rutes d’origen com a provenance.
+
+La importació comprova format, rutes, mides i SHA-256 abans de crear el projecte.
+Rebutja enllaços i paquets corruptes, i no sobreescriu projectes ni arxius ZIP
+existents. Les dades externes exportades des de la web han d’estar sota
+`storage.input_roots`; les cachés compartides configurades només poden estar
+sota `repository://sandbox/`. El límit web per al ZIP pujat i per al contingut
+descomprimit és de 100 GiB, configurable amb
+`storage.project_transfer_max_bytes` al YAML web. Els serveis remots continuen
+sent remots: el paquet transporta els fitxers disponibles, però no descarrega
+cobertura nova ni inclou el programa o l’entorn de Salabret.
 
 ## Revisió Leaflet
 
@@ -458,29 +588,24 @@ es recalculen des de cada geometria de revisió i després de cada edició;
 lineage.
 
 ```bash
-# Descobrir recursivament tots els paquets sota el directori actual
-python -m salabret review serve
+# Descobrir recursivament els paquets amb el workbench
+make up
 
-# Descobrir paquets copiats sota una o més arrels externes
-python -m salabret review serve --root /dades/equip --root /dades/sandbox
+# Descobrir paquets sota altres arrels configurades en storage.review_roots
+make up WEB_CONFIG=salabret-web.yaml
 
 # Mantindre el mode directe per a un únic GeoPackage
-python -m salabret review serve \
-  --workspace sandbox/repository-tests/fifty-random/review.gpkg
+make review REVIEW_WORKSPACE=sandbox/repository-tests/fifty-random/review.gpkg
 
 # Exportar només geometries revisades
-python -m salabret review export \
-  --workspace sandbox/repository-tests/fifty-random/review.gpkg \
-  --collection-id masks \
-  --output sandbox/repository-tests/fifty-random/reviewed.geojson \
-  --reviewed-only
+make review-export \
+  REVIEW_WORKSPACE=sandbox/repository-tests/fifty-random/review.gpkg \
+  COLLECTION=masks DELIVERABLE=sandbox/repository-tests/fifty-random/reviewed.geojson
 
 # Materialitzar les decisions humanes sobre propostes natives
-python -m salabret review export \
-  --workspace sandbox/repository-tests/fifty-random/review.gpkg \
-  --collection-id proposals \
-  --output sandbox/repository-tests/fifty-random/reviewed-proposals.geojson \
-  --reviewed-only
+make review-export \
+  REVIEW_WORKSPACE=sandbox/repository-tests/fifty-random/review.gpkg \
+  COLLECTION=proposals DELIVERABLE=sandbox/repository-tests/fifty-random/reviewed-proposals.geojson
 ```
 
 El botó **Exporta revisades** descarrega un GeoJSON de les màscares acceptades
@@ -576,15 +701,10 @@ IoU](https://arxiv.org/abs/2103.16562),
 make test
 
 # Blocs específics
-docker compose run --rm segmentation-cpu \
-  python -m pytest tests/project tests/pipeline \
-  tests/salabret_masks tests/salabret_review -q
+make test-python PYTEST_PATHS='tests/project tests/pipeline tests/salabret_masks tests/salabret_review'
 
 # Benchmark optatiu CPU; carrega pesos
-docker compose run --rm \
-  -e SALABRET_RUN_PERFORMANCE=1 \
-  segmentation-cpu python -m pytest -q -s \
-  tests/pipeline/test_performance.py
+make benchmark
 ```
 
 ## Dades I Git

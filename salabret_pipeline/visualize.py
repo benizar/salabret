@@ -30,33 +30,18 @@ from shapely.ops import unary_union
 from .config import project_relative_path
 from .grading import CONSENSUS_GRADE_COLORS, proposal_decision, validation_grade
 from .imagery.wms import redact_url
-from .model_catalog import model_definition
+from .model_catalog import list_model_definitions, model_definition
 from .types import Consensus, Detection, PreparedSample, Segmentation
 
 
-MODEL_ORDER = (
-    "solarseg",
-    "agademer",
-    "deeppvmapper",
-    "owlv2_crop",
-    "groundingdino_crop",
-    "yoloworld_crop",
-    "owlv2",
-    "groundingdino",
-    "yoloworld",
-    "omdet",
-)
+MODEL_ORDER = tuple(item.name for item in list_model_definitions())
 MODEL_LABELS = {
-    "solarseg": "SolarSeg",
-    "agademer": "Agademer YOLOv8l",
-    "deeppvmapper": "DeepPVMapper",
-    "groundingdino": "GroundingDINO",
-    "owlv2": "OWLv2",
-    "owlv2_crop": "OWLv2 group validation",
-    "groundingdino_crop": "GroundingDINO group validation",
-    "yoloworld_crop": "YOLO-World group validation",
-    "yoloworld": "YOLO-World",
-    "omdet": "OmDet-Turbo",
+    key: label
+    for item in list_model_definitions()
+    for key, label in (
+        (item.name, item.label),
+        (f"{item.name}_crop", f"{item.label} group validation"),
+    )
 }
 DETECTION_COLOR = "#E6194B"
 VALIDATION_ACCEPTED_COLOR = CONSENSUS_GRADE_COLORS["green"]
@@ -914,7 +899,7 @@ def _validation_callout_text(
     status = validation_grade(reference.appearance).upper()
     label = (
         f"G{group_index:02d} · {status} · {proposal_count}\n"
-        f"PV {positive_display} | {confuser} {negative_display} | r {ratio:.2f}"
+        f"target {positive_display} | {confuser} {negative_display} | r {ratio:.2f}"
     )
     if "validation_minimum_proposal_iom" not in reference.appearance:
         return label
@@ -946,8 +931,8 @@ def _validation_callout_text(
         else f"<{score_threshold:.2f}"
     )
     return (
-        label.replace("\nPV ", "\non prop: PV ")
-        + f"\ncontext: PV {context_positive_display} | "
+        label.replace("\ntarget ", "\non prop: target ")
+        + f"\ncontext: target {context_positive_display} | "
         f"{context_confuser} {context_negative_display}"
     )
 
@@ -955,8 +940,8 @@ def _validation_callout_text(
 def _validation_rule_note(config: dict[str, Any] | None) -> str:
     """Format the configured validator decision rules above its model panel."""
     values = config or {}
-    validator_model = str(values.get("model", "owlv2"))
-    proposal_model = str(values.get("proposal_model", "solarseg"))
+    validator_model = str(values.get("model", "validator"))
+    proposal_model = str(values.get("proposal_model", "proposal"))
     validator_label = MODEL_LABELS.get(
         validator_model,
         validator_model.replace("_", " ").title(),
@@ -974,9 +959,9 @@ def _validation_rule_note(config: dict[str, Any] | None) -> str:
     return (
         f"Policy: green when {validator_label} accepts on proposal "
         f"(IoM ≥ {minimum_iom:.2f}, "
-        f"PV ≥ {minimum_positive:.2f}, PV/confuser ≥ {minimum_ratio:.2f}) | "
+        f"target ≥ {minimum_positive:.2f}, target/confuser ≥ {minimum_ratio:.2f}) | "
         f"red only when {proposal_label} < {clear_proposal:.2f} and "
-        f"{validator_label} PV < "
+        f"{validator_label} target < "
         f"{minimum_positive:.2f} | otherwise orange"
     )
 
@@ -993,7 +978,7 @@ def _validation_panel_config(
         return values
     appearance = detections[0].appearance
     values["proposal_model"] = appearance.get(
-        "validation_source_model", values.get("proposal_model", "solarseg")
+        "validation_source_model", values.get("proposal_model", "proposal")
     )
     if appearance.get("clear_proposal_score") is not None:
         values["clear_proposal_score"] = appearance["clear_proposal_score"]

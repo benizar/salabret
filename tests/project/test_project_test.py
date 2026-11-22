@@ -143,6 +143,9 @@ def test_run_project_keeps_zero_shot_models_out_of_sam_prompts(
 ) -> None:
     """Zero-shot models may validate, but only specialized prompts reach SAM2."""
     context = initialize_project("model-roles", projects_root=tmp_path / "projects")
+    context = context.with_overrides({"pipeline": {"vocabulary": {
+        "positive_labels": ["solar panel array"], "negative_labels": ["shadow"],
+    }}})
     proposal = Detection(
         detection_id="solar-1",
         sample_id="sample-1",

@@ -3,6 +3,7 @@ server:
   host: 0.0.0.0
   port: 8000
 storage:
+  project_transfer_max_bytes: 107374182400 # 100 GiB, ZIP pujat i descomprimit
   projects_root: projects
   review_roots:
     - projects

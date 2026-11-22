@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-salabret CLI — Main entry point for PV detection pipeline.
+Salabret CLI — Seed-guided segmentation, mask review and export.
 
 Usage:
     python -m salabret run --module langsam
@@ -69,7 +69,7 @@ def cli():
 @click.option("--overwrite", is_flag=True, help="Overwrite existing outputs")
 @click.option("--params", multiple=True, help="Module params as key=value")
 def run(module, ortho, tiles, tile_id, overwrite, params):
-    """Run PV detection module(s)."""
+    """Run one or more configured detection/segmentation modules."""
     config = load_config()
     project_root = Path(config.get("project_root", str(PROJECT_ROOT)))
 
@@ -369,6 +369,38 @@ def project_delete(slug: str, yes: bool, projects_root: Path) -> None:
     click.echo(f"Deleted project '{slug}'")
 
 
+@project_group.command("export")
+@click.argument("slug")
+@click.option("--output", required=True, type=click.Path(path_type=Path))
+@click.option("--projects-root", type=click.Path(path_type=Path),
+              default=PROJECT_ROOT / "projects", show_default=True)
+def project_export(slug: str, output: Path, projects_root: Path) -> None:
+    """Save a complete project, its data, caches and review decisions to ZIP."""
+    from salabret_pipeline.transfer import export_project
+
+    context = _project_context(slug, projects_root)
+    try:
+        result = export_project(context, output)
+    except (OSError, ValueError) as error:
+        raise click.ClickException(str(error)) from error
+    click.echo(f"Exported project '{slug}' to {result}")
+
+
+@project_group.command("import")
+@click.argument("archive", type=click.Path(exists=True, path_type=Path))
+@click.option("--projects-root", type=click.Path(path_type=Path),
+              default=PROJECT_ROOT / "projects", show_default=True)
+def project_import(archive: Path, projects_root: Path) -> None:
+    """Restore a complete project without overwriting an existing project."""
+    from salabret_pipeline.transfer import import_project
+
+    try:
+        context = import_project(archive, projects_root)
+    except (OSError, ValueError) as error:
+        raise click.ClickException(str(error)) from error
+    click.echo(f"Imported project '{context.layout.slug}' at {context.root}")
+
+
 def _project_context(slug: str, projects_root: Path) -> Any:
     """Load a CLI project and convert configuration errors to Click errors."""
     from salabret_pipeline.project import ProjectContext
@@ -543,9 +575,9 @@ def repository_test_run(
 @click.option(
     "--model",
     "models",
-    type=click.Choice(["owlv2", "groundingdino", "yoloworld"]),
+    type=str,
     multiple=True,
-    help="Zero-shot validator(s); defaults to all three.",
+    help="Registered model(s); defaults to the repository test configuration.",
 )
 @click.option(
     "--device",
@@ -562,7 +594,7 @@ def repository_compare_models(
     device: str,
     run_id: str,
 ) -> None:
-    """Compare zero-shot validators using one repository-test selection."""
+    """Compare configured models using one repository-test selection."""
     from salabret_pipeline.model_comparison import run_model_comparison
     from salabret_pipeline.project_test import load_repository_test
 
@@ -572,15 +604,15 @@ def repository_compare_models(
             context,
             count=count,
             source_fids=source_fid or None,
-            models=models or ("owlv2", "groundingdino", "yoloworld"),
+            models=models or None,
             device=device,
             run_id=run_id,
         )
-    except (FileNotFoundError, ValueError) as error:
+    except (OSError, ValueError) as error:
         raise click.ClickException(str(error)) from error
     click.echo(f"Repository model comparison completed: {test_config}")
     click.echo(f"  Proposals: {result['proposal_count']}")
-    click.echo(f"  Groups:    {result['group_count']}")
+    click.echo(f"  Accepted candidates: {result['group_count']}")
     click.echo(f"  Output:    {result['output_dir']}")
 
 
@@ -591,11 +623,8 @@ def repository_compare_models(
 @click.option("--source-fid", type=int, multiple=True,
               help="Use explicit source FID(s); repeat the option.")
 @click.option("--model", "models",
-              type=click.Choice([
-                  "omdet", "deeppvmapper", "agademer",
-                  "owlv2", "groundingdino", "yoloworld",
-              ]),
-              multiple=True, help="Comparison model(s); defaults to legacy three.")
+              type=str, multiple=True,
+              help="Registered model(s); defaults to project comparison settings.")
 @click.option("--device", type=click.Choice(["auto", "cuda", "cpu"]), default="auto",
               show_default=True)
 @click.option("--run-id", default="comparison", show_default=True)
@@ -614,7 +643,7 @@ def project_compare_models(
     run_id: str,
     projects_root: Path,
 ) -> None:
-    """Compare additional PV models within a project."""
+    """Compare additional configured models within a project."""
     from salabret_pipeline.model_comparison import run_model_comparison
 
     context = _project_context(slug, projects_root)
@@ -623,16 +652,43 @@ def project_compare_models(
             context,
             count=count,
             source_fids=source_fid or None,
-            models=models or ("omdet", "deeppvmapper", "agademer"),
+            models=models or None,
             device=device,
             run_id=run_id,
         )
-    except ValueError as error:
+    except (OSError, ValueError) as error:
         raise click.ClickException(str(error)) from error
     click.echo(f"Project model comparison completed: {slug}")
     click.echo(f"  Proposals: {result['proposal_count']}")
-    click.echo(f"  Groups:    {result['group_count']}")
+    click.echo(f"  Accepted candidates: {result['group_count']}")
     click.echo(f"  Output:    {result['output_dir']}")
+
+
+@cli.group("models")
+def models_group() -> None:
+    """Inspect model provenance, downloads and implementation status."""
+
+
+@models_group.command("list")
+def models_list() -> None:
+    """List every model manifest, including planned evaluation candidates."""
+    from salabret_pipeline.model_catalog import list_model_manifests
+
+    for record in list_model_manifests():
+        click.echo(f"{record['name']}\t{record['type']}\t{record['status']}\t{record['model_name']}")
+
+
+@models_group.command("show")
+@click.argument("name")
+def models_show(name: str) -> None:
+    """Print one model's origin, artifact, resources and adapter metadata."""
+    from salabret_pipeline.model_catalog import model_manifest
+
+    try:
+        record = model_manifest(name)
+    except (OSError, ValueError) as error:
+        raise click.ClickException(str(error)) from error
+    click.echo(yaml.safe_dump(record, sort_keys=False, allow_unicode=True))
 
 
 @cli.group("masks")

@@ -1,4 +1,24 @@
 module: groundingdino
+catalog:
+  type: detector
+  status: ready
+  order: 50
+adapter: transformers_grounding_dino
+provenance:
+  publisher: IDEA Research
+  model_card: https://huggingface.co/IDEA-Research/grounding-dino-tiny
+  code: https://github.com/IDEA-Research/GroundingDINO
+  architecture: Grounding DINO tiny
+  target_classes: open vocabulary
+  license_declared_by_publisher: Apache-2.0
+  verified_on: '2026-11-20'
+  limitations: Emits boxes; mask generation needs a separate segmentation stage.
+download:
+  provider: transformers_pretrained
+  gated: false
+resources:
+  devices: [cpu, cuda]
+  measurements: null
 description: Open-vocabulary boxes using Grounding DINO tiny
 project_model:
   label: GroundingDINO

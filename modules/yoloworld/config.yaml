@@ -1,4 +1,23 @@
 module: yoloworld
+catalog:
+  type: detector
+  status: ready
+  order: 60
+adapter: ultralytics_world
+provenance:
+  publisher: Ultralytics checkpoint distribution; YOLO-World authors
+  model_card: https://docs.ultralytics.com/models/yolo-world/
+  code: https://github.com/AILab-CVC/YOLO-World
+  architecture: YOLOv8s World v2
+  target_classes: open vocabulary
+  license_declared_by_publisher: unknown
+  limitations: Text-conditioned boxes; validate small objects at the intended resolution.
+download:
+  provider: ultralytics_asset
+  gated: false
+resources:
+  devices: [cpu, cuda]
+  measurements: null
 description: Open-vocabulary boxes using YOLO-World small
 project_model:
   label: YOLO-World

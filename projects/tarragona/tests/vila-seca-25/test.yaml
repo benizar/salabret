@@ -1,0 +1,18 @@
+schema_version: 1
+test:
+  id: vila-seca-25
+  description: Vint-i-cinc llavors de Vila-seca; fonts, entorn i models del projecte base.
+overrides: {}
+selection:
+  count: 25
+  strategy: random
+  stratify_by: null
+  random_seed: 20260823
+  source_fids: []
+  filters:
+    municipality: Vila-seca
+run:
+  run_id: vila-seca-25
+  prepare_only: false
+  overwrite: false
+  visual_limit: 25

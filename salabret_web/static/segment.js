@@ -503,9 +503,9 @@
     const tags = document.createElement("div");
     tags.className = "model-tags";
     [
-      model.kind === "specialized" ? "Propostes FV" : "Evidència contrastiva",
+      model.kind === "specialized" ? "Propostes especialitzades" : "Evidència contrastiva",
       model.kind === "specialized"
-        ? model.native_masks ? "Màscares natives" : "Màscara via SAM2"
+        ? model.native_masks ? "Màscares natives" : "Màscara amb el segmentador configurat"
         : "Sense màscares",
     ].forEach((label) => {
       const tag = document.createElement("span");
@@ -514,6 +514,19 @@
       tags.append(tag);
     });
     identity.append(title, summary, tags);
+    if (model.provenance?.model_card) {
+      const origin = document.createElement("p");
+      const link = document.createElement("a");
+      link.href = model.provenance.model_card;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      link.textContent = `Fitxa i procedència · ${model.provenance.publisher}`;
+      origin.append(link);
+      const artifact = document.createElement("p");
+      artifact.className = "model-input-note";
+      artifact.textContent = `${model.download?.model_name || ""}${model.download?.revision ? ` · revisió ${model.download.revision.slice(0, 12)}` : ""}`;
+      identity.append(origin, artifact);
+    }
     header.append(identity);
     return header;
   }
@@ -554,6 +567,18 @@
   }
 
   function renderModelControls() {
+    byId("planned-models").replaceChildren(...(catalog.model_manifests || [])
+      .filter((record) => record.status !== "ready")
+      .map((record) => {
+        const entry = document.createElement("p");
+        const link = document.createElement("a");
+        link.href = record.provenance.model_card;
+        link.textContent = record.label;
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        entry.append(link, document.createTextNode(` · Pendent d’integració: ${record.blocking_reason}`));
+        return entry;
+      }));
     const specialized = catalog.models.filter((model) => model.kind === "specialized");
     byId("specialized-models").replaceChildren(...specialized.map((model) => {
       const card = document.createElement("article");
@@ -1227,9 +1252,6 @@
     document.querySelectorAll("[data-proposal-model], [data-evidence-model]").forEach((input) => {
       input.checked = false;
     });
-    const defaultProposal = document.querySelector('[data-proposal-model="solarseg"]')
-      || document.querySelector("[data-proposal-model]");
-    if (defaultProposal) defaultProposal.checked = true;
     byId("editor-mode").textContent = "Configuració nova";
     byId("editor-title").textContent = "Defineix una execució";
     byId("editor-description").textContent = "El slug serà l’identificador estable i el nom de la carpeta.";
@@ -1596,6 +1618,17 @@
       })),
     ];
     replaceOptions(ui.projectSelect, values, editorMode === "create" ? "" : selectedSlug || "");
+    updateTransferControls();
+  }
+
+  function updateTransferControls() {
+    const link = byId("export-project");
+    link.hidden = !selectedSlug || editorMode === "create";
+    if (selectedSlug) {
+      link.href = `/api/control/projects/${encodeURIComponent(selectedSlug)}/export`;
+      link.download = `${selectedSlug}.salabret.zip`;
+    }
+    link.setAttribute("aria-disabled", String(dirty || Boolean(activeJob())));
   }
 
   function updateToolNavigation(project) {
@@ -1666,7 +1699,7 @@
     accepted_proposal_count: "Propostes acceptades",
     consensus_count: "Consensos",
     native_mask_count: "Màscares natives",
-    sam2_mask_count: "Màscares SAM2",
+    sam2_mask_count: "Màscares del segmentador",
     invalid_prompt_count: "Prompts no vàlids",
     mask_count: "Màscares",
     box_like_mask_count: "Màscares rectangulars",
@@ -1857,6 +1890,7 @@
     ui.editor.hidden = false;
     ui.danger.hidden = editorMode === "create";
     const active = activeJob();
+    updateTransferControls();
     const readOnly = editorMode === "edit"
       && segmentLogic.isReadOnlyExecution(project?.execution);
     ui.editor.classList.toggle("read-only", readOnly);
@@ -2123,6 +2157,58 @@
       jobsRefreshing = false;
     }
   }
+
+  byId("export-project").addEventListener("click", (event) => {
+    if (dirty || activeJob()) {
+      event.preventDefault();
+      byId("transfer-message").textContent = dirty
+        ? "Desa els canvis abans d’exportar el projecte complet."
+        : "Espera que acabe l’execució abans d’exportar el projecte.";
+      return;
+    }
+    byId("transfer-message").textContent = "Preparant la descàrrega del projecte complet. Amb ortofotos i models pot tardar uns minuts; el navegador desarà el paquet quan estiga preparat.";
+  });
+  byId("import-project").addEventListener("click", () => {
+    if (dirty) {
+      byId("transfer-message").textContent = "Desa els canvis abans d’importar un projecte.";
+      return;
+    }
+    byId("import-project-form").reset();
+    byId("import-project-message").textContent = "";
+    byId("import-project-dialog").showModal();
+  });
+  byId("cancel-import-project").addEventListener("click", () => {
+    byId("import-project-dialog").close();
+  });
+  byId("import-project-dialog").addEventListener("cancel", (event) => {
+    if (byId("submit-import-project").disabled) event.preventDefault();
+  });
+  byId("import-project-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const button = byId("submit-import-project");
+    if (button.disabled) return;
+    const file = byId("project-archive").files[0];
+    if (!file) return;
+    button.disabled = true;
+    byId("cancel-import-project").disabled = true;
+    byId("import-project-message").textContent = "Pujant i restaurant el projecte complet…";
+    try {
+      const response = await fetch("/api/control/projects/import", {
+        method: "POST", headers: { "Content-Type": "application/zip" }, body: file,
+      });
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.detail || "No s’ha pogut importar el projecte.");
+      editorMode = "edit";
+      await refreshData({ selectSlug: payload.slug });
+      byId("import-project-dialog").close();
+      byId("transfer-message").textContent = `Projecte ${payload.slug} restaurat amb les dades, les cachés i les decisions de revisió.`;
+    } catch (error) {
+      byId("import-project-message").textContent = error.message;
+    } finally {
+      button.disabled = false;
+      byId("cancel-import-project").disabled = false;
+    }
+  });
 
   byId("new-project").addEventListener("click", () => {
     if (dirty && !window.confirm("Descartar els canvis no desats?")) return;

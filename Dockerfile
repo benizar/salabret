@@ -16,6 +16,10 @@ RUN pip install --no-cache-dir -r requirements.txt -r requirements-models.txt
 COPY requirements-grid.txt .
 RUN pip install --no-cache-dir -r requirements-grid.txt
 
+# Make is also used by the operation contract tests inside the check service.
+RUN apt-get update && apt-get install -y --no-install-recommends make \
+    && rm -rf /var/lib/apt/lists/*
+
 # Copy project
 COPY . /app
 

@@ -31,9 +31,19 @@ Els candidats s'han d'avaluar contra aquests criteris:
 ## Salabret
 
 El nom adoptat és **Salabret**, amb grafia de paquet i repositori `salabret`.
-La metàfora és fer una calada: situar una llavor i recollir les màscares que
-els models proposen al seu entorn. El salabret permet una icona senzilla de
-xarxa i mànec, sense vincular el projecte a la fotovoltaica ni a un model.
+La metàfora prové del salabre de pesca. Les llavors fan d'esquer: són pistes
+geomètriques per dirigir la cerca, no veritat terreny. La xarxa són els chips
+que cobreixen un context. Les parcel·les ajuden a agrupar les llavors i ajustar
+l'àrea d'aquesta calada a les unitats del paisatge, amb els marges i límits
+configurats. Els models proposen objectes sobre aquestes imatges; segmentació,
+consolidació i revisió decideixen què recollim.
+
+Els retalls actuals són rectangulars; usar la parcel·la per definir-ne el
+context no implica passar el seu polígon com una màscara al segmentador. La
+fotovoltaica és el primer cas d'ús. Altres objectes i imatges de satèl·lit
+requereixen fonts, resolucions, pesos o prompts adequats i validació pròpia.
+El salabret permet una icona senzilla de xarxa i mànec, sense vincular el
+projecte a la fotovoltaica ni a un model.
 El subtítol és «Segmentació geoespacial guiada per llavors».
 
 El CLI és `python -m salabret`, amb paquets `salabret_pipeline`,

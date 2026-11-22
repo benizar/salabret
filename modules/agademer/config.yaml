@@ -1,4 +1,24 @@
 module: agademer
+catalog:
+  type: detector
+  status: ready
+  order: 20
+adapter: hf_ultralytics_detection
+provenance:
+  publisher: agademer
+  model_card: https://huggingface.co/agademer/yolo-remote-sensing-photovoltaic
+  code: https://github.com/ultralytics/ultralytics
+  architecture: YOLOv8l
+  target_classes: [photovoltaic installation]
+  license_declared_by_publisher: CC-BY-4.0
+  verified_on: '2026-11-20'
+  limitations: Class IDs and ground sampling distance must be checked against the selected checkpoint.
+download:
+  provider: huggingface_hub
+  gated: false
+resources:
+  devices: [cpu, cuda]
+  measurements: null
 description: Domain-specific photovoltaic boxes using Agademer YOLOv8l
 project_model:
   label: Agademer YOLOv8l

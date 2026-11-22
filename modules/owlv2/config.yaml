@@ -1,5 +1,25 @@
 # OWLv2 module configuration
 module: owlv2
+catalog:
+  type: detector
+  status: ready
+  order: 40
+adapter: transformers_owlv2
+provenance:
+  publisher: Google
+  model_card: https://huggingface.co/google/owlv2-base-patch16-ensemble
+  code: https://github.com/google-research/scenic/tree/main/scenic/projects/owl_vit
+  architecture: OWLv2 base patch16 ensemble
+  target_classes: open vocabulary
+  license_declared_by_publisher: Apache-2.0
+  verified_on: '2026-11-20'
+  limitations: Text changes the target concept; overhead-image accuracy still requires local evaluation.
+download:
+  provider: transformers_pretrained
+  gated: false
+resources:
+  devices: [cpu, cuda]
+  measurements: null
 description: "PV detection using OWL-ViT v2 (google/owlv2-base-patch16-ensemble)"
 project_model:
   label: OWLv2

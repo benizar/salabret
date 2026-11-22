@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from .model_catalog import model_manifest
 
 
 CONSENSUS_GRADE_COLORS = {
@@ -29,7 +30,11 @@ def segmentation_quality_flags(
     maximum_mask_to_prompt_area_ratio: float = 1.25,
 ) -> tuple[str, ...]:
     """Return conservative geometry warnings for a SAM-derived mask."""
-    if segmenter != "sam2":
+    try:
+        adapter = model_manifest(segmenter)["adapter"]
+    except (OSError, ValueError):
+        return ()
+    if adapter != "ultralytics_sam":
         return ()
     flags = []
     if prompt_overlap_fraction < minimum_prompt_overlap:

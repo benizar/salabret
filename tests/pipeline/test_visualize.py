@@ -140,6 +140,8 @@ def test_renderer_creates_editable_svg_preview_and_gallery(
         )
     )
     validation_config = {
+        "model": "owlv2",
+        "proposal_model": "solarseg",
         "minimum_positive_score": 0.02,
         "minimum_positive_negative_ratio": 0.65,
         "minimum_proposal_iom": 0.25,
@@ -656,7 +658,7 @@ def test_owlv2_callout_compacts_scores_and_separates_the_rule(tmp_path: Path) ->
         },
     )
 
-    assert label == "G01 · GREEN · 1 prop\nPV 0.08 | skylight 0.11 | r 0.70"
+    assert label == "G01 · GREEN · 1 prop\ntarget 0.08 | skylight 0.11 | r 0.70"
     assert "rule" not in label.lower()
 
     spatial_validation = replace(
@@ -676,12 +678,14 @@ def test_owlv2_callout_compacts_scores_and_separates_the_rule(tmp_path: Path) ->
         {"score_threshold": 0.01},
     ) == (
         "G01 · GREEN · 1 prop\n"
-        "on prop: PV 0.08 | skylight 0.11 | r 0.70\n"
-        "context: PV <0.01 | building sh. 0.04"
+        "on prop: target 0.08 | skylight 0.11 | r 0.70\n"
+        "context: target <0.01 | building sh. 0.04"
     )
 
     note = _validation_rule_note(
         {
+            "model": "owlv2",
+            "proposal_model": "solarseg",
             "minimum_positive_score": 0.02,
             "minimum_positive_negative_ratio": 0.65,
             "minimum_proposal_iom": 0.25,
@@ -690,8 +694,8 @@ def test_owlv2_callout_compacts_scores_and_separates_the_rule(tmp_path: Path) ->
     )
     assert note == (
         "Policy: green when OWLv2 accepts on proposal (IoM ≥ 0.25, "
-        "PV ≥ 0.02, PV/confuser ≥ 0.65) | red only when SolarSeg < 0.70 "
-        "and OWLv2 PV < 0.02 | otherwise orange"
+        "target ≥ 0.02, target/confuser ≥ 0.65) | red only when SolarSeg < 0.70 "
+        "and OWLv2 target < 0.02 | otherwise orange"
     )
 
     rejected = replace(
@@ -718,5 +722,5 @@ def test_owlv2_callout_compacts_scores_and_separates_the_rule(tmp_path: Path) ->
         },
     )
     assert rejected_label == (
-        "G02 · ORANGE · 1 prop\nPV <0.01 | building sh. 0.10 | r 0.00"
+        "G02 · ORANGE · 1 prop\ntarget <0.01 | building sh. 0.10 | r 0.00"
     )

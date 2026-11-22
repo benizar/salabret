@@ -1,4 +1,25 @@
 module: deeppvmapper
+catalog:
+  type: detector
+  status: ready
+  order: 30
+adapter: hf_torchvision_deeplab
+provenance:
+  publisher: gabrielkasmi
+  model_card: https://huggingface.co/gabrielkasmi/bdappv-models
+  code: https://github.com/gabrielkasmi/DeepPVMapper
+  architecture: DeepLabV3 ResNet101
+  target_classes: [photovoltaic installation]
+  license_declared_by_publisher: CC-BY-4.0
+  verified_on: '2026-11-20'
+  limitations: Semantic components require thresholding and polygonization; assess transfer to local imagery.
+download:
+  provider: huggingface_hub
+  gated: false
+resources:
+  devices: [cpu, cuda]
+  measurements: null
+output_label: solar panel
 description: Domain-specific photovoltaic semantic masks using DeepLabV3
 project_model:
   label: DeepPVMapper IGN

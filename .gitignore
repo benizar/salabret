@@ -46,6 +46,7 @@ projects/*/data/orthophotos/*
 # =============================================================================
 # Dist outputs (version selectively)
 # =============================================================================
+dist/transfers/
 dist/masks/**/*.geojson
 dist/masks/**/*.yaml
 dist/masks/**/*.csv

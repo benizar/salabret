@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 from pathlib import Path
+import shutil
 
 import fiona
 import pytest
+import yaml
 from shapely.geometry import Point, box, mapping
 
 from salabret_pipeline.project import RunSpec
 from salabret_pipeline.types import Seed
+import salabret_pipeline.config as model_config
 from salabret_web.projects import (
     clone_project,
     create_project,
@@ -80,6 +83,37 @@ def test_create_mgrs_project_preserves_explicit_southern_crs(tmp_path: Path) -> 
     assert source["cache_root"] == "repository://sandbox/imagery-cache"
     assert source["tile_resolution_m"] == 0.25
     assert project_descriptor(context)["imagery"]["source_type"] == "mgrs_1k_wms"
+
+
+def test_web_can_save_a_model_registered_only_in_yaml(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Registering another class needs no changes to web model allowlists."""
+    root = model_config.PROJECT_ROOT
+    registry = tmp_path / "registry"
+    shutil.copytree(root / "modules", registry / "modules")
+    shutil.copytree(root / "res/catalogs", registry / "res/catalogs")
+    definition = model_config.load_model_config("solarseg")
+    definition["module"] = "bicycle-racks"
+    definition["model_name"] = "example/bicycle-racks"
+    definition["project_model"]["label"] = "Bicycle racks"
+    path = registry / "modules/bicycle-racks/config.yaml"
+    path.parent.mkdir()
+    path.write_text(yaml.safe_dump(definition), encoding="utf-8")
+    monkeypatch.setattr(model_config, "PROJECT_ROOT", registry)
+    context = create_project(tmp_path / "projects", _payload(
+        proposal_model="bicycle-racks", vocabulary={
+            "positive_labels": ["bicycle rack"], "negative_labels": ["fence"],
+        },
+    ))
+    assert context.pipeline_config["models"] == ["bicycle-racks"]
+    assert context.pipeline_config["vocabulary"]["positive_labels"] == ["bicycle rack"]
+
+
+def test_web_requires_an_explicit_proposal_model(tmp_path: Path) -> None:
+    """An empty selection must not silently pick a photovoltaic checkpoint."""
+    with pytest.raises(ValueError, match="At least one proposal model"):
+        create_project(tmp_path / "projects", _payload(proposal_model="", models=[]))
 
 
 def test_create_project_writes_one_editable_execution_config(tmp_path: Path) -> None:
