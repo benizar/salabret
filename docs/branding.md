@@ -37,9 +37,9 @@ descriptions retain accessible names.
   crop, so the hoop stays fully exposed. Hoop and straight handle remain
   parallel to the water plane; ripples indicate the water contact below them.
   The enlarged bag extends toward the bottom of the water circle. A longer
-  handle projects radially from the near rim toward the viewer, held by a
-  simple gloved hand and sleeve entering from the lower-right foreground.
-  Only the foreground arm is cropped at the circular boundary.
+  handle projects radially from the near rim toward the viewer. A shaped neck
+  continues the hoop into a tapered shaft, ending in a simple dark grip in the
+  lower-right foreground. The complete handle remains inside the water circle.
 - **Fish:** the same prominent silhouette, with a distinct tail, fin, gill and
   eye, points diagonally upward and to the right toward the food in both scenes.
   Both fish remain underwater,
@@ -53,15 +53,14 @@ descriptions retain accessible names.
 
 | Role | Color |
 | --- | --- |
-| Fish outlines and handle | `#12343b` |
+| Fish outlines and handle grip | `#12343b` |
 | Hoop and mesh above water | `#338878` |
 | Submerged mesh | `#5d93b1` |
 | Water surface | `#dceef7` |
 | Water ripples | `#72a8c8` |
 | Circle, depth and underwater mesh | `#386b88` |
-| Fish and handle grip | `#e7b45c` |
+| Fish and handle shaft | `#e7b45c` |
 | Bait pellets | `#b47736` |
-| Foreground glove | `#e6c99d` |
 
 Assets are `res/brand/pantena.svg`, `res/brand/salabret.svg`, and the paired
 preview `res/brand/family.svg`. Both repositories include the set so their

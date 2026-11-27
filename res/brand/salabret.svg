@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="20 15 320 320" role="img" aria-labelledby="salabret-title salabret-desc">
   <title id="salabret-title">Salabret</title>
-  <desc id="salabret-desc">A larger pointed landing net fills the lower water area. A long radial handle approaches the viewer and is held by a gloved hand in the foreground. The hoop stays dry, most mesh is blue underwater, and a larger fish faces bait diagonally up and right.</desc>
+  <desc id="salabret-desc">A pointed landing net with a shaped neck joining its hoop to a long tapered handle and a simple grip toward the viewer. The hoop stays dry, most mesh is blue underwater, and the fish faces bait diagonally up and right.</desc>
 
   <defs><clipPath id="salabret-water"><circle cx="180" cy="175" r="148"/></clipPath></defs>
   <circle cx="180" cy="175" r="148" fill="#dceef7"/>
@@ -137,19 +137,17 @@
 <path d="M87.86,178.15L86.81,178.63L85.84,179.10L84.94,179.57L84.12,180.04L83.37,180.50L82.69,180.97L82.09,181.43L81.82,181.66"/>
 <path d="M69.03,163.30L68.70,163.64L68.44,163.99L68.25,164.34L68.13,164.71L68.09,165.09L68.12,165.48L68.22,165.89L68.29,166.09"/>
 <path d="M57.09,145.44L57.50,145.78L57.98,146.13L58.52,146.52L59.12,146.92L59.79,147.35L60.53,147.81L61.32,148.30L61.73,148.55"/></g></g>
-  <path d="M195.08,189.03L264.92,296.19" fill="none" stroke="#12343b" stroke-width="14" stroke-linecap="round"/>
-  <path d="M203.08,201.03L264.92,296.19" fill="none" stroke="#e7b45c" stroke-width="6" stroke-linecap="round"/>
+  <path d="M183.50,207.90L219.89,301.07L232.80,295.66L191.79,204.42Z" fill="#e7b45c" stroke="#12343b" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M216.67,275.31L226.35,298.37" fill="none" stroke="#12343b" stroke-width="16" stroke-linecap="round"/>
+  <g stroke="#386b88" stroke-width="2" stroke-linecap="round">
+    <path d="M215.62,284.43L223.92,280.95"/>
+    <path d="M218.33,290.89L226.63,287.40"/>
+    <path d="M221.04,297.34L229.33,293.86"/>
+  </g>
   <ellipse cx="154" cy="126" rx="101" ry="69" fill="none" stroke="#338878" stroke-width="6"/>
+  <path d="M164.56,194.62Q178.33,204.64 185.74,214.55L194.96,210.68Q193.09,198.45 198.28,188.02Z" fill="#338878" stroke="#338878" stroke-width="3" stroke-linejoin="round"/>
   <g fill="none" stroke="#72a8c8" stroke-width="2.5" stroke-linecap="round" opacity=".8">
     <path d="M45 141.73876482754915Q52 147.73876482754915 60 146.73876482754915M246 146.73876482754915Q260 148.73876482754915 272 140.73876482754915"/>
-  </g>
-  <g clip-path="url(#salabret-water)">
-    <g transform="translate(248 270) rotate(-33)">
-      <path d="M-14 17H14L18 85H-18Z" fill="#12343b" stroke="#12343b" stroke-width="3" stroke-linejoin="round"/>
-      <path d="M-13 19L-16-3Q-17-12-9-15L-7-20Q-3-25 2-21Q6-24 10-19Q15-19 15-11L17 5Q18 14 10 20Z" fill="#e6c99d" stroke="#12343b" stroke-width="3" stroke-linejoin="round"/>
-      <path d="M-9-10H8M-9-3H9M-13 3Q-2-6 4 1L7 10" fill="none" stroke="#12343b" stroke-width="1.8" stroke-linecap="round"/>
-      <path d="M-12 21H12" stroke="#e7b45c" stroke-width="3"/>
-    </g>
   </g>
   <circle cx="180" cy="175" r="148" fill="none" stroke="#386b88" stroke-width="3"/>
 
