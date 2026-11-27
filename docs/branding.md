@@ -30,18 +30,19 @@ descriptions retain accessible names.
   a latch position and a dashed swing arc showing how it closes. Rear mesh is
   lighter to make the depth legible through the water. Both interior and
   exterior mesh are blue because the entire enclosure is submerged.
-- **Salabret:** a pointed net kept almost entirely below the water surface. Its hoop
-  and straight handle are parallel to the water plane, with a more overhead
-  view and a wider opening to expose the catch. Inner and outer mesh remain
-  visible. Only a small upper section above the water is green; inner mesh,
-  outer mesh and hoop below the raised waterline are blue. The color boundary
-  follows the same waterline as the translucent foreground wash and ripples.
+- **Salabret:** a pointed bag with approximately 85% of its mesh depicted below
+  the water. The entire hoop remains green above the surface, with a narrow
+  green mesh collar beneath it. The submerged interior and exterior mesh are
+  blue. The split follows depth along the bag rather than a horizontal screen
+  crop, so the hoop stays fully exposed. Hoop and straight handle remain
+  parallel to the water plane; ripples indicate the water contact below them.
 - **Fish:** the same prominent silhouette, with a distinct tail, fin, gill and
-  eye, points upward toward the food in both scenes. Both fish remain underwater,
+  eye, points diagonally upward and to the right toward the food in both scenes.
+  Both fish remain underwater,
   including the entire fish inside the landing net. It represents an object of
   interest; the software's seeds remain search hints, not fish or ground-truth
   labels.
-- **Bait:** small brown food pellets above each fish's snout make the
+- **Bait:** small brown food pellets above and to the right of each fish's snout make the
   seed-as-bait metaphor visible. They represent the search hints that guide
   the software.
 
