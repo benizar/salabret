@@ -16,22 +16,28 @@ adaptar el context a l’estructura del paisatge; no són les llavors ni les mà
 
 ## Visual proposal
 
-The two editable SVG marks use the same flat-top hexagonal frame, with a single
-border, mesh, line weights, typography and palette. The hexagon is a family
-badge, inspired by the idea of related package badges; it does not imply a
-hexagonal processing grid.
+The two editable SVG marks share a flat-top hexagon, mesh, line weights,
+typography and palette, with no inner hexagon border. Pantena projects the
+whole hexagon as a water surface; Salabret retains an upright frame around the
+tool. The hexagon is a family motif inspired by related package badges; it
+does not imply a hexagonal processing grid. Wordmarks share a baseline below
+the drawings.
 
-- **Pantena:** the entire hexagon is the enclosure. A gap in its front edge
-  forms the entrance, while net walls project beyond its back and right edges
-  in perspective. A light grid fills the spatial extent, with highlighted seeds.
-- **Salabret:** an elliptical hoop seen obliquely from above, a deep hanging
-  mesh bag and a handle. Curved mesh strands follow the volume of the bag;
-  highlighted seeds sit inside it.
+- **Pantena:** the entire hexagon is seen in perspective as an enclosure of
+  blue water. Loose mesh hangs below its lateral edges, with an open entrance
+  and a visible water channel through the front edge.
+- **Salabret:** an elliptical hoop seen obliquely from above, a bag tapering to
+  a hanging point and a straight handle aligned with the hoop plane. The inner
+  mesh is visible through the opening, while the outer mesh follows the bag
+  toward its tip. Highlighted seeds sit inside it.
 
 | Role | Color |
 | --- | --- |
 | Frame, type and outlines | `#12343b` |
 | Mesh and landscape | `#338878` |
+| Water surface | `#dceef7` |
+| Water ripples | `#72a8c8` |
+| Interior mesh seen through water | `#386b88` |
 | Seeds and focus | `#e7b45c` |
 | Badge background | `#f7f5ed` |
 
