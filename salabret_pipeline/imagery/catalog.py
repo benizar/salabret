@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Iterable
 
 import rasterio
+from .dependencies import raster_dependencies
 from pyproj import Transformer
 from rasterio.crs import CRS
 
@@ -128,12 +129,17 @@ class RasterCatalog:
 
     @staticmethod
     def discover(folders: Iterable[Path]) -> list[Path]:
-        """Recursively discover common raster formats in stable path order."""
+        """Discover explicit raster files or recursively scan local directories."""
         discovered: set[Path] = set()
         for folder in folders:
             resolved = folder.resolve()
+            if resolved.is_file():
+                if resolved.suffix.lower() not in RASTER_EXTENSIONS:
+                    raise ValueError(f"Unsupported local raster format: {resolved}")
+                discovered.add(resolved)
+                continue
             if not resolved.is_dir():
-                raise FileNotFoundError(f"Imagery folder not found: {resolved}")
+                raise FileNotFoundError(f"Imagery input not found: {resolved}")
             for candidate in resolved.rglob("*"):
                 if (
                     candidate.is_file()
@@ -144,6 +150,7 @@ class RasterCatalog:
 
     @staticmethod
     def _inspect(path: Path, size: int, mtime_ns: int) -> _InspectedRaster:
+        raster_dependencies(path)
         try:
             with rasterio.open(path) as dataset:
                 if dataset.crs is None:

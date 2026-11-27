@@ -183,17 +183,19 @@ def create_web_app(config: WebConfig) -> Any:
         return {
             "roots": spatial_browser.roots(),
             "formats": spatial_browser.formats(),
+            "raster_formats": spatial_browser.formats("raster"),
         }
 
     @app.get("/api/control/spatial/entries")
-    def spatial_entries(root_id: str, path: str = "") -> dict[str, object]:
-        return spatial_browser.list_entries(root_id, path)
+    def spatial_entries(root_id: str, path: str = "", kind: str = "vector") -> dict[str, object]:
+        return spatial_browser.list_entries(root_id, path, kind=kind)
 
     @app.post("/api/control/spatial/inspect")
     def inspect_spatial_dataset(
         payload: dict[str, Any] = Body(...),
     ) -> dict[str, object]:
         return spatial_browser.inspect(
+            kind=str(payload.get("kind", "vector")),
             root_id=str(payload["root_id"]) if payload.get("root_id") else None,
             relative_path=str(payload["path"]) if payload.get("path") else None,
             value=str(payload["value"]) if payload.get("value") else None,

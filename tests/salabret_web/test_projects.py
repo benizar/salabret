@@ -956,7 +956,7 @@ def test_delete_project_removes_only_the_managed_directory(tmp_path: Path) -> No
         ({"wms_url": "file:///tmp/ortho"}, "HTTP"),
         (
             {"imagery_type": "geotiff_collection", "imagery_folders": []},
-            "at least one folder",
+            "at least one raster file or folder",
         ),
         ({"models": ["unknown-model"]}, "Unsupported project models"),
     ],

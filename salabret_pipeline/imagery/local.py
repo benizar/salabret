@@ -7,12 +7,13 @@ from typing import Any, Iterable
 
 import numpy as np
 import rasterio
-from rasterio.enums import Resampling
+from rasterio.enums import ColorInterp, Resampling
 from rasterio.vrt import WarpedVRT
 
 from .base import ImageryRead, ImagerySource
 from .catalog import CatalogRefresh, RasterCatalog, RasterRecord
 from .grid import RasterGrid
+from .dependencies import raster_dependencies
 
 
 _RESAMPLING = {
@@ -86,7 +87,17 @@ class LocalImagerySource(ImagerySource):
         """Return candidate file stats for cache invalidation."""
         return {
             "source": self.describe(),
-            "rasters": [record.state_dict() for record in self._records(grid)],
+            "rasters": [
+                {
+                    **record.state_dict(),
+                    "dependencies": [
+                        {"path": str(path), "size": path.stat().st_size,
+                         "mtime_ns": path.stat().st_mtime_ns}
+                        for path in raster_dependencies(record.path)
+                    ],
+                }
+                for record in self._records(grid)
+            ],
         }
 
     def read(self, grid: RasterGrid) -> ImageryRead:
@@ -105,6 +116,7 @@ class LocalImagerySource(ImagerySource):
         for record in records:
             if valid.all():
                 break
+            raster_dependencies(record.path)
             with rasterio.open(record.path) as source:
                 with WarpedVRT(
                     source,
@@ -113,7 +125,7 @@ class LocalImagerySource(ImagerySource):
                     width=grid.width,
                     height=grid.height,
                     resampling=_RESAMPLING[self.resampling],
-                    add_alpha=True,
+                    add_alpha=ColorInterp.alpha not in source.colorinterp,
                 ) as reprojected_source:
                     reprojected_data = reprojected_source.read(
                         indexes=(1, 2, 3)

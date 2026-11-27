@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 360" role="img" aria-labelledby="family-title family-desc">
+<title id="family-title">Pantena and Salabret</title>
+<desc id="family-desc">Two related geospatial tools: dataset preparation and seed-guided segmentation.</desc>
+<rect width="600" height="360" rx="20" fill="#ffffff"/>
+<svg x="24" y="28" width="256" height="272" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 272" role="img" aria-labelledby="pantena-title pantena-desc">
+  <title id="pantena-title">Pantena</title>
+  <desc id="pantena-desc">A fixed net and landscape grid inside the shared family hexagon.</desc>
+  <path d="M128 12L236 74V198L128 260L20 198V74Z" fill="#f7f5ed" stroke="#12343b" stroke-width="8" stroke-linejoin="round"/>
+  <path d="M128 25L224 80V191L128 247L32 191V80Z" fill="none" stroke="#338878" stroke-width="1.5"/>
+
+  <path d="M64 82V166H192V82H148M108 82H64" fill="#d9e8df" stroke="#338878" stroke-width="7" stroke-linejoin="round"/>
+  <path d="M96 84V164M128 102V164M160 84V164M66 110H190M66 138H190" fill="none" stroke="#338878" stroke-width="2.5"/>
+  <path d="M108 62L117 84V100M148 62L139 84V100" fill="none" stroke="#12343b" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="128" cy="127" r="9" fill="#e7b45c" stroke="#12343b" stroke-width="3"/>
+  <path d="M64 73V91M192 73V91M64 157V175M192 157V175" stroke="#12343b" stroke-width="6" stroke-linecap="round"/>
+
+  <text x="128" y="217" text-anchor="middle" fill="#12343b" font-family="DejaVu Sans,Arial,sans-serif" font-size="23" font-weight="700" letter-spacing=".8">PANTENA</text>
+</svg>
+<svg x="320" y="28" width="256" height="272" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 272" role="img" aria-labelledby="salabret-title salabret-desc">
+  <title id="salabret-title">Salabret</title>
+  <desc id="salabret-desc">A landing net with search seeds inside the shared family hexagon.</desc>
+  <path d="M128 12L236 74V198L128 260L20 198V74Z" fill="#f7f5ed" stroke="#12343b" stroke-width="8" stroke-linejoin="round"/>
+  <path d="M128 25L224 80V191L128 247L32 191V80Z" fill="none" stroke="#338878" stroke-width="1.5"/>
+
+  <defs><clipPath id="salabret-net"><ellipse cx="119" cy="108" rx="49" ry="47"/></clipPath></defs>
+  <ellipse cx="119" cy="108" rx="49" ry="47" fill="#d9e8df"/>
+  <g clip-path="url(#salabret-net)" stroke="#338878" stroke-width="2.5">
+    <path d="M87 57V158M111 57V158M135 57V158M159 57V158M65 82H173M65 106H173M65 130H173M65 154H173"/>
+  </g>
+  <path d="M153 143L190 180" stroke="#12343b" stroke-width="13" stroke-linecap="round"/>
+  <path d="M159 149L186 176" stroke="#e7b45c" stroke-width="6" stroke-linecap="round"/>
+  <ellipse cx="119" cy="108" rx="49" ry="47" fill="none" stroke="#12343b" stroke-width="7"/>
+  <circle cx="112" cy="101" r="8" fill="#e7b45c" stroke="#12343b" stroke-width="3"/>
+  <circle cx="137" cy="123" r="5" fill="#e7b45c" stroke="#12343b" stroke-width="2.5"/>
+
+  <text x="128" y="217" text-anchor="middle" fill="#12343b" font-family="DejaVu Sans,Arial,sans-serif" font-size="23" font-weight="700" letter-spacing=".8">SALABRET</text>
+</svg>
+
+<g font-family="DejaVu Sans,Arial,sans-serif" font-size="14" fill="#12343b" text-anchor="middle">
+<text x="152" y="328">Prepara el territori</text><text x="448" y="328">Recull els objectes</text>
+</g></svg>

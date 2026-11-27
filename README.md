@@ -1,5 +1,7 @@
 # Salabret
 
+<img src="res/brand/salabret.svg" alt="Salabret logo" width="176" align="right">
+
 Segmentació geoespacial guiada per llavors: aplicar models sobre ortofoto,
 consolidar les màscares i revisar-les abans d'exportar-les. La implementació
 actual treballa amb punts de cerca i models fotovoltaics; ampliar-la a altres
@@ -7,10 +9,25 @@ geometries llavor i classes continua sent treball pendent. Els punts centren
 la cerca, no són etiquetes ni geometries de veritat terreny.
 
 Aquest repositori cobreix només el tram tècnic `llavor -> màscara -> revisió`.
-L'organització que l'allotja estudia de manera més àmplia els models
-d'implantació d'energies renovables a Tarragona i territoris comparables. La
+El context de treball inclou l'estudi dels models d'implantació d'energies
+renovables a Tarragona i territoris comparables. El repositori és actualment
+al compte personal `benizar` de GitHub. La
 separació d'abast i els criteris del nom estan documentats
 a [`NAMING.md`](NAMING.md).
+
+## Make command reference
+
+`make` and `make help` show the English command reference with workflow sections,
+aligned columns and terminal highlighting. Use `make help COMMAND=export` for
+arguments and examples, `make help SECTION=projects` to filter, or `make help-all`
+for advanced tasks. Set `COLOR=always` to force highlighting or `COLOR=never`
+for plain output.
+
+`make map-sources` delegates to [Pantena](https://github.com/benizar/pantena),
+the independent dataset preparation tool. Clone it next to Salabret (`../pantena`).
+`make acquisition-help COMMAND=download` opens that tool's help.
+Set `ACQUISITION_DIR=/path/to/checkout` to use a separate repository.
+See the [Make help guide](docs/make-help.md) for both command references.
 
 ## La metàfora del salabre
 
@@ -37,7 +54,17 @@ resolució i domini comparables. Les llavors continuen sent pistes, no veritat
 terreny. Les noves geometries llavor i les entrades multiespectrals necessiten
 els seus adaptadors o una preparació explícita.
 
+Pantena prepara l’espai de treball amb imatges i geometries; Salabret hi busca
+i segmenta els objectes. Les [icones de família](docs/branding.md) comparteixen
+una malla i un marc hexagonal.
+
 ## Arquitectura
+
+[Pantena](https://github.com/benizar/pantena) prepara els originals en un
+repositori independent; Salabret consumeix
+els VRT i GeoPackages preparats. El contracte d'entrada, els noms de les
+geometries i la política WMS/dades locals es descriuen a
+[`docs/downloaded-data.md`](docs/downloaded-data.md).
 
 ```text
 projects/<projecte>/

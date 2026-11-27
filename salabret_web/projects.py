@@ -14,6 +14,8 @@ from uuid import uuid4
 
 import fiona
 import yaml
+from salabret_pipeline.imagery.catalog import RasterCatalog
+from salabret_pipeline.imagery.dependencies import raster_dependencies
 
 from salabret_pipeline.model_catalog import (
     effective_model_settings,
@@ -244,7 +246,7 @@ def _configure_imagery(
             raise ValueError("imagery_folders must be a list or text lines")
         folders = [str(value).strip() for value in raw_folders if str(value).strip()]
         if not folders:
-            raise ValueError("Local imagery requires at least one folder")
+            raise ValueError("Local imagery requires at least one raster file or folder")
         local_source = (
             dict(existing_source)
             if existing_source.get("type") == "geotiff_collection"
@@ -1765,20 +1767,23 @@ def preflight_project(context: ProjectContext, spec: RunSpec) -> dict[str, Any]:
             }
         )
     elif imagery_source.get("type") == "geotiff_collection":
-        raster_count = 0
-        for folder in imagery_source.get("folders", []):
-            resolved = context.resolve_input_path(folder)
-            if resolved.is_dir():
-                raster_count += sum(
-                    1
-                    for path in resolved.rglob("*")
-                    if path.suffix.lower() in {".jp2", ".tif", ".tiff"}
-                )
+        imagery_error = None
+        try:
+            rasters = RasterCatalog.discover(
+                context.resolve_input_path(value)
+                for value in imagery_source.get("folders", [])
+            )
+            for raster in rasters:
+                raster_dependencies(raster)
+            raster_count = len(rasters)
+        except (OSError, ValueError) as error:
+            raster_count = 0
+            imagery_error = str(error)
         checks.append(
             {
                 "name": "imagery",
                 "status": "ok" if raster_count else "error",
-                "message": f"{raster_count} ràsters locals trobats",
+                "message": imagery_error or f"{raster_count} ràsters locals trobats",
             }
         )
     else:

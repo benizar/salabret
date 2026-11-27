@@ -249,6 +249,14 @@
     inspectedDataset = payload;
     ui.spatialInspection.hidden = false;
     byId("spatial-dataset-name").textContent = payload.dataset.name;
+    byId("spatial-layer").parentElement.hidden = Boolean(payload.raster);
+    if (payload.raster) {
+      const raster = payload.raster;
+      byId("spatial-layer-summary").textContent = `${raster.width} × ${raster.height} · ${raster.bands} bandes · ${raster.crs || "sense CRS"} · ${raster.dependencies} fitxers`;
+      byId("spatial-fields").replaceChildren();
+      byId("use-spatial-dataset").disabled = !raster.crs || raster.bands < 3;
+      return;
+    }
     const layers = selectableLayers(spatialTarget, payload.layers);
     replaceOptions(
       byId("spatial-layer"),
@@ -273,9 +281,13 @@
     try {
       const payload = await request("/api/control/spatial/inspect", {
         method: "POST",
-        body: JSON.stringify({ root_id: rootId, path }),
+        body: JSON.stringify({ root_id: rootId, path, kind: spatialTarget === "imagery" ? "raster" : "vector" }),
       });
       renderSpatialInspection(payload);
+      if (payload.raster) {
+        ui.spatialMessage.textContent = "Ràster local; completa l’any, el producte i l’atribució en la fitxa del recurs.";
+        return;
+      }
       const count = selectableLayers(spatialTarget, payload.layers).length;
       ui.spatialMessage.textContent = count
         ? `${count} capa o capes geomètriques compatibles.`
@@ -307,7 +319,7 @@
     ui.spatialMessage.textContent = "Carregant la carpeta…";
     ui.spatialInspection.hidden = true;
     try {
-      const params = new URLSearchParams({ root_id: rootId, path });
+      const params = new URLSearchParams({ root_id: rootId, path, kind: spatialTarget === "imagery" ? "raster" : "vector" });
       const payload = await request(`/api/control/spatial/entries?${params}`);
       spatialLocation = {
         rootId: payload.root_id,
@@ -321,7 +333,7 @@
       if (!entries.length) {
         const empty = document.createElement("div");
         empty.className = "empty-state";
-        empty.textContent = "No hi ha datasets vectorials compatibles en aquesta carpeta.";
+        empty.textContent = "No hi ha datasets compatibles en aquesta carpeta.";
         entries.push(empty);
       }
       ui.spatialEntries.replaceChildren(...entries);
@@ -343,8 +355,10 @@
 
   async function openSpatialBrowser(target) {
     spatialTarget = target;
+    const formats = target === "imagery" ? spatialCatalog.raster_formats : spatialCatalog.formats;
+    byId("spatial-formats").textContent = `Formats: ${(formats || []).map((entry) => entry.name).join(" · ")}`;
     inspectedDataset = null;
-    byId("spatial-dialog-title").textContent = target === "seeds"
+    byId("spatial-dialog-title").textContent = target === "imagery" ? "Selecciona VRT, GeoTIFF o JP2" : target === "seeds"
       ? "Selecciona les llavors"
       : "Selecciona la font d’entorn";
     ui.spatialInspection.hidden = true;
@@ -651,7 +665,7 @@
       { name: "wms_url", label: "URL WMS", wide: true },
       { name: "wms_layer", label: "Capa WMS" },
       { name: "wms_version", label: "Versió WMS" },
-      { name: "imagery_folders", label: "Carpetes locals, una per línia", type: "textarea", wide: true },
+      { name: "imagery_folders", label: "Fitxers VRT/GeoTIFF/JP2 o carpetes, una ruta per línia", type: "textarea", wide: true },
       { name: "imagery_attribution", label: "Atribució", required: true, wide: true },
       { name: "imagery_license", label: "Llicència", required: true },
     ],
@@ -1507,6 +1521,14 @@
       const value = config[definition.name] ?? defaults[definition.name] ?? "";
       input.value = Array.isArray(value) ? value.join("\n") : value;
       label.append(title, input);
+      if (definition.name === "imagery_folders") {
+        const browse = document.createElement("button");
+        browse.type = "button";
+        browse.className = "button compact";
+        browse.textContent = "Selecciona VRT / GeoTIFF / JP2";
+        browse.addEventListener("click", () => openSpatialBrowser("imagery"));
+        label.append(browse);
+      }
       return label;
     }));
   }
@@ -1517,7 +1539,7 @@
         throw new Error("Un recurs WMS requereix URL i capa WMS.");
       }
       if (config.imagery_type === "geotiff_collection" && !config.imagery_folders?.length) {
-        throw new Error("Un recurs local requereix almenys una carpeta d’imatgeria.");
+        throw new Error("Un recurs local requereix almenys un fitxer VRT/GeoTIFF/JP2 o una carpeta.");
       }
     }
     if (kind === "context_sources") {
@@ -2406,6 +2428,17 @@
     });
   });
   byId("use-spatial-dataset").addEventListener("click", () => {
+    if (spatialTarget === "imagery" && inspectedDataset?.raster) {
+      const raster = inspectedDataset.raster;
+      const values = { imagery_type: "geotiff_collection", imagery_folders: inspectedDataset.dataset.value,
+        imagery_crs: raster.crs, resolution_m: raster.resolution_m };
+      Object.entries(values).forEach(([name, value]) => {
+        const input = ui.resourceConfigEditor.querySelector(`[data-resource-config="${name}"]`);
+        if (input && value != null) input.value = value;
+      });
+      ui.spatialDialog.close();
+      return;
+    }
     const layer = selectedInspectedLayer();
     if (!inspectedDataset || !layer || !spatialTarget) return;
     inspectionTokens[spatialTarget] += 1;

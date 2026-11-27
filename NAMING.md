@@ -2,7 +2,9 @@
 
 ## Organització
 
-L'organització té un abast ampli: estudiar models d'implantació d'energies
+Els repositoris són actualment al compte personal `benizar` de GitHub, no en
+una organització. La visió d'una futura organització té un abast ampli:
+estudiar models d'implantació d'energies
 renovables a Tarragona i en territoris amb condicions comparables. El seu nom
 hauria de descriure aquesta missió territorial i energètica, sense quedar lligat
 a una tecnologia, un model d'IA o un tipus concret de dada.
@@ -55,3 +57,15 @@ es mantenen independents del nom dels paquets Python.
 El repositori Salabret comença amb un historial nou i és independent de la
 xarxa de forks. Es conserven els avisos i les llicències dels components de
 tercers inclosos en el codi.
+
+## Pantena
+
+El repositori independent de preparació de datasets es diu **Pantena**:
+[`benizar/pantena`](https://github.com/benizar/pantena), privat. El paquet Python,
+el CLI intern i la imatge es diuen `pantena`. Salabret hi accedeix opcionalment
+amb un checkout germà `../pantena`, configurable amb `ACQUISITION_DIR`.
+
+La pantena és un parany fix de pesca del qual es trau el peix amb salabres.
+La metàfora relaciona preparar l'espai i recollir-hi objectes, mantenint les
+responsabilitats dels dos projectes separades. Les [icones de família](docs/branding.md)
+comparteixen marc hexagonal, malla i paleta; cada eina té el seu propi símbol.

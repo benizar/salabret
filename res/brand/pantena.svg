@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 272" role="img" aria-labelledby="pantena-title pantena-desc">
+  <title id="pantena-title">Pantena</title>
+  <desc id="pantena-desc">A fixed net and landscape grid inside the shared family hexagon.</desc>
+  <path d="M128 12L236 74V198L128 260L20 198V74Z" fill="#f7f5ed" stroke="#12343b" stroke-width="8" stroke-linejoin="round"/>
+  <path d="M128 25L224 80V191L128 247L32 191V80Z" fill="none" stroke="#338878" stroke-width="1.5"/>
+
+  <path d="M64 82V166H192V82H148M108 82H64" fill="#d9e8df" stroke="#338878" stroke-width="7" stroke-linejoin="round"/>
+  <path d="M96 84V164M128 102V164M160 84V164M66 110H190M66 138H190" fill="none" stroke="#338878" stroke-width="2.5"/>
+  <path d="M108 62L117 84V100M148 62L139 84V100" fill="none" stroke="#12343b" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="128" cy="127" r="9" fill="#e7b45c" stroke="#12343b" stroke-width="3"/>
+  <path d="M64 73V91M192 73V91M64 157V175M192 157V175" stroke="#12343b" stroke-width="6" stroke-linecap="round"/>
+
+  <text x="128" y="217" text-anchor="middle" fill="#12343b" font-family="DejaVu Sans,Arial,sans-serif" font-size="23" font-weight="700" letter-spacing=".8">PANTENA</text>
+</svg>

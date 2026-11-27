@@ -14,6 +14,7 @@ x-segmentation: &segmentation
   image: salabret-segmentation
   volumes:
     - .:/app
+    - "${SALABRET_DATA_ROOT:-./res/data}:${SALABRET_DATA_MOUNT:-/data}:ro"
     - ./sandbox:/app/sandbox
     - ./dist:/app/dist
   working_dir: /app

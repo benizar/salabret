@@ -18,6 +18,7 @@ import zipfile
 import yaml
 
 from .project import ProjectContext, validate_project_slug
+from .imagery.dependencies import portable_vrt, raster_dependencies
 
 
 FORMAT = "salabret-project"
@@ -151,6 +152,14 @@ def export_project(
 
     for document in documents.values():
         rewrite(document)
+
+    def locate_dependency(source: Path) -> Path:
+        if source.is_relative_to(context.root.resolve()):
+            return source.relative_to(context.root.resolve())
+        for parent in sorted(dependencies, key=lambda item: len(item.parts), reverse=True):
+            if source.is_relative_to(parent):
+                return dependencies[parent] / source.relative_to(parent)
+        return Path(relocate(str(source), "path"))
     portable = ProjectContext(context.layout, documents[Path("project.yaml")])
     hashes = {context.config_sha256: portable.config_sha256}
     for path, document in documents.items():
@@ -170,6 +179,13 @@ def export_project(
                 name = relative.as_posix()
                 if name in entries:
                     raise ValueError(f"Conflicting archive dependency: {name}")
+                if path.suffix.lower() == ".vrt":
+                    approved = (
+                        (context.root, *allowed_input_roots)
+                        if allowed_input_roots is not None else None
+                    )
+                    raster_dependencies(path, allowed_roots=approved)
+                    data = portable_vrt(path, relative, locate_dependency)
                 snapshot = Path(work) / "snapshot.sqlite"
                 with path.open("rb") as stream:
                     sqlite = stream.read(16) == b"SQLite format 3\x00"
@@ -215,18 +231,22 @@ def export_project(
                         run["project_config_sha256"] = hashes[old_hash]
                         data = _yaml_bytes(manifest)
                 add(path, relative, data)
-            for source, destination in dependencies.items():
-                if source.is_dir():
-                    for path, relative in _files(source):
-                        add(path, destination / relative)
-                elif source.is_file():
-                    add(source, destination)
-                    if source.suffix.lower() == ".shp":
-                        for sidecar in sorted(source.parent.glob(f"{source.stem}.*")):
-                            if sidecar != source and sidecar.is_file():
-                                if sidecar.is_symlink():
-                                    raise ValueError(f"Unsafe shapefile sidecar: {sidecar}")
-                                add(sidecar, destination.with_name(sidecar.name))
+            copied: set[Path] = set()
+            while pending := set(dependencies) - copied:
+                for source in sorted(pending):
+                    destination = dependencies[source]
+                    copied.add(source)
+                    if source.is_dir():
+                        for path, relative in _files(source):
+                            add(path, destination / relative)
+                    elif source.is_file():
+                        add(source, destination)
+                        if source.suffix.lower() == ".shp":
+                            for sidecar in sorted(source.parent.glob(f"{source.stem}.*")):
+                                if sidecar != source and sidecar.is_file():
+                                    if sidecar.is_symlink():
+                                        raise ValueError(f"Unsafe shapefile sidecar: {sidecar}")
+                                    add(sidecar, destination.with_name(sidecar.name))
             archive.writestr(MANIFEST, json.dumps({
                 "format": FORMAT, "schema_version": 1, "slug": context.layout.slug,
                 "original_config_sha256": context.config_sha256,
@@ -306,6 +326,9 @@ def import_project(
                     if size != expected["size"] or digest.hexdigest() != expected["sha256"]:
                         raise ValueError(f"Archive checksum mismatch: {name}")
                 context = ProjectContext.load(slug, projects_root=Path(work))
+                for path in root.rglob("*"):
+                    if path.is_file() and path.suffix.lower() == ".vrt":
+                        raster_dependencies(path, allowed_roots=(root,))
                 _require_local_inputs(context.config, context)
                 for path in context.layout.tests_dir.rglob("test.yaml"):
                     document = _mapping(path)

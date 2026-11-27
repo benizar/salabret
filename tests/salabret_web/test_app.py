@@ -26,6 +26,37 @@ from salabret_web.config import InputRoot
 from scripts.cli import cli
 
 
+def test_web_browses_local_vrt_and_rejects_unapproved_dependencies(tmp_path: Path) -> None:
+    """Raster selection uses the same approved roots as the vector browser."""
+    import numpy as np
+    import rasterio
+    from rasterio.shutil import copy as raster_copy
+    from rasterio.transform import from_origin
+
+    config = _web_config(tmp_path)
+    directory = config.input_roots[0].path
+    tile, vrt = directory / "tile.tif", directory / "mosaic.vrt"
+    with rasterio.open(tile, "w", driver="GTiff", width=2, height=2, count=3,
+                       dtype="uint8", crs="EPSG:25831", transform=from_origin(400000, 4600000, 1, 1)) as source:
+        source.write(np.ones((3, 2, 2), dtype="uint8"))
+    raster_copy(tile, vrt, driver="VRT")
+    with TestClient(create_web_app(config)) as client:
+        listed = client.get("/api/control/spatial/entries", params={"root_id": "inputs", "kind": "raster"})
+        assert {item["name"] for item in listed.json()["entries"]} == {"mosaic.vrt", "tile.tif"}
+        inspected = client.post("/api/control/spatial/inspect", json={"root_id": "inputs", "path": "mosaic.vrt", "kind": "raster"})
+        assert inspected.status_code == 200, inspected.text
+        assert inspected.json()["raster"]["resolution_m"] == 1
+        assert inspected.json()["raster"]["dependencies"] == 2
+        outside = tmp_path / "outside.tif"
+        outside.write_bytes(tile.read_bytes())
+        raster_copy(outside, directory / "escape.vrt", driver="VRT")
+        blocked = client.post("/api/control/spatial/inspect", json={"root_id": "inputs", "path": "escape.vrt", "kind": "raster"})
+        assert blocked.status_code == 422
+        tile.unlink()
+        missing = client.post("/api/control/spatial/inspect", json={"root_id": "inputs", "path": "mosaic.vrt", "kind": "raster"})
+        assert missing.status_code == 422
+
+
 def _web_config(tmp_path: Path) -> WebConfig:
     inputs = tmp_path / "inputs"
     inputs.mkdir(exist_ok=True)

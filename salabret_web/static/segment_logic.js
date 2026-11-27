@@ -80,7 +80,7 @@
           ? "No indicada" : `${config.resolution_m} m/px`],
         ["CRS", value("imagery_crs")],
         ...(type === "geotiff_collection"
-          ? [["Carpetes", (config.imagery_folders || []).join("\n") || "No indicades"]]
+          ? [["Fitxers o carpetes", (config.imagery_folders || []).join("\n") || "No indicats"]]
           : [["Capa", value("wms_layer")], ["Servei", value("wms_url")]]),
       ] };
     }

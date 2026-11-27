@@ -6,7 +6,9 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 
 import fiona
+import rasterio
 from pyproj import CRS
+from salabret_pipeline.imagery.dependencies import raster_dependencies
 
 from salabret_pipeline.project import REPOSITORY_ROOT
 
@@ -23,6 +25,7 @@ _FORMATS = {
     ".sqlite": "SQLite",
     ".kml": "KML",
 }
+_RASTER_FORMATS = {".vrt": "GDAL VRT", ".tif": "GeoTIFF/COG", ".tiff": "GeoTIFF/COG", ".jp2": "JPEG2000"}
 
 
 class SpatialBrowser:
@@ -38,10 +41,10 @@ class SpatialBrowser:
             for root in self._roots.values()
         ]
 
-    def formats(self) -> list[dict[str, object]]:
+    def formats(self, kind: str = "vector") -> list[dict[str, object]]:
         """Return the vector formats visible in the browser."""
         grouped: dict[str, list[str]] = {}
-        for extension, label in _FORMATS.items():
+        for extension, label in self._formats(kind).items():
             grouped.setdefault(label, []).append(extension)
         return [
             {"name": name, "extensions": extensions}
@@ -52,9 +55,11 @@ class SpatialBrowser:
         self,
         root_id: str,
         relative_path: str = "",
+        kind: str = "vector",
     ) -> dict[str, object]:
         """List immediate directories and supported vector datasets."""
         root = self._root(root_id)
+        formats = self._formats(kind)
         directory = self._resolve(root, relative_path, require_directory=True)
         entries: list[dict[str, object]] = []
         for candidate in sorted(directory.iterdir(), key=lambda item: item.name.casefold()):
@@ -67,13 +72,13 @@ class SpatialBrowser:
                 )
                 continue
             extension = candidate.suffix.lower()
-            if candidate.is_file() and extension in _FORMATS:
+            if candidate.is_file() and extension in formats:
                 entries.append(
                     {
                         "name": candidate.name,
                         "path": child_path,
                         "kind": "dataset",
-                        "format": _FORMATS[extension],
+                        "format": formats[extension],
                         "value": self._configuration_value(candidate),
                     }
                 )
@@ -96,6 +101,7 @@ class SpatialBrowser:
         root_id: str | None = None,
         relative_path: str | None = None,
         value: str | None = None,
+        kind: str = "vector",
     ) -> dict[str, object]:
         """Inspect all layers of one approved vector dataset without features."""
         if value is not None:
@@ -105,8 +111,27 @@ class SpatialBrowser:
                 raise ValueError("Spatial inspection requires a root and path")
             root = self._root(root_id)
             path = self._resolve(root, relative_path, require_directory=False)
-        if path.suffix.lower() not in _FORMATS:
+        formats = self._formats(kind)
+        if path.suffix.lower() not in formats:
             raise ValueError("Unsupported spatial dataset format")
+        if kind == "raster":
+            try:
+                dependencies = raster_dependencies(path, allowed_roots=tuple(item.path for item in self._roots.values()))
+                opened = rasterio.open(path)
+            except (OSError, ValueError, rasterio.errors.RasterioError) as error:
+                raise ValueError(f"Unable to inspect the selected local raster: {error}") from error
+            with opened as source:
+                return {
+                    "dataset": {"name": path.name, "format": formats[path.suffix.lower()],
+                                "value": self._configuration_value(path), "root_id": root.root_id,
+                                "path": path.relative_to(root.path).as_posix()},
+                    "layers": [],
+                    "raster": {"crs": source.crs.to_string() if source.crs else None,
+                               "width": source.width, "height": source.height, "bands": source.count,
+                               "dtype": list(source.dtypes), "resolution": list(source.res),
+                               "resolution_m": source.res[0] if source.crs and source.crs.is_projected and source.crs.linear_units in {"metre", "meter"} else None,
+                               "dependencies": len(dependencies)},
+                }
         try:
             layer_names = fiona.listlayers(path)
             layers = []
@@ -149,6 +174,12 @@ class SpatialBrowser:
             return self._roots[root_id]
         except KeyError as error:
             raise KeyError("Spatial input root not found") from error
+
+    @staticmethod
+    def _formats(kind: str) -> dict[str, str]:
+        if kind not in {"vector", "raster"}:
+            raise ValueError("Spatial dataset kind must be vector or raster")
+        return _RASTER_FORMATS if kind == "raster" else _FORMATS
 
     @staticmethod
     def _resolve(
