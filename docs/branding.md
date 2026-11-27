@@ -23,7 +23,8 @@ The symbols and paired preview contain no visible text. SVG titles and
 descriptions retain accessible names.
 
 - **Pantena:** a submerged hexagonal enclosure inside a circle of surrounding
-  water, seen nearly from above so its rim approaches the circular boundary.
+  water, seen nearly from above with all six rim vertices touching the circular
+  boundary. The submerged mesh is cropped by the circular water window.
   Two perspective hexagons are connected by shallow planar mesh panels with
   straight strands and edges. The front gate has a visible hinged mesh leaf,
   a latch position and a dashed swing arc showing how it closes. Rear mesh is
