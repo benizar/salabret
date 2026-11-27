@@ -16,14 +16,17 @@ adaptar el context a l’estructura del paisatge; no són les llavors ni les mà
 
 ## Visual proposal
 
-The two editable SVG marks use the same hexagonal frame, mesh, line weights,
-typography and palette. The hexagon is a family badge, inspired by the idea of
-related package badges; it does not imply a hexagonal processing grid.
+The two editable SVG marks use the same flat-top hexagonal frame, with a single
+border, mesh, line weights, typography and palette. The hexagon is a family
+badge, inspired by the idea of related package badges; it does not imply a
+hexagonal processing grid.
 
-- **Pantena:** a fixed net with an entrance and a tiled interior, suggesting
-  a prepared spatial extent and a structured collection of inputs.
-- **Salabret:** a landing net and handle with highlighted seeds, suggesting
-  search and extraction within a context.
+- **Pantena:** the entire hexagon is the enclosure. A gap in its front edge
+  forms the entrance, while net walls project beyond its back and right edges
+  in perspective. A light grid fills the spatial extent, with highlighted seeds.
+- **Salabret:** an elliptical hoop seen obliquely from above, a deep hanging
+  mesh bag and a handle. Curved mesh strands follow the volume of the bag;
+  highlighted seeds sit inside it.
 
 | Role | Color |
 | --- | --- |
