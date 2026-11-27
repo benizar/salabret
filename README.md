@@ -58,6 +58,7 @@ Pantena prepara l’espai de treball amb imatges i geometries; Salabret hi busca
 i segmenta els objectes. Les [icones de família](docs/branding.md) comparteixen
 una malla, un cercle d'aigua i un peix recognoscible; el recinte de Pantena és
 hexagonal i es veu en perspectiva.
+Els puntets de menjar fan visible la metàfora de les llavors com a esquer.
 
 ## Arquitectura
 
