@@ -22,15 +22,18 @@ Pantena's water circle; it does not imply a hexagonal processing grid.
 Wordmarks share a baseline below the drawings.
 
 - **Pantena:** a submerged hexagonal enclosure inside a circle of surrounding
-  water. Two perspective hexagons are connected by planar mesh panels with
-  straight strands and edges. The front entrance remains open; rear mesh is
+  water, seen nearly from above so its rim approaches the circular boundary.
+  Two perspective hexagons are connected by shallow planar mesh panels with
+  straight strands and edges. The front gate has a visible hinged mesh leaf,
+  a latch position and a dashed swing arc showing how it closes. Rear mesh is
   lighter to make the depth legible through the water.
 - **Salabret:** a pointed net emerging through the water surface. Its hoop
-  and straight handle are parallel to the water plane; inner and outer mesh
-  remain visible. Ripples and droplets mark the passage through the surface,
-  with a translucent blue wash over the submerged tip.
-- **Fish:** the same small silhouette, with a distinct tail and eye, swims
-  inside the enclosure and is caught in the landing net. It represents an
+  and straight handle are parallel to the water plane, with a more overhead
+  view and a wider opening to expose the catch. Inner and outer mesh remain
+  visible. Ripples and droplets mark the passage through the surface, with a
+  translucent blue wash over the submerged tip.
+- **Fish:** the same prominent silhouette, with a distinct tail, fin, gill and
+  eye, swims inside the enclosure and is caught in the landing net. It represents an
   object of interest; the software's seeds remain search hints, not fish or
   ground-truth labels.
 
