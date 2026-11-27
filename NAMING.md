@@ -68,4 +68,5 @@ amb un checkout germà `../pantena`, configurable amb `ACQUISITION_DIR`.
 La pantena és un parany fix de pesca del qual es trau el peix amb salabres.
 La metàfora relaciona preparar l'espai i recollir-hi objectes, mantenint les
 responsabilitats dels dos projectes separades. Les [icones de família](docs/branding.md)
-comparteixen marc hexagonal, malla i paleta; cada eina té el seu propi símbol.
+comparteixen cercle d'aigua, malla, paleta i un peix recognoscible; el recinte
+hexagonal identifica Pantena i el salabre en punta identifica Salabret.

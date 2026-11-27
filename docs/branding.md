@@ -16,30 +16,32 @@ adaptar el context a l’estructura del paisatge; no són les llavors ni les mà
 
 ## Visual proposal
 
-The two editable SVG marks share a flat-top hexagon, mesh, line weights,
-typography and palette, with no inner hexagon border. Pantena projects the
-whole hexagon as a water surface; Salabret retains an upright frame around the
-tool. The hexagon is a family motif inspired by related package badges; it
-does not imply a hexagonal processing grid. Wordmarks share a baseline below
-the drawings.
+The two editable SVG marks share a circular field of blue water, mesh, line
+weights, typography and palette. The hexagon is the physical enclosure inside
+Pantena's water circle; it does not imply a hexagonal processing grid.
+Wordmarks share a baseline below the drawings.
 
-- **Pantena:** the entire hexagon is seen in perspective as an enclosure of
-  blue water. Loose mesh hangs below its lateral edges, with an open entrance
-  and a visible water channel through the front edge.
-- **Salabret:** an elliptical hoop seen obliquely from above, a bag tapering to
-  a hanging point and a straight handle aligned with the hoop plane. The inner
-  mesh is visible through the opening, while the outer mesh follows the bag
-  toward its tip. Highlighted seeds sit inside it.
+- **Pantena:** a submerged hexagonal enclosure inside a circle of surrounding
+  water. Two perspective hexagons are connected by planar mesh panels with
+  straight strands and edges. The front entrance remains open; rear mesh is
+  lighter to make the depth legible through the water.
+- **Salabret:** a pointed net emerging through the water surface. Its hoop
+  and straight handle are parallel to the water plane; inner and outer mesh
+  remain visible. Ripples and droplets mark the passage through the surface,
+  with a translucent blue wash over the submerged tip.
+- **Fish:** the same small silhouette, with a distinct tail and eye, swims
+  inside the enclosure and is caught in the landing net. It represents an
+  object of interest; the software's seeds remain search hints, not fish or
+  ground-truth labels.
 
 | Role | Color |
 | --- | --- |
-| Frame, type and outlines | `#12343b` |
+| Type, hoop and enclosure rim | `#12343b` |
 | Mesh and landscape | `#338878` |
 | Water surface | `#dceef7` |
 | Water ripples | `#72a8c8` |
-| Interior mesh seen through water | `#386b88` |
-| Seeds and focus | `#e7b45c` |
-| Badge background | `#f7f5ed` |
+| Circle, depth and underwater mesh | `#386b88` |
+| Fish and handle grip | `#e7b45c` |
 
 Assets are `res/brand/pantena.svg`, `res/brand/salabret.svg`, and the paired
 preview `res/brand/family.svg`. Both repositories include the set so their

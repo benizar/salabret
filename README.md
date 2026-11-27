@@ -56,7 +56,8 @@ els seus adaptadors o una preparació explícita.
 
 Pantena prepara l’espai de treball amb imatges i geometries; Salabret hi busca
 i segmenta els objectes. Les [icones de família](docs/branding.md) comparteixen
-una malla i un marc hexagonal.
+una malla, un cercle d'aigua i un peix recognoscible; el recinte de Pantena és
+hexagonal i es veu en perspectiva.
 
 ## Arquitectura
 
