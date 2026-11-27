@@ -36,12 +36,17 @@ descriptions retain accessible names.
   blue. The split follows depth along the bag rather than a horizontal screen
   crop, so the hoop stays fully exposed. Hoop and straight handle remain
   parallel to the water plane; ripples indicate the water contact below them.
+  The enlarged bag extends toward the bottom of the water circle. A longer
+  handle projects radially from the near rim toward the viewer, held by a
+  simple gloved hand and sleeve entering from the lower-right foreground.
+  Only the foreground arm is cropped at the circular boundary.
 - **Fish:** the same prominent silhouette, with a distinct tail, fin, gill and
   eye, points diagonally upward and to the right toward the food in both scenes.
   Both fish remain underwater,
   including the entire fish inside the landing net. It represents an object of
   interest; the software's seeds remain search hints, not fish or ground-truth
   labels.
+  Salabret's fish is slightly enlarged to match the larger hoop and bag.
 - **Bait:** small brown food pellets above and to the right of each fish's snout make the
   seed-as-bait metaphor visible. They represent the search hints that guide
   the software.
@@ -56,6 +61,7 @@ descriptions retain accessible names.
 | Circle, depth and underwater mesh | `#386b88` |
 | Fish and handle grip | `#e7b45c` |
 | Bait pellets | `#b47736` |
+| Foreground glove | `#e6c99d` |
 
 Assets are `res/brand/pantena.svg`, `res/brand/salabret.svg`, and the paired
 preview `res/brand/family.svg`. Both repositories include the set so their
