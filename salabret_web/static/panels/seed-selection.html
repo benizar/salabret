@@ -1,0 +1,50 @@
+<dialog id="seed-selection-dialog" class="seed-selection-dialog" aria-labelledby="seed-selection-dialog-title">
+  <div class="dialog-heading"><h2 id="seed-selection-dialog-title">Selecciona les llavors</h2>
+    <button id="close-seed-selection" class="button compact" type="button" data-view-control>Tanca</button></div>
+  <div class="seed-selection-body">
+    <fieldset id="region-picker"><legend>1. Regió del pla</legend>
+      <label class="check-field"><input name="region_enabled" type="checkbox" aria-controls="region-fields"> Limita la selecció a un rectangle</label>
+      <div id="region-fields" hidden>
+        <label class="field">Rectangle (BBOX)<input name="region_extent" spellcheck="false" autocomplete="off" placeholder="BBOX=xmin,ymin,xmax,ymax&amp;SRS=EPSG:codi" aria-describedby="bbox-format"></label>
+        <p id="bbox-format">Enganxa els paràmetres BBOX i SRS d’un WMS 1.1.1, o només els quatre nombres separats per comes en el CRS de les llavors: <strong id="region-native-crs"></strong>. Els punts del límit hi entren.</p>
+        <div class="region-map-tools">
+          <label class="field">Fons de referència<select id="region-basemap" data-transient data-view-control><option value="">Sense WMS · fora de línia</option></select></label>
+          <div class="region-buttons" role="group" aria-label="Eines del mapa">
+            <button class="button" id="region-zoom-in" type="button" title="Acosta el mapa (+)" aria-label="Acosta el mapa" data-view-control><svg class="ui-icon" aria-hidden="true"><use href="/static/workbench.svg#zoom-in"/></svg></button>
+            <button class="button" id="region-zoom-out" type="button" title="Allunya el mapa (−)" aria-label="Allunya el mapa" data-view-control><svg class="ui-icon" aria-hidden="true"><use href="/static/workbench.svg#zoom-out"/></svg></button>
+            <button class="button" id="region-fit-layer" type="button" title="Enquadra les llavors" aria-label="Enquadra les llavors" data-view-control><svg class="ui-icon" aria-hidden="true"><use href="/static/workbench.svg#fit-seeds"/></svg></button>
+            <button class="button" id="region-fit-box" type="button" title="Enquadra la regió" aria-label="Enquadra la regió" data-view-control><svg class="ui-icon" aria-hidden="true"><use href="/static/workbench.svg#fit-region"/></svg></button>
+            <button class="button" id="region-draw" type="button" title="Dibuixa un rectangle (Maj + arrossega)" aria-label="Dibuixa un rectangle" aria-pressed="false"><svg class="ui-icon" aria-hidden="true"><use href="/static/workbench.svg#draw-rectangle"/></svg></button>
+          </div>
+        </div>
+        <p id="region-gestures">Arrossega per moure el mapa i usa la roda per acostar o allunyar. Per marcar la regió, activa «Dibuixa un rectangle» o mantín Maj mentre arrossegues.</p>
+        <div id="region-map" role="group" tabindex="0" aria-label="Mapa de la regió. Fletxes per moure la vista; més i menys per canviar el zoom." aria-describedby="region-gestures">
+          <div class="region-surface"><div id="region-background"></div><span id="region-outline" hidden></span></div>
+        </div>
+        <p id="region-map-status" role="status"></p>
+      </div>
+    </fieldset>
+    <fieldset><legend>2. Filtres d’atributs</legend>
+      <div class="filter-builder">
+        <label class="field"><span>Camp del filtre</span><select id="filter-attribute" data-transient><option value="">Selecciona un camp</option></select></label>
+        <label class="field"><span>Operador</span><select id="filter-operator" data-transient><option value="eq">= · igual a</option><option value="ne">≠ · diferent de</option></select></label>
+        <label class="field"><span>Valor de comparació</span><input id="filter-value" data-transient placeholder="Valor exacte"><select id="filter-boolean-value" data-transient hidden><option value="">Selecciona un valor</option><option value="true">true · Sí</option><option value="false">false · No</option></select></label>
+        <button id="add-source-filter" class="button compact filter-action" type="button">Afegeix el filtre</button>
+      </div>
+      <label class="field">Filtres aplicats (JSON editable, combinats amb AND)<input name="source_filters" placeholder='{"categoria":{"operator":"eq","value":"valor"}}'></label>
+    </fieldset>
+    <fieldset><legend>3. Mostra</legend>
+      <output id="eligible-seed-count" role="status"></output>
+      <div class="form-grid four">
+        <label class="field">Selecció<select id="selection-mode" name="selection_mode"><option value="all">Totes les filtrades</option><option value="count">Nombre de llavors</option><option value="fids">FIDs concrets</option></select></label>
+        <label class="field count-field" hidden>Nombre màxim<input name="count" type="number" min="1" value="50"></label>
+        <label class="field fids-field" hidden>FIDs interns separats per coma<input name="source_fids"></label>
+        <label class="field strategy-field" hidden>Estratègia<select name="selection_strategy"><option value="source_order">Ordre de la font</option><option value="maximin">Màxima separació</option><option value="random">Aleatòria reproduïble</option></select></label>
+        <label class="field random-field" hidden>Llavor aleatòria<input name="random_seed" type="number" value="0"></label>
+        <label class="field stratify-field" hidden>Repartir equilibradament per<select id="stratify-field-select" name="stratify_by"><option value="">Selecciona un camp</option></select></label>
+      </div>
+    </fieldset>
+  </div>
+  <p id="seed-selection-message" role="status"></p>
+  <div class="dialog-actions"><button id="accept-seed-selection" class="button primary" type="button" data-view-control>Fet</button></div>
+</dialog>

@@ -6,13 +6,35 @@ legacy_vocabulary:
     - regular rows of photovoltaic panels
     - repeating grid of aligned solar modules
     - solar panel array
-  negative_labels:
+  negative_labels: &pv_confusers
     - building shadow
     - roof shadow
     - uniform dark roof
     - skylight
     - air conditioning equipment
     - parking lot
+vocabularies:
+  photovoltaic:
+    # Baseline, aerial, appearance and contrastive descriptions. Keep the
+    # historical fallback above unchanged for results without an explicit list.
+    positive_labels:
+      - solar panel
+      - photovoltaic panel
+      - solar panels
+      - photovoltaic panels
+      - photovoltaic module
+      - rooftop solar array
+      - dark rectangular solar panels
+      - blue black photovoltaic modules
+      - rows of dark rooftop panels
+      - repeating rectangular solar panels on a roof
+      - solar panels seen from above
+      - aerial view of rooftop solar panels
+      - rooftop photovoltaic array from above
+      - regular rows of photovoltaic panels
+      - repeating grid of aligned solar modules
+      - solar panel array
+    negative_labels: *pv_confusers
 new_project:
   segmenter: sam2
   vocabulary:

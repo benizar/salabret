@@ -399,3 +399,15 @@ def test_initialize_never_overwrites_an_existing_project(tmp_path: Path) -> None
             imagery_source="wms",
         )
     assert context.layout.config_path.read_text(encoding="utf-8") == original
+
+
+@pytest.mark.parametrize('region', [
+    {}, [], {'bbox':[0,0,1,1]}, {'crs':'EPSG:25831'},
+    {'crs':'EPSG:999999','bbox':[0,0,1,1]}, {'crs':'EPSG:25831','bbox':[0,0,0,1]},
+    {'crs':'EPSG:25831','bbox':[1,1,0,0]}, {'crs':'EPSG:25831','bbox':[True,0,2,2]},
+    {'crs':'EPSG:25831','bbox':[0,0,float('nan'),2]}, {'crs':'EPSG:4326','bbox':[0,90,1,91]},
+])
+def test_invalid_region_never_becomes_an_unrestricted_run(region: object) -> None:
+    """Reject incomplete, reversed, non-finite or ambiguous plan regions."""
+    with pytest.raises(ValueError):
+        RunSpec.from_config({'selection': {'region': region}})

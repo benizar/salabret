@@ -1,0 +1,321 @@
+"""Reviewer-specific queues and aggregate workflow progress."""
+
+from __future__ import annotations
+
+from typing import Any
+from ..models import ReviewAssignment, ReviewItem
+
+from .base import ALL_REVIEW_POLICY, MANAGED_REVIEW_POLICY
+from .rounds import RoundStore
+from .geometry import GeometryStore
+
+
+class ReviewQueues(RoundStore, GeometryStore):
+    """Reviewer-specific queues and aggregate workflow progress."""
+
+    def reviewer_queue(
+        self,
+        collection_id: str,
+        reviewer_id: str,
+    ) -> list[tuple[ReviewItem, dict[str, Any]]]:
+        """Return every item assigned to one reviewer with scoped workflow state."""
+        collection = self.get_collection(collection_id)
+        if collection.review_policy not in {
+            MANAGED_REVIEW_POLICY,
+            ALL_REVIEW_POLICY,
+        }:
+            raise ValueError("This collection does not use managed review")
+        reviewer = self.get_reviewer(reviewer_id)
+        if not reviewer.active:
+            raise ValueError("The selected reviewer is inactive")
+        items = {item.item_id: item for item in self.list_items(collection_id)}
+        assignments = self.list_assignments(collection_id)
+        outcomes = {
+            outcome.item_id: outcome
+            for outcome in self.list_outcomes(collection_id)
+        }
+        by_item: dict[str, list[ReviewAssignment]] = {}
+        own_by_item: dict[str, ReviewAssignment] = {}
+        for assignment in assignments:
+            by_item.setdefault(assignment.item_id, []).append(assignment)
+            if assignment.reviewer_id == reviewer_id:
+                own_by_item[assignment.item_id] = assignment
+
+        queue = []
+        for item in items.values():
+            own = own_by_item.get(item.item_id)
+            if own is None:
+                continue
+            item_assignments = by_item[item.item_id]
+            if collection.review_policy == ALL_REVIEW_POLICY:
+                workflow_state = (
+                    "pending"
+                    if own.state == "assigned"
+                    else {
+                        "include": "accepted",
+                        "remove": "removed",
+                        "uncertain": "doubt",
+                    }.get(str(own.decision), "pending")
+                )
+                queue.append(
+                    (
+                        item,
+                        {
+                            "policy": ALL_REVIEW_POLICY,
+                            "state": workflow_state,
+                            "reviewer_id": reviewer.reviewer_id,
+                            "reviewer_name": reviewer.display_name,
+                            "assignment_id": own.assignment_id,
+                            "assignment_version": own.assignment_version,
+                            "round_no": own.round_no,
+                            "assignment_role": "reviewer",
+                            "assignment_state": own.state,
+                            "own_decision": own.decision,
+                            "primary_review_count": None,
+                            "reviewer_count": None,
+                            "final_decision": None,
+                            "resolution": None,
+                            "finalized_at": None,
+                        },
+                    )
+                )
+                continue
+            primaries = [
+                assignment
+                for assignment in item_assignments
+                if assignment.role == "primary"
+            ]
+            outcome = outcomes.get(item.item_id)
+            if outcome is not None:
+                workflow_state = f"finalized_{outcome.resolution}"
+            elif own.role == "adjudicator":
+                workflow_state = (
+                    "needs_adjudication"
+                    if own.state == "assigned"
+                    else "standby"
+                )
+            elif own.state == "assigned":
+                workflow_state = "pending"
+            elif sum(value.state == "submitted" for value in primaries) < 2:
+                workflow_state = "waiting_for_peer"
+            else:
+                workflow_state = "waiting_for_adjudication"
+            details: dict[str, Any] = {
+                "policy": MANAGED_REVIEW_POLICY,
+                "state": workflow_state,
+                "reviewer_id": reviewer.reviewer_id,
+                "reviewer_name": reviewer.display_name,
+                "assignment_id": own.assignment_id,
+                "assignment_version": own.assignment_version,
+                "assignment_role": own.role,
+                "assignment_state": own.state,
+                "own_decision": own.decision,
+                "primary_review_count": sum(
+                    value.state == "submitted" for value in primaries
+                ),
+                "final_decision": (
+                    outcome.final_decision if outcome is not None else None
+                ),
+                "resolution": outcome.resolution if outcome is not None else None,
+                "finalized_at": (
+                    outcome.finalized_at if outcome is not None else None
+                ),
+            }
+            if own.role == "adjudicator" and own.state in {"assigned", "submitted"}:
+                details["primary_reviews"] = [
+                    {
+                        "reviewer_id": value.reviewer_id,
+                        "reviewer_name": value.reviewer_name,
+                        "decision": value.decision,
+                        "removal_reason": value.removal_reason,
+                        "follow_up_category": value.follow_up_category,
+                        "note": value.note,
+                    }
+                    for value in primaries
+                    if value.state == "submitted"
+                ]
+            queue.append((item, details))
+        return queue
+
+    def workflow_summary(self, collection_id: str) -> dict[str, Any]:
+        """Return aggregate progress for one managed or legacy collection."""
+        collection = self.get_collection(collection_id)
+        reviewers = self.list_reviewers()
+        if collection.review_policy not in {
+            MANAGED_REVIEW_POLICY,
+            ALL_REVIEW_POLICY,
+        }:
+            return {
+                "policy": collection.review_policy,
+                "reviewers": [
+                    {
+                        "reviewer_id": reviewer.reviewer_id,
+                        "display_name": reviewer.display_name,
+                    }
+                    for reviewer in reviewers
+                ],
+                "configured": False,
+            }
+        outcomes = self.list_outcomes(collection_id)
+        assignments = self.list_assignments(collection_id)
+        counts_by_reviewer = {}
+        for reviewer in reviewers:
+            states: dict[str, int] = {}
+            for _item, details in self.reviewer_queue(
+                collection_id,
+                reviewer.reviewer_id,
+            ):
+                state = str(details["state"])
+                states[state] = states.get(state, 0) + 1
+            counts_by_reviewer[reviewer.reviewer_id] = states
+        if collection.review_policy == ALL_REVIEW_POLICY:
+            enrolled_reviewers = [
+                reviewer
+                for reviewer in reviewers
+                if any(
+                    assignment.reviewer_id == reviewer.reviewer_id
+                    for assignment in assignments
+                )
+            ]
+            proposals = self.list_geometry_proposals(collection_id)
+            rounds = [
+                {
+                    "round_no": round_no,
+                    "item_count": len({
+                        assignment.item_id
+                        for assignment in assignments
+                        if assignment.round_no == round_no
+                    }),
+                    "assignment_count": sum(
+                        assignment.round_no == round_no
+                        for assignment in assignments
+                    ),
+                    "submitted": sum(
+                        assignment.round_no == round_no
+                        and assignment.state == "submitted"
+                        for assignment in assignments
+                    ),
+                    "open": sum(
+                        assignment.round_no == round_no
+                        and assignment.state == "assigned"
+                        for assignment in assignments
+                    ),
+                }
+                for round_no in sorted({
+                    assignment.round_no for assignment in assignments
+                })
+            ]
+            initial_round = next(
+                (round_state for round_state in rounds if round_state["round_no"] == 1),
+                None,
+            )
+            latest_round_by_item = {
+                item_id: max(
+                    assignment.round_no
+                    for assignment in assignments
+                    if assignment.item_id == item_id
+                )
+                for item_id in {assignment.item_id for assignment in assignments}
+            }
+            outcome_rounds = {
+                (outcome.item_id, outcome.round_no) for outcome in outcomes
+            }
+            disagreement_count = 0
+            for item_id, round_no in latest_round_by_item.items():
+                roster = [
+                    assignment
+                    for assignment in assignments
+                    if assignment.item_id == item_id
+                    and assignment.round_no == round_no
+                    and assignment.state != "cancelled"
+                ]
+                if (
+                    bool(roster)
+                    and all(assignment.state == "submitted" for assignment in roster)
+                    and (item_id, round_no) not in outcome_rounds
+                ):
+                    disagreement_count += 1
+            return {
+                "policy": collection.review_policy,
+                "configured": True,
+                "reviewers": [
+                    {
+                        "reviewer_id": reviewer.reviewer_id,
+                        "display_name": reviewer.display_name,
+                        "states": counts_by_reviewer.get(reviewer.reviewer_id, {}),
+                        "proposals": {
+                            state: sum(
+                                proposal.reviewer_id == reviewer.reviewer_id
+                                and proposal.state == state
+                                for proposal in proposals
+                            )
+                            for state in (
+                                "submitted", "accepted", "rejected", "superseded"
+                            )
+                        },
+                    }
+                    for reviewer in enrolled_reviewers
+                ],
+                "rounds": rounds,
+                "initial_round_complete": bool(initial_round)
+                and int(initial_round["open"]) == 0,
+                "item_count": len({
+                    assignment.item_id for assignment in assignments
+                }),
+                "assignment_count": len(assignments),
+                "submitted": sum(
+                    assignment.state == "submitted" for assignment in assignments
+                ),
+                "open": sum(
+                    assignment.state == "assigned" for assignment in assignments
+                ),
+                "finalized": len(outcomes),
+                "finalized_by_agreement": sum(
+                    outcome.resolution == "agreement" for outcome in outcomes
+                ),
+                "finalized_by_majority": sum(
+                    outcome.resolution == "adjudication" for outcome in outcomes
+                ),
+                "proposals": {
+                    "total": len(proposals),
+                    **{
+                        state: sum(proposal.state == state for proposal in proposals)
+                        for state in (
+                            "submitted", "accepted", "rejected", "superseded"
+                        )
+                    },
+                },
+                "disagreements": disagreement_count,
+            }
+        return {
+            "policy": collection.review_policy,
+            "configured": True,
+            "reviewers": [
+                {
+                    "reviewer_id": reviewer.reviewer_id,
+                    "display_name": reviewer.display_name,
+                    "states": counts_by_reviewer.get(reviewer.reviewer_id, {}),
+                }
+                for reviewer in reviewers
+                if any(
+                    assignment.reviewer_id == reviewer.reviewer_id
+                    for assignment in assignments
+                )
+            ],
+            "item_count": len({assignment.item_id for assignment in assignments}),
+            "primary_submitted": sum(
+                assignment.role == "primary" and assignment.state == "submitted"
+                for assignment in assignments
+            ),
+            "finalized_by_agreement": sum(
+                outcome.resolution == "agreement" for outcome in outcomes
+            ),
+            "finalized_by_adjudication": sum(
+                outcome.resolution == "adjudication" for outcome in outcomes
+            ),
+            "awaiting_adjudication": sum(
+                assignment.role == "adjudicator"
+                and assignment.state == "assigned"
+                for assignment in assignments
+            ),
+        }

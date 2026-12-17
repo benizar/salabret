@@ -82,9 +82,11 @@ def test_project_test_dispatches_to_the_full_project_engine(
     assert captured["spec"].run_kind == "project_test"
 
 
+@pytest.mark.parametrize('gallery_limit', [0, 3])
 def test_run_manifest_records_all_operators_and_final_hardware_peaks(
     tmp_path: Path,
     monkeypatch,
+    gallery_limit: int,
 ) -> None:
     """The final metadata write is canonical and refreshes peak memory values."""
     context = initialize_project("metadata", projects_root=tmp_path / "projects")
@@ -112,26 +114,35 @@ def test_run_manifest_records_all_operators_and_final_hardware_peaks(
 
     monkeypatch.setattr(project_test, "_refresh_peak_hardware_metadata", refresh_hardware)
     monkeypatch.setattr(project_test, "write_project_outputs", write_outputs)
-    monkeypatch.setattr(
-        project_test,
-        "render_gallery",
-        lambda output_dir, *_args, **_kwargs: output_dir,
-    )
+    def render(output_dir: Path, *_args, **kwargs) -> Path:
+        assert gallery_limit and kwargs['max_cases'] == gallery_limit
+        return output_dir / 'index.html'
+
+    monkeypatch.setattr(project_test, 'render_gallery', render)
     monkeypatch.setattr(project_test, "write_run_metadata", lambda *_args: None)
     monkeypatch.setattr(project_test, "_git_revision", lambda: "test-revision")
 
-    project_test.run_project(
+    stages = []
+    result = project_test.run_project(
         context,
         RunSpec(
             run_id="metadata",
             prepare_only=True,
             operators=("first", "second"),
+            visual_limit=gallery_limit,
         ),
+        progress=lambda key, completed, total, message: stages.append((key, completed, total)),
     )
 
     manifest = captured["manifest"]
     assert manifest["run"]["operators"] == ["first", "second"]
     assert "operator" not in manifest["run"]
+    assert ('gallery' in [s[0] for s in stages]) == bool(gallery_limit)
+    assert stages[-1] == ('finished', len(stages)-1, len(stages)-1)
+    assert bool(result['gallery_path']) == bool(gallery_limit)
+    assert manifest['run']['gallery']['max_cases'] == gallery_limit
+    if not gallery_limit:
+        assert not (result['output_dir'] / 'qa').exists()
     assert manifest["hardware"]["system_ram_bytes"] == 16 * 1024**3
     assert manifest["hardware"]["peak_process_memory_bytes"] == 2 * 1024**3
     assert manifest["hardware"]["gpus"][0]["peak_memory_allocated_bytes"] == 1024**3
@@ -286,9 +297,10 @@ def test_hardware_metadata_combines_portable_system_cpu_and_gpu_probes(
     monkeypatch,
 ) -> None:
     """Hardware metadata keeps byte units and explicit physical/logical counts."""
-    monkeypatch.setattr(project_test, "_system_memory_bytes", lambda: 32 * 1024**3)
+    from salabret_pipeline.runtime import hardware
+    monkeypatch.setattr(hardware, "_system_memory_bytes", lambda: 32 * 1024**3)
     monkeypatch.setattr(
-        project_test,
+        hardware,
         "_cpu_metadata",
         lambda: {
             "cpu_model": "Test CPU",
@@ -297,7 +309,7 @@ def test_hardware_metadata_combines_portable_system_cpu_and_gpu_probes(
         },
     )
     monkeypatch.setattr(
-        project_test,
+        hardware,
         "_gpu_metadata",
         lambda: {
             "cuda_available": True,
@@ -307,7 +319,7 @@ def test_hardware_metadata_combines_portable_system_cpu_and_gpu_probes(
             ],
         },
     )
-    monkeypatch.setattr(project_test.os, "cpu_count", lambda: 32)
+    monkeypatch.setattr(hardware.os, "cpu_count", lambda: 32)
 
     metadata = project_test._hardware_metadata("cuda")
 

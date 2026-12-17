@@ -13,7 +13,8 @@ from rasterio.vrt import WarpedVRT
 from .base import ImageryRead, ImagerySource
 from .catalog import CatalogRefresh, RasterCatalog, RasterRecord
 from .grid import RasterGrid
-from .dependencies import raster_dependencies
+from .dependencies import raster_dependencies, vrt_fingerprint
+from .window_assets import WindowAssets
 
 
 _RESAMPLING = {
@@ -43,12 +44,22 @@ class LocalImagerySource(ImagerySource):
             raise ValueError(f"Unsupported local imagery resampling: {resampling}")
         self.resampling = resampling
         self.catalog = RasterCatalog(catalog_path)
+        self._inventory: dict[Path, dict[str, Any]] | None = None
+        self._windows: dict[Path, WindowAssets] = {}
         self.last_refresh = self.catalog.refresh(self.folders)
 
     def refresh(self) -> CatalogRefresh:
         """Incrementally refresh local raster headers."""
+        self._inventory = None
+        self._windows.clear()
         self.last_refresh = self.catalog.refresh(self.folders)
         return self.last_refresh
+
+    def begin_batch(self, roots: tuple[Path, ...] | None = None) -> None:
+        """Validate the mounted read-only mosaic once, not once per seed in a run."""
+        self._inventory = {p:vrt_fingerprint(p, roots) for p in self.catalog.discover(self.folders)
+                           if p.suffix.lower() == '.vrt'}
+        self._windows = {path: WindowAssets(path) for path in self._inventory}
 
     def describe(self) -> dict[str, Any]:
         """Return local source configuration metadata."""
@@ -90,11 +101,8 @@ class LocalImagerySource(ImagerySource):
             "rasters": [
                 {
                     **record.state_dict(),
-                    "dependencies": [
-                        {"path": str(path), "size": path.stat().st_size,
-                         "mtime_ns": path.stat().st_mtime_ns}
-                        for path in raster_dependencies(record.path)
-                    ],
+                    **({'vrt_inventory': self._inventory[record.path] if self._inventory is not None else vrt_fingerprint(record.path)}
+                       if record.path.suffix.lower() == '.vrt' else {}),
                 }
                 for record in self._records(grid)
             ],
@@ -116,7 +124,8 @@ class LocalImagerySource(ImagerySource):
         for record in records:
             if valid.all():
                 break
-            raster_dependencies(record.path)
+            if self._inventory is None or record.path not in self._inventory:
+                raster_dependencies(record.path)
             with rasterio.open(record.path) as source:
                 with WarpedVRT(
                     source,
@@ -140,11 +149,14 @@ class LocalImagerySource(ImagerySource):
                 index = len(contributors)
                 contributor_index[take] = index
                 valid[take] = True
+                indexer = self._windows.get(record.path)
+                names = indexer.intersecting(record,grid) if indexer else None
                 contributors.append(
                     {
                         "source": self.name,
                         "type": "geotiff_collection",
                         "asset": str(record.path),
+                        **({'window_sources': names} if names is not None else {}),
                     }
                 )
 

@@ -191,6 +191,7 @@ def write_review_geopackage(
     working_crs: str,
     layer: str = "reviewed_installations",
     overlap_area_tolerance: float = 0.0,
+    attribution: dict[str, str] | None = None,
 ) -> Path:
     """Validate and write active geometry to a working-CRS GeoPackage."""
     materialized = sorted(
@@ -223,6 +224,8 @@ def write_review_geopackage(
         crs=normalized_crs,
         schema=schema,
     ) as destination:
+        if attribution:
+            destination.update_tags(attribution)
         for item in materialized:
             destination.write(
                 {

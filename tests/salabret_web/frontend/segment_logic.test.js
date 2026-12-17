@@ -16,10 +16,18 @@ function test(name, callback) {
   }
 }
 
+test('effective minimum follows the largest proposal chip, not a zero-shot window or device RAM', () => {
+  const profiles = [{strategy:'regular_grid',size_m:80}, {strategy:'proposal_centered',maximum_size_m:320}];
+  assert.deepEqual(logic.contextFootprint(32, .25, profiles), {metres:80, pixels:320, rgbBytes:307200});
+  assert.deepEqual(logic.contextFootprint(128, .25, profiles), {metres:128, pixels:512, rgbBytes:786432});
+  assert.equal(logic.contextFootprint(128, '', profiles), null);
+});
+
 test("workbench JavaScript parses before binding the transfer controls", () => {
   const fs = require("fs");
-  const vm = require("vm");
-  new vm.Script(fs.readFileSync(require.resolve("../../../salabret_web/static/segment.js"), "utf8"));
+  require('node:child_process').execFileSync(process.execPath, ['--input-type=module','--check'], {
+    input:fs.readFileSync(require.resolve("../../../salabret_web/static/segment.js")),
+  });
 });
 
 test("saved imagery is described explicitly even without a matching catalog entry", () => {
@@ -163,7 +171,7 @@ test("project refresh keeps a selection changed while requests were pending", ()
     selectionAtStart: "third",
     currentSelection: "third",
     projectSlugs: ["first", "second"],
-  }), "first");
+  }), null);
   assert.equal(logic.refreshedProjectSelection({
     selectionAtStart: "first",
     currentSelection: "first",
@@ -246,7 +254,7 @@ test("execution register control exposes matching open and closed labels", () =>
   });
 });
 
-test("execution estimate leaves the total unavailable and recommends calibration", () => {
+test("execution estimate leaves the total unavailable without comparable history", () => {
   const presentation = logic.executionEstimatePresentation({
     status: "unavailable_no_comparable_runs",
     selected_seed_count: 19289,
@@ -257,7 +265,7 @@ test("execution estimate leaves the total unavailable and recommends calibration
 
   assert.equal(presentation.history.title, "Durada total no disponible");
   assert.equal(presentation.history.value, "Sense historial comparable");
-  assert.match(presentation.history.detail, /primer amb 5 llavors i després amb 25/);
+  assert.match(presentation.history.detail, /No hi ha execucions comparables/);
   assert.equal(presentation.remotePacing, null);
 });
 

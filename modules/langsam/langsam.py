@@ -40,7 +40,6 @@ from __future__ import annotations
 import json
 import logging
 import sys
-import tempfile
 import time
 from pathlib import Path
 from typing import Optional
@@ -52,8 +51,6 @@ import rasterio
 import yaml
 from affine import Affine
 from PIL import Image
-from rasterio.features import shapes as rio_shapes
-from rasterio.mask import mask as rio_mask
 from shapely.geometry import MultiPolygon, box, mapping, shape
 from shapely.ops import unary_union
 from tqdm import tqdm
@@ -65,51 +62,47 @@ logging.basicConfig(
 )
 log = logging.getLogger(__name__)
 
-# ---------------------------------------------------------------------------
-# Configuration
-# ---------------------------------------------------------------------------
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
-CONFIG_PATH = PROJECT_ROOT / "config.yaml"
-MODULE_CONFIG_PATH = Path(__file__).resolve().parent / "config.yaml"
+if not __package__:  # Direct script or legacy import with this directory on sys.path.
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+    __package__ = "modules.langsam"
 
-config = yaml.safe_load(open(CONFIG_PATH))
-module_config = yaml.safe_load(open(MODULE_CONFIG_PATH)) if MODULE_CONFIG_PATH.exists() else {}
-config.update(module_config)
+from .settings import (
+    DEFAULT_GRID,
+    DEFAULT_ORTHO,
+    MAX_ASPECT_RATIO,
+    MAX_POLYGON_AREA_M2,
+    MAX_TILE_OCCUPANCY,
+    MERGE_DISTANCE_M,
+    MIN_POLYGON_AREA_M2,
+    NMS_IOU_THRESHOLD,
+    PV_PROMPTS,
+    RAW_DIR,
+    SUBTILE_OVERLAP_PX,
+    SUBTILE_SIZE_PX,
+    config,
+    module_config,
+)
+from .raster_tiles import (
+    build_donut,
+    clip_ortho_to_geom,
+    create_patches,
+    filter_aspect_ratio,
+    filter_polygons,
+    filter_tile_occupancy,
+    merge_nearby_polygons,
+    merge_patch_results,
+    nms_polygons,
+    pixel_masks_to_polygons,
+    tif_to_pil,
+)
+from .inference import (
+    clear_gpu_cache,
+    get_model,
+    run_langsam,
+    run_langsam_on_image,
+)
 
-RAW_DIR = PROJECT_ROOT / config.get("output_path", "dist/masks") / "langsam"
 RAW_DIR.mkdir(parents=True, exist_ok=True)
-
-DEFAULT_GRID = PROJECT_ROOT / "res" / "data" / "tiles" / "test_grid.geojson"
-DEFAULT_ORTHO = PROJECT_ROOT / config.get("ortho_path", "sandbox/data/ortho")
-
-# Geometric filters
-MIN_POLYGON_AREA_M2 = float(config.get("min_polygon_area_m2", 1.0))
-MAX_POLYGON_AREA_M2 = float(config.get("max_polygon_area_m2", 50000.0))
-MERGE_DISTANCE_M = float(config.get("merge_distance_m", 5.0))
-MAX_TILE_OCCUPANCY = float(config.get("max_tile_occupancy", 0.25))
-MAX_ASPECT_RATIO = float(config.get("max_aspect_ratio", 8.0))
-
-# Sub-tile configuration for GroundingDINO input
-SUBTILE_SIZE_PX = int(config.get("subtile_size_px", 800))
-SUBTILE_OVERLAP_PX = int(config.get("subtile_overlap_px", 128))
-
-# NMS IoU threshold
-NMS_IOU_THRESHOLD = float(config.get("nms_iou_threshold", 0.5))
-
-# ---------------------------------------------------------------------------
-# PV text prompts for GroundingDINO
-# Each phrase must end with "." — GroundingDINO convention.
-# Run one prompt at a time to avoid unwanted cross-associations.
-# ---------------------------------------------------------------------------
-PV_PROMPTS: list[str] = [
-    "one solar panel.",
-    "single solar panel.",
-    "individual photovoltaic module.",
-    "one rooftop solar panel.",
-    "one solar cell.",
-]
-
-
 # ---------------------------------------------------------------------------
 # Model version tracking
 # ---------------------------------------------------------------------------
@@ -172,394 +165,6 @@ def get_model_versions() -> dict:
 
 # ---------------------------------------------------------------------------
 # Raster helpers
-# ---------------------------------------------------------------------------
-
-def clip_ortho_to_geom(
-    ortho_path: Path, geom, geom_crs_epsg: int, min_data_fraction: float = 0.05
-) -> Optional[Path]:
-    """
-    Clip ortho_path to geom (in geom_crs_epsg). Returns path to temp GeoTIFF,
-    or None if the geometry does not intersect the raster extent, OR if the
-    clipped area is almost entirely nodata.
-    """
-    tmp = tempfile.NamedTemporaryFile(suffix=".tif", delete=False)
-    tmp_path = Path(tmp.name)
-    tmp.close()
-
-    with rasterio.open(ortho_path) as src:
-        gdf = gpd.GeoDataFrame(geometry=[geom], crs=f"EPSG:{geom_crs_epsg}")
-        gdf = gdf.to_crs(src.crs)
-
-        raster_box = box(*src.bounds)
-        if not gdf.iloc[0].geometry.intersects(raster_box):
-            tmp_path.unlink(missing_ok=True)
-            return None
-
-        out_image, out_transform = rio_mask(src, gdf.geometry.values, crop=True)
-        meta = src.meta.copy()
-        meta.update(
-            driver="GTiff",
-            height=out_image.shape[1],
-            width=out_image.shape[2],
-            transform=out_transform,
-        )
-
-        if out_image.shape[0] >= 4:
-            alpha = out_image[3]
-            data_fraction = np.count_nonzero(alpha) / alpha.size
-            if data_fraction < min_data_fraction:
-                tmp_path.unlink(missing_ok=True)
-                return None
-
-    with rasterio.open(tmp_path, "w", **meta) as dst:
-        dst.write(out_image)
-
-    return tmp_path
-
-
-def tif_to_pil(tif_path: Path) -> tuple[Image.Image, Affine, str]:
-    """
-    Read a GeoTIFF and return (PIL RGB image, affine transform, CRS WKT).
-    Handles 1-band (grayscale -> RGB) and n-band rasters.
-    """
-    with rasterio.open(tif_path) as src:
-        n = src.count
-        if n >= 3:
-            data = src.read([1, 2, 3])
-        else:
-            band = src.read(1)
-            data = np.stack([band, band, band])
-        transform = src.transform
-        crs_wkt = src.crs.to_wkt() if src.crs else ""
-
-    rgb = np.moveaxis(data, 0, -1)
-    if rgb.dtype != np.uint8:
-        dmax = rgb.max()
-        rgb = ((rgb / dmax) * 255).astype(np.uint8) if dmax > 0 else rgb.astype(np.uint8)
-
-    return Image.fromarray(rgb), transform, crs_wkt
-
-
-# ---------------------------------------------------------------------------
-# Sub-tiling: split image into 800x800 patches for GroundingDINO
-# ---------------------------------------------------------------------------
-
-def create_patches(
-    image: Image.Image,
-    patch_size: int = SUBTILE_SIZE_PX,
-    overlap: int = SUBTILE_OVERLAP_PX,
-) -> list[dict]:
-    """
-    Split a PIL image into overlapping patches.
-
-    Returns list of dicts:
-        {"patch": PIL.Image, "offset_x": int, "offset_y": int,
-         "width": int, "height": int}
-    """
-    w, h = image.size
-    stride = patch_size - overlap
-
-    patches = []
-    for y in range(0, h, stride):
-        for x in range(0, w, stride):
-            x2 = min(x + patch_size, w)
-            y2 = min(y + patch_size, h)
-            x1 = max(0, x2 - patch_size)
-            y1 = max(0, y2 - patch_size)
-
-            patch = image.crop((x1, y1, x2, y2))
-            patches.append({
-                "patch": patch,
-                "offset_x": x1,
-                "offset_y": y1,
-                "width": x2 - x1,
-                "height": y2 - y1,
-            })
-
-    return patches
-
-
-def merge_patch_results(
-    patch_results: list[dict],
-    patch_size: int = SUBTILE_SIZE_PX,
-) -> list[dict]:
-    """
-    Merge detection results from overlapping patches into full-image
-    coordinates, applying NMS to deduplicate.
-
-    Each item in patch_results is a dict:
-        {"polygon": shapely Polygon, "score": float,
-         "offset_x": int, "offset_y": int, "prompt": str}
-    """
-    if not patch_results:
-        return []
-
-    # Convert patch-local polygons to full-image coordinates
-    for r in patch_results:
-        r["polygon"] = r["polygon"].translate(r["offset_x"], r["offset_y"])
-
-    # Sort by score descending for NMS
-    patch_results.sort(key=lambda r: r["score"], reverse=True)
-
-    kept = []
-    suppressed = set()
-
-    for i, ri in enumerate(patch_results):
-        if i in suppressed:
-            continue
-
-        # Check overlap with already-kept detections
-        is_duplicate = False
-        for j, rj in enumerate(kept):
-            if ri["polygon"].intersects(rj["polygon"]):
-                inter_area = ri["polygon"].intersection(rj["polygon"]).area
-                union_area = ri["polygon"].union(rj["polygon"]).area
-                if union_area > 0 and (inter_area / union_area) > NMS_IOU_THRESHOLD:
-                    is_duplicate = True
-                    break
-
-        if not is_duplicate:
-            kept.append(ri)
-
-    return kept
-
-
-# ---------------------------------------------------------------------------
-# Pixel masks -> polygons
-# ---------------------------------------------------------------------------
-
-def pixel_masks_to_polygons(masks: np.ndarray, transform: Affine) -> list:
-    """
-    Union N binary masks (N x H x W) and vectorise pixel blobs to
-    georeferenced Shapely polygons using the raster affine transform.
-    """
-    combined = np.zeros(masks.shape[-2:], dtype=np.uint8)
-    for m in masks:
-        combined = np.logical_or(combined, m.astype(bool)).astype(np.uint8)
-
-    return [
-        shape(geom)
-        for geom, val in rio_shapes(combined, transform=transform)
-        if val == 1
-    ]
-
-
-# ---------------------------------------------------------------------------
-# Geometric filters
-# ---------------------------------------------------------------------------
-
-def filter_polygons(polygons: list, min_area: float, max_area: float) -> list:
-    """Remove polygons outside the area bounds."""
-    return [p for p in polygons if min_area <= p.area <= max_area]
-
-
-def filter_aspect_ratio(polygons: list, max_ratio: float) -> list:
-    """Remove polygons with extreme aspect ratios (e.g. very long thin shapes)."""
-    filtered = []
-    for p in polygons:
-        if not p.is_valid:
-            p = p.buffer(0)
-        if p.is_empty:
-            continue
-        bounds = p.bounds  # (minx, miny, maxx, maxy)
-        w = bounds[2] - bounds[0]
-        h = bounds[3] - bounds[1]
-        if w == 0 or h == 0:
-            continue
-        ratio = max(w, h) / min(w, h)
-        if ratio <= max_ratio:
-            filtered.append(p)
-    return filtered
-
-
-def filter_tile_occupancy(polygons: list, tile_area_px: int, resolution_m_per_px: float,
-                           max_occupancy: float) -> list:
-    """Remove polygons that occupy more than max_occupancy fraction of the tile."""
-    tile_area_m2 = tile_area_px * (resolution_m_per_px ** 2)
-    max_area_m2 = tile_area_m2 * max_occupancy
-    return [p for p in polygons if p.area <= max_area_m2]
-
-
-def nms_polygons(polygons: list, scores: list, iou_threshold: float = NMS_IOU_THRESHOLD) -> tuple[list, list]:
-    """Non-maximum suppression on polygons. Returns (kept_polygons, kept_scores)."""
-    if not polygons:
-        return [], []
-
-    indexed = sorted(range(len(polygons)), key=lambda i: scores[i], reverse=True)
-    keep_idx = []
-    suppressed = set()
-
-    for i in indexed:
-        if i in suppressed:
-            continue
-        keep_idx.append(i)
-        for j in indexed:
-            if j <= i or j in suppressed:
-                continue
-            inter = polygons[i].intersection(polygons[j])
-            union = polygons[i].union(polygons[j])
-            if union.area > 0 and (inter.area / union.area) > iou_threshold:
-                suppressed.add(j)
-
-    return [polygons[i] for i in keep_idx], [scores[i] for i in keep_idx]
-
-
-def merge_nearby_polygons(polygons: list, distance: float) -> list:
-    """Buffer and dissolve polygons that are within `distance` meters."""
-    if not polygons or distance <= 0:
-        return polygons
-    buffered = [p.buffer(distance) for p in polygons]
-    merged = unary_union(buffered)
-    dissolved = [shape(g) for g in merged.geoms] if isinstance(merged, MultiPolygon) else [merged]
-    return dissolved
-
-
-# ---------------------------------------------------------------------------
-# Donut geometry
-# ---------------------------------------------------------------------------
-
-def build_donut(tile_geom, overlap_fraction: float = 0.25):
-    """Return the overlap ring (donut) around a tile."""
-    buffer_m = 1000 * overlap_fraction
-    outer = tile_geom.buffer(buffer_m, join_style=2)
-    return outer.difference(tile_geom)
-
-
-# ---------------------------------------------------------------------------
-# LangSAM inference
-# ---------------------------------------------------------------------------
-
-_MODEL_CACHE = {}
-
-
-def get_model() -> "LangSAM":  # noqa: F821
-    """Load LangSAM once and reuse across tiles."""
-    if "model" not in _MODEL_CACHE:
-        log.info("Loading LangSAM model...")
-        from lang_sam import LangSAM
-        _MODEL_CACHE["model"] = LangSAM()
-        log.info("LangSAM model loaded.")
-    return _MODEL_CACHE["model"]
-
-
-def clear_gpu_cache():
-    """Release GPU memory between tiles."""
-    try:
-        import torch
-        if torch.cuda.is_available():
-            torch.cuda.empty_cache()
-            torch.cuda.synchronize()
-    except ImportError:
-        pass
-
-
-def run_langsam_on_image(
-    pil_image: Image.Image,
-    transform: Affine,
-    box_threshold: float,
-    text_threshold: float,
-) -> list[dict]:
-    """
-    Run LangSAM on a single image (may be a sub-tile).
-
-    Returns list of dicts:
-        {"polygon": Shapely Polygon, "score": float, "prompt": str}
-    """
-    model = get_model()
-    all_results: list = []
-
-    for prompt in PV_PROMPTS:
-        results = model.predict(
-            [pil_image], [prompt],
-            box_threshold=box_threshold,
-            text_threshold=text_threshold,
-        )
-        for result in results:
-            masks = result.get("masks")
-            scores = result.get("scores")
-            if masks is None or len(masks) == 0:
-                continue
-            masks_np = np.asarray(masks, dtype=bool)
-            polys = pixel_masks_to_polygons(masks_np, transform)
-            for k, poly in enumerate(polys):
-                score = scores[k] if scores is not None and k < len(scores) else 1.0
-                all_results.append({
-                    "polygon": poly,
-                    "score": float(score),
-                    "prompt": prompt,
-                })
-
-    return all_results
-
-
-def run_langsam(
-    pil_image: Image.Image,
-    transform: Affine,
-    box_threshold: float = 0.40,
-    text_threshold: float = 0.30,
-    use_tiling: bool = True,
-    subtile_size: int = SUBTILE_SIZE_PX,
-    subtile_overlap: int = SUBTILE_OVERLAP_PX,
-) -> list[dict]:
-    """
-    Run LangSAM with sub-tiling and NMS.
-
-    If use_tiling is True and the image is larger than subtile_size,
-    splits into overlapping patches, runs inference on each, and merges
-    with NMS. Otherwise runs on the full image.
-
-    Returns list of dicts:
-        {"polygon": Shapely Polygon, "score": float, "prompt": str}
-    """
-    img_w, img_h = pil_image.size
-
-    if not use_tiling or (img_w <= subtile_size and img_h <= subtile_size):
-        return run_langsam_on_image(pil_image, transform, box_threshold, text_threshold)
-
-    # Split into sub-tiles
-    patches = create_patches(pil_image, subtile_size, subtile_overlap)
-    log.info(f"Image {img_w}x{img_h} split into {len(patches)} sub-tiles ({subtile_size}px, {subtile_overlap}px overlap)")
-
-    all_patch_results = []
-    for patch_info in patches:
-        patch_img = patch_info["patch"]
-        px, py = patch_info["offset_x"], patch_info["offset_y"]
-
-        # Compute transform for this patch's pixel space
-        # Each patch is in its own pixel coords; we track offset for merging
-        patch_transform = transform * Affine.translation(px, py)
-
-        results = run_langsam_on_image(patch_img, patch_transform, box_threshold, text_threshold)
-        for r in results:
-            r["offset_x"] = 0  # already in geo coords via patch_transform
-            r["offset_y"] = 0
-
-        all_patch_results.extend(results)
-
-    if not all_patch_results:
-        return []
-
-    # NMS dedup across patches
-    polys = [r["polygon"] for r in all_patch_results]
-    scores = [r["score"] for r in all_patch_results]
-    kept_polys, kept_scores = nms_polygons(polys, scores, NMS_IOU_THRESHOLD)
-
-    merged = []
-    for p, s in zip(kept_polys, kept_scores):
-        # Find the original prompt for this score
-        prompt = "unknown"
-        for r in all_patch_results:
-            if abs(r["score"] - s) < 1e-6 and r["polygon"].equals(p):
-                prompt = r["prompt"]
-                break
-        merged.append({"polygon": p, "score": s, "prompt": prompt})
-
-    log.info(f"NMS: {len(all_patch_results)} raw -> {len(merged)} deduplicated")
-    return merged
-
-
-# ---------------------------------------------------------------------------
-# GeoJSON output
 # ---------------------------------------------------------------------------
 
 def to_geojson(results: list, tile_id: str, region: str, metadata: dict = None) -> dict:

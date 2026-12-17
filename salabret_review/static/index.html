@@ -5,18 +5,14 @@
   <link rel="icon" type="image/svg+xml" href="/static/salabret.svg">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>salabret review</title>
+  <script src="/static/appearance.js"></script>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
   <link rel="stylesheet" href="https://unpkg.com/@geoman-io/leaflet-geoman-free@2.18.0/dist/leaflet-geoman.css">
   <link rel="stylesheet" href="/static/styles.css?v=20261119.1">
+  <link rel="stylesheet" href="/static/navigation.css"><script src="/static/project-session.js"></script><script src="/static/workflow.js"></script><script type="module" src="/static/navigation.js"></script>
 </head>
-<body>
-  <svg class="icon-sprite" aria-hidden="true">
-    <symbol id="icon-settings" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10M14 4v6M8 14v6"/></symbol>
-    <symbol id="icon-review" viewBox="0 0 24 24"><path d="M5 3h14v18H5zM8 8h8M8 12h5M8 16h4M15 15l1.5 1.5L20 13"/></symbol>
-    <symbol id="icon-analysis" viewBox="0 0 24 24"><path d="M4 20V9M10 20V4M16 20v-7M22 20H2"/></symbol>
-  </svg>
+<body><script src="/static/review-count.js"></script>
   <header class="suite-header">
-    <div class="suite-brand"><img src="/static/salabret.svg" alt="" width="28" height="28">salabret <strong>workbench</strong></div>
     <label id="project-field" class="suite-project-selector topbar-field project-field" hidden>
       <span id="project-label">Projecte</span>
       <select id="project" aria-label="Projecte"></select>
@@ -36,9 +32,10 @@
       </div>
     </div>
     <nav id="workbench-navigation" class="tool-navigation" aria-label="Navegació entre eines" hidden>
-      <a id="execution-link" href="/segment"><svg class="ui-icon" aria-hidden="true"><use href="#icon-settings"></use></svg><span>Configuració</span></a>
-      <a id="review-link" class="active" href="/review" aria-current="page"><svg class="ui-icon" aria-hidden="true"><use href="#icon-review"></use></svg><span>Revisió</span></a>
-      <a id="analysis-link" href="/analysis"><svg class="ui-icon" aria-hidden="true"><use href="#icon-analysis"></use></svg><span>Anàlisi</span></a>
+      <a href="/projects">Projecte i dades</a><a id="execution-link" href="/segment">Calada</a>
+      <a id="review-link" class="active" href="/review" aria-current="page"><span>Revisió</span></a>
+      <a id="analysis-link" href="/analysis"><span>Anàlisi</span></a>
+      <a id="flow-export" href="/export">Exportació</a>
     </nav>
     <div id="imagery" class="imagery-source">Imatgeria de referència no configurada</div>
   </header>
@@ -229,13 +226,6 @@
             <span><i class="grade red"></i>Confiança baixa</span>
           </div>
         </section>
-        <section class="inspector-section" aria-label="Exportació">
-          <button id="export-reviewed" class="action-button" type="button" disabled>
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg>
-            <span>Exporta revisades</span>
-          </button>
-          <p>GeoJSON de les màscares acceptades amb revisió final. Les propostes geomètriques pendents de consolidar no s’hi inclouen.</p>
-        </section>
         <div id="message" role="status"></div>
       </section>
       <section id="metadata-panel" class="tab-panel" role="tabpanel" aria-labelledby="metadata-tab" hidden>
@@ -246,6 +236,11 @@
       </section>
     </aside>
   </main>
+  <footer class="desk-status"><span class="status-app">Salabret</span><strong id="status-project-name">Paquet de revisió</strong><span id="status-calada-name"></span><span id="phase-message" role="status"></span></footer>
+  <script>if (location.pathname === '/review') {
+    document.getElementById('workbench-navigation').hidden = false;
+    window.reviewFlowReady = window.SalabretFlow.open();
+  }</script>
   <dialog id="remove-dialog" class="doubt-dialog remove-dialog">
     <form id="remove-form">
       <p class="section-label">Motiu del descart</p>
@@ -279,8 +274,9 @@
       <p>El nou revisor rebrà totes les màscares de la ronda independent.</p>
       <label>
         <span>Nom</span>
-        <input id="reviewer-name" type="text" maxlength="120" autocomplete="name" placeholder="Nom del revisor" aria-label="Nom del nou revisor">
+        <input id="reviewer-name" type="text" maxlength="120" list="review-name-suggestions" autocomplete="name" placeholder="Nom de la persona" aria-label="Nom del nou revisor">
       </label>
+      <datalist id="review-name-suggestions"></datalist>
       <p id="reviewer-error" class="dialog-error" role="alert"></p>
       <div class="dialog-actions">
         <button id="reviewer-add" type="submit">Afig</button>
@@ -308,6 +304,6 @@
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script src="https://unpkg.com/@geoman-io/leaflet-geoman-free@2.18.0/dist/leaflet-geoman.min.js"></script>
   <script src="/static/review_logic.js?v=20261119.1"></script>
-  <script src="/static/app.js?v=20261119.1"></script>
+  <script type="module" src="/static/app.js?v=20261217.3"></script>
 </body>
 </html>

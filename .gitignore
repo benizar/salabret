@@ -37,6 +37,8 @@ sandbox/
 # Persistent projects: keep configuration, ignore generated work and results
 projects/*/sandbox/
 projects/*/dist/
+projects/*/activity.sqlite*
+projects/*.salabret
 # Ignore runtime generated under the retired pre-sandbox layout.
 projects/*/cache/
 projects/*/runs/
@@ -47,6 +49,9 @@ projects/*/data/orthophotos/*
 # Dist outputs (version selectively)
 # =============================================================================
 dist/transfers/
+dist/*.deb
+dist/native/
+desktop/target/
 dist/masks/**/*.geojson
 dist/masks/**/*.yaml
 dist/masks/**/*.csv

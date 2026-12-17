@@ -1025,6 +1025,7 @@ def test_active_and_reviewed_exports_exclude_soft_removed_items(
         collection_id,
         tmp_path / "reviewed.geojson",
         reviewed_only=True,
+        exported_by='Núria',
     )
     document = json.loads(path.read_text(encoding="utf-8"))
     exported_ids = {
@@ -1032,6 +1033,7 @@ def test_active_and_reviewed_exports_exclude_soft_removed_items(
         for feature in document["features"]
     }
     assert exported_ids == {"accepted", "manual"}
+    assert document['salabret_export']['exported_by'] == 'Núria'
     assert "crs" not in document
 
     pytest.importorskip("fiona")
@@ -1039,11 +1041,13 @@ def test_active_and_reviewed_exports_exclude_soft_removed_items(
         collection_id,
         tmp_path / "reviewed.gpkg",
         reviewed_only=True,
+        exported_by='Josep',
     )
     import fiona
 
     with fiona.open(gpkg_path, layer="reviewed_installations") as source:
         assert len(source) == 2
+        assert source.tags()['exported_by'] == 'Josep'
         assert source.crs.to_epsg() == 25831
 
 

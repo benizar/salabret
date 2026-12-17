@@ -1,0 +1,29 @@
+services:
+  web:
+    volumes:
+      - "${DEV_STATE_DIR:?}:/app/sandbox"
+  window:
+    build:
+      context: desktop
+      dockerfile: Dockerfile.dev
+      args:
+        LOCAL_UID: ${LOCAL_UID:-1000}
+        LOCAL_GID: ${LOCAL_GID:-1000}
+    network_mode: service:web
+    user: "${LOCAL_UID:-1000}:${LOCAL_GID:-1000}"
+    environment:
+      HOME: /tmp
+      XDG_RUNTIME_DIR: /run/gui
+      GDK_BACKEND: wayland
+      GTK_THEME: ${SALABRET_GTK_THEME:-Adwaita}
+      SALABRET_COLOR_SCHEME: ${SALABRET_COLOR_SCHEME:-default}
+      WAYLAND_DISPLAY: wayland-0
+      LIBGL_ALWAYS_SOFTWARE: '1'
+    tmpfs:
+      - /run/gui:mode=0700,uid=${LOCAL_UID:-1000},gid=${LOCAL_GID:-1000}
+    volumes:
+      - ./dist/native/salabret-window:/opt/salabret-window:ro
+      - ${DEV_WAYLAND_SOCKET:?}:/run/gui/wayland-0:ro
+    depends_on:
+      web:
+        condition: service_healthy

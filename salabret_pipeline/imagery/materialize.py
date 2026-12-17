@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import fcntl
 import hashlib
+import json
 import math
 from contextlib import contextmanager
 from pathlib import Path
@@ -24,6 +25,16 @@ def _sha256_file(path: Path) -> str:
     with path.open("rb") as stream:
         for chunk in iter(lambda: stream.read(1024 * 1024), b""):
             digest.update(chunk)
+    return digest.hexdigest()
+
+
+def pixel_digest(grid: RasterGrid, rgb: NDArray, valid: NDArray) -> str:
+    """Version 1: exact grid, little-endian band-major RGB and packed validity bits."""
+    dtype = rgb.dtype.newbyteorder('<')
+    header = json.dumps([1,grid.to_dict(),dtype.str], sort_keys=True, separators=(',', ':')).encode()
+    digest = hashlib.sha256(header + b'\0')
+    digest.update(np.ascontiguousarray(rgb, dtype=dtype))
+    digest.update(np.packbits(valid, axis=None))
     return digest.hexdigest()
 
 
@@ -214,6 +225,7 @@ def _materialize_context_unlocked(
         },
         "cache_key": cache_key,
         "sha256": _sha256_file(output_path),
+        "pixels_sha256_v1": pixel_digest(grid, output_data, output_valid),
     }
     if result.metadata.get("request_url") is not None:
         result_metadata["request_url"] = str(result.metadata["request_url"])

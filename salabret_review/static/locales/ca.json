@@ -1,0 +1,38 @@
+{
+  "help": "Ajuda", "about": "Quant a", "aboutTitle": "Quant a Salabret",
+  "aboutText": "Segmentació geoespacial guiada per llavors: prepara una calada, revisa les màscares i exporta el resultat.",
+  "appearance": "Aparença", "system": "Del sistema", "dark": "Fosca", "light": "Clara",
+  "guideTitle": "Guia de treball",
+  "resizeTools": "Amplada de la cinta d’eines", "resizeHelp": "Amplada de l’ajuda",
+  "guides": {
+    "projects": ["Projecte i dades", [
+      ["Metadades del projecte", "Indica el nom, la descripció i les persones que formen l’equip. Pots reutilitzar els noms ja introduïts en altres vistes. La pantalla on es fa cada operació en registra l’autoria."],
+      ["Fonts del projecte", "Carrega les llavors i el mosaic VRT. El context és opcional: pot informar sobre l’entorn o agrupar llavors per parcel·la. Metadades mostra el CRS, la procedència i el volum."],
+      ["Sessió i traçabilitat", "Obris el projecte com a Furtiu. Si vols, identifica la sessió amb un nom. Consulta qui ha fet cada operació, filtra per sessió o verifica els vectors i les finestres del pla."],
+      ["Biblioteca i trasllat", "«Obri projecte…» tria una carpeta de la biblioteca. «Importa paquet…» restaura un .salabret en una carpeta nova. Per endur-te un projecte desat, usa «Crea un paquet…» i consulta l’espai necessari."]
+    ]],
+    "segment": ["Calada", [
+      ["Mostra i regió", "Obri «Regió i mostra…». Pots enganxar un bbox, moure el mapa i dibuixar un rectangle. El WMS només serveix per orientar-te. El recompte correspon a les llavors elegibles després de filtrar per regió i atributs."],
+      ["Retalls d’inferència", "El context és la finestra d’ortofoto al voltant de la llavor. El costat mínim efectiu és el més gran entre el mínim que indiques i el xip més gran dels models de proposta triats. Dividim els metres pels m/px del VRT i arredonim a píxels sencers. Per exemple, 128 m a 0,25 m/px són 512 × 512 px.", "Cada model declara al seu perfil el costat i el solapament dels xips. El pas de la graella és costat menys solapament. La fitxa del model mostra el retall natiu i a quina mida el reescala per a la inferència. Si agrupes per parcel·la, el context pot créixer fins a cobrir-la amb el marge; els màxims d’amplada i alçada protegeixen d’extensions excessives.", "L’estimació RGB de 8 bits compta 3 bytes per píxel: 512 × 512 × 3 = 768 KiB per finestra. No és la RAM ni la VRAM necessària per executar el model: falten els pesos, les activacions i les còpies de treball. Els límits del pla no es calculen a partir de la memòria lliure."],
+      ["Models de proposta", "Tria quins models cercaran objectes. Obri la fitxa de cada model per consultar-ne els paràmetres."],
+      ["Comparació zero-shot", "Els models d’evidència contrasten les propostes amb objectes buscats i confusors. «Afegeix el vocabulari FV» conserva els termes propis."],
+      ["Execució", "Preparació i inferència és la calada normal. «Prova: només preparació» llig les finestres i genera els xips sense carregar models ni crear màscares. Activa la galeria HTML per inspeccionar una mostra visual; el màxim de fitxes no limita les llavors processades. Per conservar també els TIFF, tria-ho a les fonts del projecte abans de desar el primer pla.", "Desa el pla i comprova les fonts, la selecció i el dispositiu. Executa demana qui llança la calada. Després d’una prova de preparació, crea una nova calada amb inferència per passar a Revisió."]
+    ]],
+    "review": ["Revisió", [
+      ["Selecciona", "Tria una col·lecció i el teu nom de revisor. Les llavors són les estrelles marrons; les màscares tenen l’interior daurat. La selecció es ressalta en cian i deixa veure l’ortofoto."],
+      ["Revisa", "Accepta o descarta la màscara, o proposa una correcció geomètrica. Les decisions queden atribuïdes al revisor."],
+      ["Continua a Anàlisi", "Resol les decisions i les geometries pendents abans d’analitzar el resultat."]
+    ]],
+    "analysis": ["Anàlisi", [
+      ["Resum", "Consulta el resultat de la calada de la barra d’estat. Compara només resultats compatibles."],
+      ["Revisió", "Consulta les decisions, els revisors i les rondes. Les llavors indiquen on buscar; no són anotacions de referència."],
+      ["Models i temps", "Les distribucions de confiança són senyals dels models, no mesures de precisió."],
+      ["Fitxa tècnica", "Consulta la procedència de l’experiment. Si canvia la revisió, cal recalcular l’anàlisi abans d’exportar."]
+    ]],
+    "export": ["Exportació", [
+      ["Autoria", "Indica qui exporta. Aquest nom no substitueix els dels revisors."],
+      ["Dataset revisat", "Tria la col·lecció per descarregar les màscares acceptades en GeoJSON."],
+      ["Còpia del projecte", "Referències conserva les empremtes i necessita el disc de dades. Vinculada inclou també els vectors; de zona incorpora les peces dels plans i completa empaqueta tot el mosaic. Comprova els bytes abans de comprimir."]
+    ]]
+  }
+}

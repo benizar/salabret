@@ -1,0 +1,10 @@
+<div class="window-tools">
+  <button type="button" class="about-trigger" aria-haspopup="dialog" aria-controls="about-dialog"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#info"></use></svg><span data-msg="about"></span></button>
+  <button type="button" id="open-guide" aria-expanded="false"><svg class="feather-action" aria-hidden="true"><use href="/static/feather.svg#book-open"></use></svg><span data-msg="help"></span></button>
+</div>
+<dialog id="about-dialog" closedby="any" aria-labelledby="about-title">
+  <img src="/static/salabret.svg" width="112" height="112" alt="">
+  <h2 id="about-title" data-msg="aboutTitle"></h2><p data-msg="aboutText"></p>
+  <label><span data-msg="appearance"></span><select><option value="system" data-msg="system"></option><option value="dark" data-msg="dark"></option><option value="light" data-msg="light"></option></select></label>
+</dialog>
+<aside class="guide-drawer" id="workspace-guide" popover="auto" role="dialog"><div class="guide-scroll" tabindex="0"></div></aside>

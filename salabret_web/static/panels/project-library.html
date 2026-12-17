@@ -1,0 +1,12 @@
+<dialog id="project-picker" aria-labelledby="picker-title" aria-describedby="library-hint">
+  <header class="dialog-heading"><h2 id="picker-title">Obri un projecte de la biblioteca</h2>
+    <form method="dialog"><button class="button compact">Tanca</button></form></header>
+  <p id="library-hint">Prem qualsevol cel·la per obrir les dades del projecte. El nom d’una calada obri directament el seu pla.</p>
+  <label class="field library-search">Cerca projectes<input id="library-search" type="search" placeholder="Nom, descripció, font o calada" autofocus></label>
+  <div class="library-scroll"><table class="library-table" aria-label="Projectes locals desats">
+    <thead><tr><th scope="col">Projecte</th><th scope="col" data-source="seeds">Llavors</th><th scope="col" data-source="imagery">Ortofoto</th><th scope="col" data-source="context">Entorn</th><th scope="col">Calades i selecció</th></tr></thead>
+    <tbody></tbody>
+  </table></div>
+  <p id="library-empty" role="status" hidden></p>
+  <details id="external-library" hidden><summary>Resultats de revisió externs</summary><ul></ul></details>
+</dialog>

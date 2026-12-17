@@ -66,6 +66,20 @@ def test_project_archive_carries_and_rewrites_external_vrt_dependencies(tmp_path
         assert np.all(source.read() == 23)
 
 
+def test_native_window_receipt_names_only_intersecting_tiles(tmp_path: Path) -> None:
+    """The per-window list isn't the inventory of the entire mosaic."""
+    tiles = [tmp_path / f'tile-{i}.tif' for i in range(2)]
+    for i, tile in enumerate(tiles):
+        with rasterio.open(tile,'w',driver='GTiff',width=32,height=32,count=3,dtype='uint8',crs='EPSG:25831',
+                           transform=from_origin(400000+32*i,4600000,1,1)) as ds:
+            ds.write(np.full((3,32,32),50+i,dtype='uint8'))
+    vrt = tmp_path / 'mosaic.vrt'
+    subprocess.run(['gdalbuildvrt','-addalpha',str(vrt),*map(str,tiles)],check=True,capture_output=True)
+    source = LocalImagerySource('ortho',[vrt],tmp_path/'index.sqlite'); source.begin_batch()
+    grid = RasterGrid(crs='EPSG:25831',transform=from_origin(400008,4599992,1,1),width=8,height=8)
+    assert source.read(grid).contributors[0]['window_sources'] == ['tile-0.tif']
+
+
 def test_vrt_dependencies_respect_approved_roots_and_never_use_network(tmp_path: Path) -> None:
     """A VRT is a reference graph, not permission to read arbitrary local files."""
     approved = tmp_path / "approved"

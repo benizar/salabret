@@ -38,8 +38,6 @@ body {
   box-shadow: 0 1px 0 rgba(255, 255, 255, .8);
   z-index: 1001;
 }
-.suite-brand { font: 800 18px/1 "IBM Plex Sans", "Segoe UI", sans-serif; letter-spacing: -.02em; white-space: nowrap; }
-.suite-brand strong { color: var(--accent); }
 .suite-project-selector {
   min-width: 240px;
   display: grid;
@@ -398,29 +396,25 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .layer-key.key-origin i::after {
   position: absolute;
   inset: 2px;
-  background: #FFD400;
+  background: var(--seed);
   clip-path: inherit;
   content: "";
 }
-.layer-key.key-review { color: #007b9c; }
-.layer-key.key-review i { border: 3px solid var(--selection); background: transparent; }
-.layer-key.key-imagery { color: #4d6657; }
-.layer-key.key-imagery i {
-  border-color: #4d6657;
-  background: linear-gradient(135deg, #496b43 0 36%, #d9d2b4 36% 64%, #78936a 64%);
-}
-.layer-key.key-parcel { color: #b27f00; }
-.layer-key.key-parcel i { border-style: dashed; background: rgba(242, 201, 76, .18); }
-.layer-key.key-context { color: #6b5ca5; }
-.layer-key.key-context i { border-color: #6b5ca5; border-style: dashed; background: rgba(140, 123, 192, .16); }
+.layer-key.key-origin {color:var(--seed-label);}
+.layer-key.key-review i {border:2px solid var(--selection);background:var(--fish);}
+.layer-key.key-imagery {color:var(--ortho-label);}
+.layer-key.key-imagery i {background:var(--ortho);}
+.layer-key:is(.key-context,.key-parcel) {color:var(--context-label);}
+.layer-key:is(.key-context,.key-parcel) i {border-style:dashed;background:color-mix(in srgb,var(--context) 20%,transparent);}
+.layer-key.key-geometry-proposal i {border:2px dashed #7b5ba7;background:#cc79a722;}
 .layer-key.key-building { color: #5f5549; }
 .layer-key.key-building i { border-color: #5f5549; border-style: dashed; background: rgba(59, 48, 36, .12); }
 .layer-key.key-chips i { border: 0; background: linear-gradient(90deg, #0072B2 0 25%, #E69F00 25% 50%, #009E73 50% 75%, #CC79A7 75%); }
 .layer-key.key-detection { color: #dc7b24; }
-.layer-key.key-proposal i { border: 0; background: linear-gradient(90deg, #2e7d32 0 33%, #e69f00 33% 66%, #c62828 66%); }
+.layer-key.key-proposal i {border-style:dashed;background:var(--fish);}
 .layer-key.key-consensus { color: #315eaa; }
 .layer-key.key-consensus i { border-style: dashed; }
-.layer-key.key-mask { color: #087f8c; }
+.layer-key.key-mask i {background:var(--fish);border-color:var(--fish-edge);}
 .layer-key.key-sample { color: #704e9b; }
 .layer-key.key-installation { color: #303b44; }
 .layer-key.key-installation i { border-style: dashed; }
@@ -437,7 +431,7 @@ dd { margin: 0; overflow-wrap: anywhere; }
   filter: drop-shadow(0 1px 2px rgba(21, 34, 29, .65));
 }
 .origin-star-halo { fill: #fff; stroke: #fff; stroke-linejoin: round; stroke-width: 4.5; }
-.origin-star-shape { fill: #FFD400; stroke: #171c19; stroke-linejoin: round; stroke-width: 1.7; }
+.origin-star-shape { fill:var(--seed); stroke: #171c19; stroke-linejoin: round; stroke-width: 1.7; }
 .review-status-marker { border: 0; background: transparent; }
 .review-badge { width: 24px; height: 24px; overflow: visible; filter: drop-shadow(0 1px 2px rgba(21, 34, 29, .65)); }
 .review-status-accepted circle { fill: var(--accepted); stroke: white; stroke-width: 2; }
@@ -567,7 +561,6 @@ dd { margin: 0; overflow-wrap: anywhere; }
 
 @media (max-width: 520px) {
   .suite-header { align-items: stretch; flex-direction: column; padding: 10px 12px 0; }
-  .suite-brand { font-size: 18px; }
   .suite-project-selector { min-width: 0; width: 100%; flex: 0 0 auto; margin-left: 0; }
   .tool-navigation { width: calc(100% + 24px); margin-left: -12px; }
   .tool-navigation a { padding: 10px 7px; }
@@ -578,4 +571,8 @@ dd { margin: 0; overflow-wrap: anywhere; }
   .action-divider { display: none; }
 }
 
-.suite-brand img { vertical-align: middle; margin-right: 8px; }
+#export-dialog[open] { box-sizing: border-box; position: fixed; inset: 0; width: 100vw; max-width: none; height: 100dvh; max-height: none; margin: 0; padding: clamp(20px,5vw,80px); border: none; overflow: auto; }
+#export-dialog > p { max-width: 62ch; }
+.suite-header .project-tools {display:flex;align-items:center;gap:4px;}
+.suite-header .project-tools a {display:inline-flex;align-items:center;gap:4px;background:white;color:#23566b;border:1px solid #9ac8d8;padding:5px 8px;text-decoration:none;}
+@media(max-width:1150px){.suite-header .project-tools span {display:none;}}

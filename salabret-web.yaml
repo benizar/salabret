@@ -9,17 +9,50 @@ storage:
     - projects
     - sandbox/repository-tests
   input_roots:
+    - id: pantena
+      label: Dades locals de Pantena (DATA_ROOT)
+      path: /data
+      optional: true
     - id: repository-data
       label: Dades del repositori
       path: res/data
     - id: project-data
       label: Dades dels projectes
       path: projects
+    # Resolve saved projects/linked archives from older installations. Never
+    # offer this fixture in the chooser or substitute it for production data.
+    - id: bundled-sample
+      label: Compatibilitat amb mostres anteriors
+      path: res/samples/preparacio
+      optional: true
+      listed: false
   jobs_database: sandbox/web/jobs.sqlite
   logs_dir: sandbox/web/logs
-  resource_catalogs:
-    seed_sources: res/catalogs/seed-sources.yaml
-    imagery_sources: res/catalogs/imagery-sources.yaml
-    context_sources: res/catalogs/context-sources.yaml
 workers:
   max_parallel_runs: 1
+# Fons opcionals per dibuixar la regió. El navegador només els consulta a petició.
+reference_maps:
+  - label: ICGC · ortofoto 2024
+    url: https://geoserveis.icgc.cat/servei/catalunya/orto-territorial/wms
+    layer: ortofoto_25cm_color_2024
+    attribution: Institut Cartogràfic i Geològic de Catalunya (ICGC)
+  - label: IGN · PNOA vigent
+    url: https://www.ign.es/wms-inspire/pnoa-ma
+    layer: OI.OrthoimageCoverage
+    attribution: Ortofoto PNOA · Instituto Geográfico Nacional (IGN)
+startup_drafts:
+  - name: Tarragona · autoconsum FV 2024
+    description: >-
+      Instal·lacions fotovoltaiques de tota la província de Tarragona sobre l’ortofoto ICGC de 2024,
+      amb el parcel·lari cadastral de 2026 com a context.
+    slug: tarragona-autoconsum-2024
+    origin: Disc de Pantena · Tarragona
+    root_id: pantena
+    seeds: salabret-inputs/seeds/prosumers-tgn-photointerpretation-2024.gpkg
+    seed_layer: pv_installations_2024
+    vrt: pantena/icgc-tarragona-rgb-2024/raster/icgc-ortofoto-territorial-tarragona-rgb-2024.vrt
+    context: pantena/cadastral-parcels-tarragona-2026/context.gpkg
+    context_layer: context_units
+    count: null # Tota la capa; les restriccions són opcionals i pertanyen al pla.
+    proposal_model: solarseg
+    vocabulary_preset: photovoltaic

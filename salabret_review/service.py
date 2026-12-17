@@ -12,11 +12,11 @@ from shapely import make_valid, to_wkb
 from shapely.geometry import GeometryCollection, MultiPolygon, Polygon, mapping
 from shapely.geometry.base import BaseGeometry
 from shapely.ops import transform as transform_geometry, unary_union
+from salabret_provenance import export_attribution
 
 from .export import (
     review_feature_collection,
     validate_export_topology,
-    write_review_geojson,
     write_review_geopackage,
 )
 from .models import Collection, GeometryProposal, ImportItem, Reviewer, ReviewItem
@@ -925,8 +925,10 @@ class ReviewService:
         *,
         reviewed_only: bool = False,
         overlap_area_tolerance: float = 0.0,
+        exported_by: str | None = None,
     ) -> dict[str, Any]:
         """Validate active topology and return RFC 7946 GeoJSON."""
+        attribution = export_attribution(exported_by) if exported_by is not None else None
         collection = self.repository.get_collection(collection_id)
         _validate_export_collection(collection, reviewed_only=reviewed_only)
         selected = self.active_items(
@@ -937,10 +939,18 @@ class ReviewService:
             selected,
             area_tolerance=overlap_area_tolerance,
         )
-        return review_feature_collection(
+        document = review_feature_collection(
             selected,
             working_crs=collection.working_crs,
         )
+        if collection.review_policy in {ALL_REVIEW_POLICY, MANAGED_REVIEW_POLICY}:
+            authors = self.repository.final_review_authors(collection_id)
+            for feature in document['features']:
+                feature['properties']['_review_reviewed_by'] = authors.get(feature['id'], [])
+        if attribution:
+            document['salabret_export'] = {**attribution, 'collection_id': collection_id,
+                                          'feature_count': len(selected)}
+        return document
 
     def export_geojson(
         self,
@@ -949,16 +959,18 @@ class ReviewService:
         *,
         reviewed_only: bool = False,
         overlap_area_tolerance: float = 0.0,
+        exported_by: str | None = None,
     ) -> Path:
         """Export active items as EPSG:4326 GeoJSON."""
-        collection = self.repository.get_collection(collection_id)
-        _validate_export_collection(collection, reviewed_only=reviewed_only)
-        return write_review_geojson(
-            self.active_items(collection_id, reviewed_only=reviewed_only),
-            path,
-            working_crs=collection.working_crs,
+        document = self.export_feature_collection(
+            collection_id, reviewed_only=reviewed_only, exported_by=exported_by,
             overlap_area_tolerance=overlap_area_tolerance,
         )
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(document, indent=2, ensure_ascii=False), encoding='utf-8')
+        if exported_by is not None:
+            self.repository.record_geojson_export(collection_id, document['salabret_export'])
+        return path
 
     def export_geopackage(
         self,
@@ -968,6 +980,7 @@ class ReviewService:
         reviewed_only: bool = False,
         layer: str = "reviewed_installations",
         overlap_area_tolerance: float = 0.0,
+        exported_by: str | None = None,
     ) -> Path:
         """Export active items to a working-CRS GeoPackage."""
         collection = self.repository.get_collection(collection_id)
@@ -978,4 +991,5 @@ class ReviewService:
             working_crs=collection.working_crs,
             layer=layer,
             overlap_area_tolerance=overlap_area_tolerance,
+            attribution=export_attribution(exported_by) if exported_by is not None else None,
         )

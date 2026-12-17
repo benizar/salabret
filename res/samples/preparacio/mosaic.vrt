@@ -1,0 +1,13 @@
+<VRTDataset rasterXSize="256" rasterYSize="256">
+  <SRS>EPSG:25831</SRS><GeoTransform>349872,1,0,4550128,0,-1</GeoTransform>
+  <Metadata><MDI key="DESCRIPTION">Mostra sintètica per provar la preparació. No és una ortofoto.</MDI></Metadata>
+  <VRTRasterBand dataType="Byte" band="1"><ColorInterp>Red</ColorInterp>
+    <SimpleSource><SourceFilename relativeToVRT="1">graella.asc</SourceFilename><SourceBand>1</SourceBand><SrcRect xOff="0" yOff="0" xSize="8" ySize="8"/><DstRect xOff="0" yOff="0" xSize="256" ySize="256"/></SimpleSource>
+  </VRTRasterBand>
+  <VRTRasterBand dataType="Byte" band="2"><ColorInterp>Green</ColorInterp>
+    <ComplexSource><SourceFilename relativeToVRT="1">graella.asc</SourceFilename><SourceBand>1</SourceBand><SrcRect xOff="0" yOff="0" xSize="8" ySize="8"/><DstRect xOff="0" yOff="0" xSize="256" ySize="256"/><ScaleOffset>18</ScaleOffset></ComplexSource>
+  </VRTRasterBand>
+  <VRTRasterBand dataType="Byte" band="3"><ColorInterp>Blue</ColorInterp>
+    <ComplexSource><SourceFilename relativeToVRT="1">graella.asc</SourceFilename><SourceBand>1</SourceBand><SrcRect xOff="0" yOff="0" xSize="8" ySize="8"/><DstRect xOff="0" yOff="0" xSize="256" ySize="256"/><ScaleOffset>30</ScaleOffset></ComplexSource>
+  </VRTRasterBand>
+</VRTDataset>

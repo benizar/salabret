@@ -52,7 +52,7 @@ def test_new_model_yaml_is_discovered_and_dispatched_without_name_changes(
         captured.update(model=settings["model_name"], device=device, cache=cache)
         return lambda _image: [], lambda: None
 
-    monkeypatch.setattr(model_runners, "_hf_ultralytics_segmentation_runner", fake_runner)
+    monkeypatch.setattr("salabret_pipeline.detectors.ultralytics._hf_ultralytics_segmentation_runner", fake_runner)
     model_runners._runner_for("bicycle-racks", config, "cpu", tmp_path / "weights")
     assert captured["model"] == config["model_name"]
     from salabret_web.projects import model_catalog_descriptors

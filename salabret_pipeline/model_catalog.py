@@ -61,6 +61,7 @@ def model_manifest(name: str) -> dict[str, Any]:
         "model_name": config["model_name"],
         "model_revision": config.get("model_revision"),
         "weights_file": config.get("weights_file"),
+        **({"weights_sha256": config["weights_sha256"]} if config.get("weights_sha256") else {}),
         "provenance": dict(provenance),
         "download": dict(config["download"]),
         "resources": dict(config["resources"]),

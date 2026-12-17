@@ -126,6 +126,8 @@ def _create_application(
         reviewer_id = request.headers.get("X-Reviewer-ID", "").strip()
         if not reviewer_id:
             raise ValueError("Select a reviewer before loading assigned work")
+        if request.method != 'GET' and hasattr(request.state, 'session_actor'):
+            request.state.activity_actor = current_handle().repository.get_reviewer(reviewer_id).display_name
         return reviewer_id
 
     class RepositoryProxy:
@@ -151,6 +153,11 @@ def _create_application(
     if direct_repository is not None:
         app.state.repository = direct_repository
         app.state.service = ReviewService(direct_repository)
+    @app.get('/static/salabret.svg', include_in_schema=False)
+    def salabret_icon() -> FileResponse:
+        """Use the same scalable mark as the native launcher."""
+        return FileResponse(Path(__file__).resolve().parents[1] / 'res/brand/salabret-dock.svg')
+
     app.mount("/static", StaticFiles(directory=assets), name="static")
 
     @app.middleware("http")
@@ -229,9 +236,10 @@ def _create_application(
 
     @app.post("/api/reviewers", status_code=201)
     def create_reviewer(payload: dict[str, Any] = Body(...)) -> dict[str, Any]:
-        return _reviewer_json(
-            service.create_reviewer(str(payload.get("display_name", "")))
-        )
+        reviewer = service.create_reviewer(str(payload.get('display_name', '')))
+        # This is the newly registered participant. Merely opening a project
+        # or choosing a session alias never creates review assignments.
+        return _reviewer_json(reviewer)
 
     @app.delete("/api/reviewers/{reviewer_id}")
     def delete_reviewer(reviewer_id: str) -> dict[str, str]:
@@ -659,6 +667,17 @@ def _create_application(
             reviewed_only=reviewed_only,
             overlap_area_tolerance=overlap_area_tolerance,
         )
+
+    @app.post('/api/collections/{collection_id}/export.geojson')
+    def export_reviewed_by(collection_id: str, request: Request, payload: dict[str, Any] = Body(...)) -> dict[str, Any]:
+        """Export accepted masks with a named receipt after the normal topology checks."""
+        actor = payload.get('exported_by', getattr(request.state,'session_actor',None))
+        if not isinstance(actor, str):
+            raise ValueError('Indica qui exporta les màscares.')
+        document = service.export_feature_collection(collection_id, reviewed_only=True, exported_by=actor)
+        repository.record_geojson_export(collection_id, document['salabret_export'])
+        request.state.activity_actor = document['salabret_export']['exported_by']
+        return document
 
     return app
 

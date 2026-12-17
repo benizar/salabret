@@ -179,13 +179,14 @@ def test_complete_project_transfer_uses_separate_cli_operations(tmp_path: Path) 
     args = calls[0]["args"]
     assert args[args.index("salabret") + 1:] == [
         "project", "export", "trees", "--output", "dist/transfers/trees.salabret.zip",
+        '--mode', 'reference', '--web-config', 'salabret-web.yaml',
     ]
     archive = tmp_path / "trees.zip"
     archive.touch()
     result, calls = _run_make(tmp_path, "import", ARCHIVE=str(archive))
     assert result.returncode == 0, result.stderr
     args = calls[-1]["args"]
-    assert args[args.index("salabret") + 1:] == ["project", "import", str(archive)]
+    assert args[args.index("salabret") + 1:] == ['project','import',str(archive),'--web-config','salabret-web.yaml']
 
 
 def test_model_comparison_forwards_explicit_models_and_selection(tmp_path: Path) -> None:

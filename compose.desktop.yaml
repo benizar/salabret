@@ -1,0 +1,7 @@
+# Desktop only; ordinary developer/test commands keep the repository layout.
+services:
+  web:
+    volumes: !override
+      - "${SALABRET_PROJECTS_DIR:?}:/app/projects"
+      - "${SALABRET_STATE_DIR:?}:/app/sandbox"
+      - "${SALABRET_DATA_ROOT:-./res/data}:/data:ro"

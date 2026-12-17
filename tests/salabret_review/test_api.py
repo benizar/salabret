@@ -374,6 +374,10 @@ def test_remove_manual_create_export_and_static_ui(client: TestClient) -> None:
 
     index = client.get("/")
     script = client.get("/static/app.js")
+    layers = client.get('/static/map-layers.js').text
+    evidence = client.get('/static/model-evidence.mjs').text
+    status = client.get('/static/review-status.mjs').text
+    details = client.get('/static/mask-details.js').text
     styles = client.get("/static/styles.css")
     assert index.status_code == 200
     assert styles.status_code == 200
@@ -452,7 +456,7 @@ def test_remove_manual_create_export_and_static_ui(client: TestClient) -> None:
     assert 'id="execution-link"' in index.text
     assert 'id="review-link"' in index.text
     assert 'id="analysis-link"' in index.text
-    assert "salabret <strong>workbench</strong>" in index.text
+    assert 'suite-brand' not in index.text and '/static/appearance.js' in index.text
     assert 'class="suite-header"' in index.text
     assert 'aria-current="page"' in index.text
     assert 'id="workspace-field"' not in index.text
@@ -478,12 +482,8 @@ def test_remove_manual_create_export_and_static_ui(client: TestClient) -> None:
     assert 'value="fieldwork"' in index.text
     assert 'event.key === "Enter"' in script.text
     assert "activeWorkspace" in script.text
-    assert 'canonicalUrl.searchParams.delete("workspace")' in script.text
-    assert 'ui["analysis-link"].href' in script.text
-    assert 'ui["execution-link"].href' in script.text
-    assert 'ui["review-link"].href' in script.text
-    assert "project.execution?.reviewable && project.execution?.workspace_id" in script.text
-    assert 'searchParams.set("workspace"' not in script.text
+    assert '/static/workflow.js' in index.text
+    assert 'window.SalabretFlow.open()' in index.text and 'await window.reviewFlowReady' in script.text
     assert 'event.key === "Delete"' in script.text
     assert 'event.key === "ArrowUp"' in script.text
     assert 'event.key === "ArrowDown"' in script.text
@@ -492,7 +492,7 @@ def test_remove_manual_create_export_and_static_ui(client: TestClient) -> None:
     assert 'request("/api/workspaces")' in script.text
     assert 'workspaceApi("/evidence/layers")' in script.text
     assert 'entry.purpose === "mask_output"' in script.text
-    assert "Totes les màscares de proposta" in script.text
+    assert "Totes les màscares de proposta" in layers
     assert "tile.openstreetmap.org" not in script.text
     assert "descriptor.transparent === true" in script.text
     assert "layerControl.addOverlay" in script.text
@@ -507,7 +507,7 @@ def test_remove_manual_create_export_and_static_ui(client: TestClient) -> None:
     assert "_review_geometry_edited" in script.text
     assert "deriveMissingGrades" in script.text
     assert "normalizeLegacyAutomaticGrade" in script.text
-    assert 'properties.automatic_acceptance_rule !== "owlv2_rejected"' in script.text
+    assert 'properties.automatic_acceptance_rule !== "owlv2_rejected"' in status
     assert "viewHistory" in script.text
     assert "Desant la geometria al GeoPackage" in script.text
     assert 'mutate("follow-up"' in script.text
@@ -516,24 +516,24 @@ def test_remove_manual_create_export_and_static_ui(client: TestClient) -> None:
     assert '${position + 1} / ${items.length} · ${pending} pendents' in script.text
     assert "filtre actiu" not in script.text
     assert '${pending} pendents · ${selectionLabel()}' not in script.text
-    assert 'const selectionColor = "#00C5FF"' in script.text
-    assert 'accepted: "#0072B2"' in script.text
-    assert 'removed: "#A7352A"' in script.text
+    assert 'const selectionColor = "#00C5FF"' in status
+    assert 'accepted: "#0072B2"' in status
+    assert 'removed: "#A7352A"' in status
     assert "const color = selected ? selectionColor : grade" in script.text
     assert "fillOpacity: selected ? 0" in script.text
-    assert 'createPane("reviewStatus")' in script.text
+    assert 'createPane("reviewStatus")' in layers
     assert "reviewStatusLayer" in script.text
     assert "reviewDisplayGroup" in script.text
-    assert "Màscares en revisió" in script.text
-    assert "Edificis candidats (referència)" in script.text
-    assert '"origins", "spatial_context", "cadastral_parcels"' in script.text
-    assert '"cadastral_parcels"' in script.text
-    assert "Geometries d’agrupació/extensió" in script.text
-    assert "Parcel·les cadastrals" not in script.text
-    assert "Entorn espacial" in script.text
-    assert "function reviewMaskPopup" in script.text
-    assert "representative_prompt_model" in script.text
-    assert "representative_segmenter" in script.text
+    assert "Màscares en revisió" in layers
+    assert "Edificis candidats (referència)" in layers
+    assert '"origins", "spatial_context", "cadastral_parcels"' in layers
+    assert '"cadastral_parcels"' in layers
+    assert "Geometries d’agrupació/extensió" in layers
+    assert "Parcel·les cadastrals" not in layers
+    assert "Entorn espacial" in layers
+    assert "function reviewMaskPopup" in details
+    assert "representative_prompt_model" in details
+    assert "representative_segmenter" in details
     assert 'className: "review-mask-popup-shell"' in script.text
     assert "layer.bindPopup(() => reviewMaskPopup(feature)" in script.text
     assert "layer.bindTooltip(() =>" not in script.text
@@ -543,7 +543,7 @@ def test_remove_manual_create_export_and_static_ui(client: TestClient) -> None:
     assert "boxZoomMode" in script.text
     assert "splitViewEnabled" in script.text
     assert "syncOverviewFromDetail" in script.text
-    assert "zoomSnap: 0" in script.text
+    assert "zoomSnap: 0" in layers
     assert 'Math.log2(Number(ui["overview-scale"].value))' in script.text
     assert "map.getZoom() - overviewZoomOffset" in script.text
     assert "overviewMap.getZoom() + overviewZoomOffset" in script.text
@@ -561,22 +561,22 @@ def test_remove_manual_create_export_and_static_ui(client: TestClient) -> None:
     assert "Esperant la resta de l’equip" not in script.text
     assert "OWLv2 rebutja" not in script.text
     assert "automaticReviewGrade" in script.text
-    assert "geometria fora del prompt" in script.text
-    assert "discrepa" in script.text
+    assert "geometria fora del prompt" in evidence
+    assert "discrepa" in evidence
     assert "updateAutomaticState(metadata(item))" in script.text
     assert "itemId(item)) updateAutomaticState(properties)" not in script.text
     assert "originalGeometryById" in script.text
     assert 'storedReasons.join("; ")' in script.text
     assert "window.prompt" not in script.text
-    assert '["#0072B2", "#E69F00", "#009E73", "#CC79A7"]' in script.text
+    assert '["#0072B2", "#E69F00", "#009E73", "#CC79A7"]' in client.get('/static/evidence-layers.js').text
     assert "chip-map-label" in script.text
-    assert 'createPane("originalSeeds")' in script.text
-    assert 'overviewMap.createPane("originalSeeds")' in script.text
+    assert 'createPane("originalSeeds")' in layers
+    assert 'overviewMap.createPane("originalSeeds")' in layers
     assert "overviewOriginsGroup" in script.text
     assert "sampleScopedEvidence" in script.text
-    assert '"origins", "spatial_context", "cadastral_parcels", "chip_bounds"' in script.text
+    assert '"origins", "spatial_context", "cadastral_parcels", "chip_bounds"' in layers
     assert "layerControl.removeLayer(group)" in script.text
-    assert "origin-star-marker" in script.text
+    assert "origin-star-marker" in layers
     assert "permanent: true" in script.text
     assert ".evidence-chip" in styles.text
     assert ".evidence-parcel" in styles.text
@@ -633,14 +633,15 @@ def test_static_model_filter_uses_private_loaded_queue(
     assert '<option value="none">Sense model</option>' in index
     assert '<span id="project-label">Projecte</span>' in index
     assert '<a id="execution-link" href="/segment">' in index
-    assert '<span>Configuració</span></a>' in index
+    assert '>Calada</a>' in index and '>Projecte i dades</a>' in index
     assert '<a id="review-link" class="active" href="/review" aria-current="page">' in index
     assert '<span>Revisió</span></a>' in index
     assert '<a id="analysis-link" href="/analysis">' in index
     assert '<span>Anàlisi</span></a>' in index
-    assert "const reviewModelLineage = (properties)" in script
-    assert "reviewModelContributions(properties)" in script
-    assert '.replace(/_crop$/, "")' in script
+    evidence = client.get('/static/model-evidence.mjs').text
+    assert "const reviewModelLineage = (properties)" in evidence
+    assert "reviewModelContributions(properties)" in evidence
+    assert '.replace(/_crop$/, "")' in evidence
     logic = client.get("/static/review_logic.js").text
     assert 'properties._review_manually_created === true' in logic
     assert "representative_prompt_model" in logic
@@ -649,7 +650,7 @@ def test_static_model_filter_uses_private_loaded_queue(
     assert "return statusMatches && modelMatches && gradeMatches" in script
     assert '[ui["status-filter"], ui["model-filter"], ui["grade-filter"]]' in script
     population = script.split("function populateModelFilter", 1)[1].split(
-        "function reviewMaskPopup", 1
+        "const selectedItems =", 1
     )[0]
     assert "allItems.forEach((item) =>" in population
     assert "request(" not in population
@@ -838,11 +839,23 @@ def test_api_assigns_every_item_and_records_geometry_proposals(
             },
         )
         assert submitted.status_code == 200
+        if reviewer_id == reviewers[0]['reviewer_id']:
+            peer = client.get('/api/collections/review/review-queue', headers={'X-Reviewer-ID':reviewers[1]['reviewer_id']}).json()['features'][0]['properties']
+            assert peer['_review_reviewer_name'] == 'Bernat' and peer['_review_own_decision'] is None
+            assert '_review_reviewed_by' not in peer and '_review_primary_reviews' not in peer
 
     item = client.get("/api/collections/review/items/candidate").json()
     assert item["properties"]["_review_state"] == "reviewed"
     summary = client.get("/api/collections/review/workflow").json()
     assert summary["finalized_by_agreement"] == 1
+    product = '/api/collections/review/export.geojson'
+    assert client.post(product, json={'exported_by':' '}).status_code == 422
+    exported = client.post(product, json={'exported_by':' Núria '}).json()
+    receipt = exported['salabret_export']
+    assert receipt['exported_by'] == 'Núria' and receipt['feature_count'] == 1
+    assert set(exported['features'][0]['properties']['_review_reviewed_by']) == {'Ada','Bernat','Carla'}
+    event = client.get('/api/collections/review/events').json()[-1]
+    assert event['action'] == 'geojson_exported' and event['payload'] == receipt and event['actor_reviewer_id'] is None
     accepted_proposal = client.post(
         f"/api/collections/review/geometry-proposals/{proposal_id}/accept",
         headers={"X-Reviewer-ID": reviewers[1]["reviewer_id"]},

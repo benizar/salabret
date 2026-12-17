@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="ca"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Salabret · Exportació</title><link rel="icon" href="/brand.svg"><script src="/static/appearance.js"></script><link rel="stylesheet" href="/web-static/web.css">
+<link rel="stylesheet" href="/static/navigation.css"><script src="/static/project-session.js"></script><script src="/static/workflow.js"></script><script type="module" src="/static/navigation.js"></script>
+<header class="suite-header">
+<nav class="tool-navigation" aria-label="Fases del projecte"><a href="/projects">Projecte i dades</a><a href="/segment">Calada</a><a href="/review">Revisió</a><a href="/analysis">Anàlisi</a><a href="/export" aria-current="page">Exportació</a></nav></header>
+<div class="documented-workspace">
+<aside class="tool-ribbon" aria-label="Eines d’exportació">
+<button id="product" class="primary" type="button" data-icon="download" title="Descarrega el GeoJSON de màscares acceptades" disabled><span>Descarrega GeoJSON</span></button>
+<button id="pack" class="primary" type="button" data-icon="folder" title="Desa el paquet del projecte" disabled><span>Desa el paquet .salabret</span></button>
+</aside>
+<main class="page-shell export-page"><h1 class="visually-hidden">Exportació</h1>
+<h2>1. Autoria</h2>
+<label class="field"><span>Qui exporta?</span><input id="export-actor" list="export-team" maxlength="120" required placeholder="Escriu o tria el teu nom" aria-describedby="export-attribution"></label><datalist id="export-team"></datalist>
+<p id="export-attribution">El nom i la data queden al producte exportat. Les decisions de revisió conserven la seua autoria.</p>
+<section><h2>2. Dataset de la calada</h2><label>Col·lecció de màscares acceptades <select id="collection" disabled></select></label></section><p id="status" role="status"></p>
+<section id="export-backup"><h2>3. Còpia de totes les calades del projecte</h2><div id="export-package-options"></div>
+<output id="location" role="status"></output></section>
+</main></div>
+<footer class="desk-status"><span class="status-app">Salabret</span><strong id="status-project-name"></strong><span id="status-calada-name"></span><span id="phase-message" role="status"></span></footer>
+<script src="/static/review-count.js"></script><script src="/web-static/package-options.js"></script><script src="/web-static/export.js"></script></html>

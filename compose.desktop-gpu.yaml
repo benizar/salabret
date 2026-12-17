@@ -1,0 +1,4 @@
+# Optional NVIDIA acceleration for the same desktop service, project directory and cache.
+services:
+  web:
+    gpus: all

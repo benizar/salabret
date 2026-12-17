@@ -1,0 +1,35 @@
+<section class="calada-column run-settings" data-screen="plan" aria-labelledby="run-heading">
+  <h2 id="run-heading" tabindex="-1">5. Execució</h2>
+  <div class="form-section execution-section">
+    <div class="run-options-grid">
+      <div class="run-option">
+        <h3 id="device-label">5.1 Dispositiu</h3>
+        <select name="device" aria-labelledby="device-label" hidden><option value="auto">Automàtic</option><option value="cuda">GPU CUDA</option><option value="cpu">CPU</option></select>
+        <p id="device-summary" tabindex="-1"></p>
+        <button id="use-cpu" type="button" class="button compact" hidden>Adapta el pla a CPU</button>
+      </div>
+      <div class="run-option">
+        <h3 id="run-mode-label">5.2 Mode d’execució</h3>
+        <select name="prepare_only" aria-labelledby="run-mode-label"><option value="false">Preparació i inferència</option><option value="true">Prova: només preparació</option></select>
+      </div>
+      <div class="run-option">
+        <h3>5.3 Galeria de control</h3>
+        <div class="gallery-controls">
+          <label title="Genera fitxes HTML locals"><input name="gallery_enabled" type="checkbox" checked aria-label="Genera fitxes HTML locals"> HTML</label>
+          <label class="field gallery-limit">Màx.<input name="visual_limit" aria-label="Màxim de fitxes HTML" type="number" min="1" value="50" required></label>
+        </div>
+      </div>
+    </div>
+    <div id="execution-plan-summary" class="execution-plan-summary" aria-label="Resum del pla"></div>
+    <p id="execute-hint"></p>
+    <div id="job-progress" hidden><label for="stage-progress" id="stage-label">Progrés de la calada</label><progress id="stage-progress"></progress></div>
+  </div>
+  <section id="execution-panel" class="panel" hidden>
+    <div class="panel-heading"><h3 id="run-title">Resultat</h3><span id="execution-state" class="job-state"></span></div>
+    <div class="panel-body">
+      <div id="execution-summary" class="execution-summary"></div>
+      <button type="button" id="inspect-frozen" class="button" aria-controls="frozen-dialog" aria-haspopup="dialog" hidden>Fitxa de la calada</button>
+      <pre id="job-log" class="job-log" aria-label="Registre d’execució" hidden></pre><div id="execution-actions" class="execution-actions"></div>
+    </div>
+  </section>
+</section>

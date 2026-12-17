@@ -109,6 +109,17 @@ def test_conflicts_never_replace_existing_state(
     assert transport_project.layout.config_path.is_file()
 
 
+def test_import_checks_space_for_unpacked_files(transport_project: ProjectContext, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A ZIP that fits the transfer limit may still be too large for the destination."""
+    archive = export_project(transport_project, tmp_path/'trees.salabret')
+    destination = tmp_path/'restored'
+    usage = shutil.disk_usage(tmp_path)._replace(free=1)
+    monkeypatch.setattr(shutil, 'disk_usage', lambda _: usage)
+    with pytest.raises(ValueError, match='Espai lliure'):
+        import_project(archive,destination)
+    assert not list(destination.iterdir())
+
+
 def _alter_archive(source: Path, target: Path, change: Any) -> None:
     with zipfile.ZipFile(source) as archive:
         contents = {name: archive.read(name) for name in archive.namelist()}

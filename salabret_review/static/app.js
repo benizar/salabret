@@ -1,24 +1,19 @@
+import {metadata, itemId, reviewModelLabel, detectionSummary, reviewModelLineage, enrichReviewModelEvidence} from './model-evidence.mjs';
+import {automaticReviewGrade, selectionColor, humanReviewColors, gradeColor, humanReviewStatus, humanReviewLabel, automaticGradeLabel, normalizeLegacyAutomaticGrade} from './review-status.mjs';
+import {reviewMaskPopup, renderMaskSummary, renderMetadataDetails} from './mask-details.js';
+import {createReviewMap, layerLabel} from './map-layers.js';
+import {chipColors, evidenceStyle, chipLabel, evidenceLabel, evidencePopup} from './evidence-layers.js';
+
 (() => {
   "use strict";
 
-  const map = L.map("map", {
-    zoomControl: true,
-    maxZoom: 24,
-    boxZoom: false,
-  }).setView([20, 0], 2);
-  const overviewMap = L.map("overview-map", {
-    zoomControl: false,
-    attributionControl: false,
-    maxZoom: 22,
-    zoomSnap: 0,
-    boxZoom: false,
-  }).setView([20, 0], 1);
-  map.createPane("originalSeeds");
-  map.getPane("originalSeeds").style.zIndex = 690;
-  overviewMap.createPane("originalSeeds");
-  overviewMap.getPane("originalSeeds").style.zIndex = 690;
-  map.createPane("reviewStatus");
-  map.getPane("reviewStatus").style.zIndex = 675;
+  if (!window.L) {
+    document.getElementById('phase-message').textContent = 'No s’ha pogut carregar el mapa. Pots tornar a Preparació i calada.';
+    return;
+  }
+
+  const {map, overviewMap, originIcon, reviewStatusLayer, reviewDisplayGroup, geometryProposalLayer,
+    sampleScopedEvidence, evidenceGroups, overviewOriginsGroup, layerControl} = createReviewMap(L);
 
   const ui = Object.fromEntries([
     "project", "project-field", "project-label",
@@ -40,7 +35,7 @@
     "edit-pencil-icon", "edit-save-icon",
     "remove-dialog", "remove-form", "remove-title", "remove-other-toggle",
     "remove-other-text", "remove-error", "remove-cancel",
-    "proposal-section", "proposal-mode", "proposal-list", "export-reviewed",
+    "proposal-section", "proposal-mode", "proposal-list",
     "toggle-mask-summary", "active-mask-summary", "active-mask-data",
   ].map((id) => [id, document.getElementById(id)]));
   if (window.location.pathname === "/review") {
@@ -93,19 +88,10 @@
   let editingLayers = [];
   let originalGeometryById = new Map();
 
-  const chipColors = ["#0072B2", "#E69F00", "#009E73", "#CC79A7"];
-  const originIcon = L.divIcon({
-    className: "origin-star-marker",
-    iconSize: [30, 30],
-    iconAnchor: [15, 15],
-    popupAnchor: [0, -15],
-    html: [
-      '<svg viewBox="0 0 24 24" aria-hidden="true">',
-      '<path class="origin-star-halo" d="m12 1.7 3.15 6.38 7.04 1.02-5.1 4.97 1.2 7.01L12 17.77l-6.29 3.31 1.2-7.01-5.1-4.97 7.04-1.02L12 1.7Z"/>',
-      '<path class="origin-star-shape" d="m12 1.7 3.15 6.38 7.04 1.02-5.1 4.97 1.2 7.01L12 17.77l-6.29 3.31 1.2-7.01-5.1-4.97 7.04-1.02L12 1.7Z"/>',
-      "</svg>",
-    ].join(""),
-  });
+  const tokens = getComputedStyle(document.documentElement);
+  const maskFill = tokens.getPropertyValue('--fish').trim();
+  const seedFill = tokens.getPropertyValue('--seed').trim();
+  const contextLine = tokens.getPropertyValue('--context').trim();
   const reviewBadge = (className, path) => (
     `<svg class="review-badge ${className}" viewBox="0 0 24 24" aria-hidden="true">`
     + `<circle cx="12" cy="12" r="10"/><path d="${path}"/></svg>`
@@ -121,54 +107,6 @@
     edited: "M8.4 14.2 14.6 8l2.4 2.4-6.2 6.2-3.2.8.8-3.2Z",
     manual: "M12 7v10M7 12h10",
   };
-  const reviewStatusLayer = L.layerGroup();
-  const reviewDisplayGroup = L.layerGroup([reviewStatusLayer]).addTo(map);
-  const geometryProposalLayer = L.geoJSON([], {
-    style: (feature) => ({
-      color: feature.properties?._proposal_state === "accepted" ? "#009E73" : "#7B5BA7",
-      weight: 3,
-      opacity: 0.9,
-      dashArray: "7 5",
-      fillColor: "#CC79A7",
-      fillOpacity: 0.08,
-    }),
-  }).addTo(map);
-  const layerLabel = (className, label) => (
-    `<span class="layer-key ${className}"><i></i>${label}</span>`
-  );
-
-  const defaultEvidence = new Set([
-    "origins", "spatial_context", "cadastral_parcels",
-  ]);
-  const sampleScopedEvidence = new Set([
-    "origins", "spatial_context", "cadastral_parcels", "chip_bounds",
-  ]);
-  const evidenceGroups = Object.fromEntries([
-    "origins", "spatial_context", "cadastral_parcels", "candidate_buildings",
-    "chip_bounds", "detections", "proposal_masks", "consensus", "masks",
-    "sample_installations", "installations",
-  ].map((name) => {
-    const group = L.layerGroup();
-    if (defaultEvidence.has(name)) group.addTo(map);
-    return [name, group];
-  }));
-  const overviewOriginsGroup = L.layerGroup();
-  const layerControl = L.control.layers(null, {
-    [layerLabel("key-review", "Màscares en revisió")]: reviewDisplayGroup,
-    [layerLabel("key-context", "Propostes geomètriques")]: geometryProposalLayer,
-    [layerLabel("key-origin", "Llavors originals")]: evidenceGroups.origins,
-    [layerLabel("key-context", "Entorn espacial")]: evidenceGroups.spatial_context,
-    [layerLabel("key-parcel", "Geometries d’agrupació/extensió")]: evidenceGroups.cadastral_parcels,
-    [layerLabel("key-building", "Edificis candidats (referència)")]: evidenceGroups.candidate_buildings,
-    [layerLabel("key-chips", "Límits dels xips (context)")]: evidenceGroups.chip_bounds,
-    [layerLabel("key-detection", "Caixes de detecció")]: evidenceGroups.detections,
-    [layerLabel("key-proposal", "Totes les màscares de proposta")]: evidenceGroups.proposal_masks,
-    [layerLabel("key-consensus", "Caixes de consens")]: evidenceGroups.consensus,
-    [layerLabel("key-mask", "Màscares finals")]: evidenceGroups.masks,
-    [layerLabel("key-sample", "Instal·lacions de la mostra")]: evidenceGroups.sample_installations,
-    [layerLabel("key-installation", "Instal·lacions originals")]: evidenceGroups.installations,
-  }, { collapsed: true }).addTo(map);
-
   const current = () => items[position] || null;
   const workspaceId = () => activeWorkspace?.workspace_id || "";
   const workspaceApi = (path) => (
@@ -181,211 +119,8 @@
   const managedReview = () => (
     currentCollection()?.review_policy !== "single"
   );
-  const reviewerStorageKey = () => `salabret-reviewer:${workspaceId()}`;
-  const metadata = (feature) => feature?.properties || {};
-  const itemId = (feature) => metadata(feature)._review_item_id;
-  const propertyList = (value) => (
-    Array.isArray(value) ? value.map(String).join(", ") : value ? String(value) : ""
-  );
-  const modelLabels = {
-    solarseg: "SolarSeg",
-    agademer: "Agademer",
-    deeppvmapper: "DeepPVMapper",
-    owlv2: "OWLv2",
-    owlv2_crop: "OWLv2",
-    groundingdino: "GroundingDINO",
-    groundingdino_crop: "GroundingDINO",
-    yolo_world: "YOLO-World",
-    yolo_world_crop: "YOLO-World",
-    omdet: "OmDet",
-    omdet_crop: "OmDet",
-  };
-  const normalizedReviewModel = (value) => String(value || "")
-    .trim()
-    .toLowerCase()
-    .replace(/_crop$/, "");
-  const reviewModelLabel = (value) => {
-    const model = String(value || "").trim();
-    return modelLabels[normalizedReviewModel(model)] || modelLabels[model] || model;
-  };
-  const propertyValues = (value) => (
-    Array.isArray(value) ? value.map(String) : value ? [String(value)] : []
-  );
-  const modelList = (value) => [...new Map(propertyValues(value).map((model) => [
-    normalizedReviewModel(model),
-    reviewModelLabel(model),
-  ])).values()].join(", ");
-  const segmenterLabel = (value) => {
-    if (!value) return "";
-    if (value === "sam2") return "SAM2";
-    if (value.endsWith("_native")) {
-      const model = value.slice(0, -"_native".length);
-      return `màscara nativa de ${modelLabels[model] || model}`;
-    }
-    return modelLabels[value] || value;
-  };
-  const detectionSummary = (properties) => {
-    const promptModels = propertyValues(
-      properties.proposal_models || properties.prompt_models,
-    );
-    const representativeModel = properties.representative_prompt_model
-      || (promptModels.length === 1 ? promptModels[0] : "");
-    const representativeSegmenter = properties.representative_segmenter
-      || (propertyValues(properties.segmenters).length === 1
-        ? propertyValues(properties.segmenters)[0]
-        : "");
-    const validatorModels = propertyValues(properties.validator_models);
-    const qualityFlags = propertyValues(properties.segmentation_quality_flags);
-    const geometryWarning = qualityFlags.some((flag) => (
-      flag === "low_prompt_overlap" || flag === "mask_exceeds_prompt"
-    ));
-    return [
-      representativeModel || representativeSegmenter
-        ? [
-          representativeModel ? modelList([representativeModel]) : "",
-          representativeSegmenter === "sam2"
-            ? "SAM2"
-            : representativeSegmenter ? "màscara nativa" : "",
-        ].filter(Boolean).join(" · ")
-        : "",
-      geometryWarning ? "geometria fora del prompt" : "",
-      Number(properties.validator_rejected_count || 0) > 0
-        ? `${modelList(validatorModels) || "Un validador"} discrepa`
-        : "",
-    ].filter(Boolean).join(" · ");
-  };
-
-  function legacyModelContributions(
-    properties,
-    maskFeatures = [],
-    detectionFeatures = [],
-  ) {
-    const rows = new Map();
-    const rowFor = (model) => {
-      if (!rows.has(model)) {
-        rows.set(model, {
-          model,
-          roles: new Set(),
-          detection_ids: new Set(),
-          labels: new Set(),
-          scores: new Set(),
-          mask_ids: new Set(),
-          consensus_ids: new Set(),
-          segmenters: new Set(),
-          validator_accepted_count: 0,
-          validator_rejected_count: 0,
-          validator_positive_labels: new Set(),
-          validator_negative_labels: new Set(),
-        });
-      }
-      return rows.get(model);
-    };
-    const sourceMaskIds = new Set(propertyValues(properties.source_mask_ids));
-    const sourceDetectionIds = new Set(
-      propertyValues(properties.source_detection_ids),
-    );
-    const proposalModels = new Set(propertyValues(
-      properties.proposal_models || properties.prompt_models,
-    ));
-    const sourceMasks = maskFeatures.filter((feature) => (
-      sourceMaskIds.has(String(feature.properties?.mask_id || ""))
-    ));
-    sourceMasks.forEach((feature) => {
-      const values = feature.properties || {};
-      const model = values.proposal_model || values.prompt_model;
-      if (!model) return;
-      const row = rowFor(String(model));
-      row.roles.add("proposal");
-      if (values.mask_id) row.mask_ids.add(String(values.mask_id));
-      if (values.consensus_id) row.consensus_ids.add(String(values.consensus_id));
-      if (values.prompt_label) row.labels.add(String(values.prompt_label));
-      if (values.prompt_score !== null && values.prompt_score !== undefined) {
-        row.scores.add(Number(values.prompt_score));
-      }
-      if (values.segmenter) row.segmenters.add(String(values.segmenter));
-    });
-    detectionFeatures.forEach((feature) => {
-      const values = feature.properties || {};
-      const detectionId = String(values.detection_id || "");
-      const validationSourceId = String(
-        values.appearance_validation_source_detection_id || "",
-      );
-      if (!sourceDetectionIds.has(detectionId)
-        && !sourceDetectionIds.has(validationSourceId)) return;
-      const model = String(values.model || "");
-      if (!model) return;
-      const row = rowFor(model);
-      row.detection_ids.add(detectionId);
-      if (values.label) row.labels.add(String(values.label));
-      if (values.score !== null && values.score !== undefined) {
-        row.scores.add(Number(values.score));
-      }
-      const isValidator = values.appearance_validation_accepted !== null
-        && values.appearance_validation_accepted !== undefined;
-      row.roles.add(isValidator
-        ? "validator"
-        : proposalModels.has(model) ? "proposal" : "consensus_support");
-      if (isValidator) {
-        const accepted = values.appearance_validation_accepted === true
-          || values.appearance_validation_accepted === 1
-          || values.appearance_validation_accepted === "True";
-        row[accepted
-          ? "validator_accepted_count"
-          : "validator_rejected_count"] += 1;
-        if (values.appearance_validation_positive_label) {
-          row.validator_positive_labels.add(
-            String(values.appearance_validation_positive_label),
-          );
-        }
-        if (values.appearance_validation_negative_label) {
-          row.validator_negative_labels.add(
-            String(values.appearance_validation_negative_label),
-          );
-        }
-      }
-    });
-    propertyValues(properties.source_models).forEach((model) => {
-      const row = rowFor(model);
-      if (!proposalModels.has(model)) row.roles.add("consensus_support");
-    });
-    propertyValues(properties.validator_models).forEach((model) => {
-      rowFor(model).roles.add("validator");
-    });
-    const representativeModel = properties.representative_prompt_model
-      || (proposalModels.size === 1 ? [...proposalModels][0] : "");
-    if (representativeModel) rowFor(representativeModel).roles.add(
-      "representative_geometry",
-    );
-    const roleOrder = [
-      "representative_geometry", "proposal", "consensus_support", "validator",
-    ];
-    return [...rows.values()].map((row) => ({
-      ...row,
-      roles: [...row.roles].sort(
-        (first, second) => roleOrder.indexOf(first) - roleOrder.indexOf(second),
-      ),
-      detection_ids: [...row.detection_ids].sort(),
-      labels: [...row.labels].sort(),
-      scores: [...row.scores].filter(Number.isFinite).sort((a, b) => b - a),
-      mask_ids: [...row.mask_ids].sort(),
-      consensus_ids: [...row.consensus_ids].sort(),
-      segmenters: [...row.segmenters].sort(),
-      validator_positive_labels: [...row.validator_positive_labels].sort(),
-      validator_negative_labels: [...row.validator_negative_labels].sort(),
-    })).sort((first, second) => first.model.localeCompare(second.model));
-  }
-
-  const reviewModelContributions = (properties) => (
-    Array.isArray(properties.model_contributions)
-      ? properties.model_contributions
-      : legacyModelContributions(properties)
-  );
-  const reviewModelLineage = (properties) => (
-    window.SalabretReviewLogic.maskModelLineage(
-      properties, reviewModelContributions(properties),
-    )
-  );
-
+  const reviewerStore = () => window.SalabretSession?.current && location.pathname === '/review' ? sessionStorage : localStorage;
+  const reviewerStorageKey = () => `salabret-reviewer:${workspaceId()}${location.pathname === '/review' && window.SalabretSession?.current ? ':' + window.SalabretSession.current.id : ''}`;
   function populateModelFilter(preferredModel = ui["model-filter"].value) {
     const models = new Map();
     let hasUnattributedMasks = false;
@@ -415,116 +150,6 @@
       : "all";
   }
 
-  function reviewMaskPopup(feature) {
-    const properties = metadata(feature);
-    const root = document.createElement("article");
-    root.className = "review-mask-popup";
-    const title = document.createElement("h3");
-    title.textContent = properties._review_item_id || "Màscara";
-    root.append(title);
-
-    const geometry = document.createElement("section");
-    geometry.className = "review-mask-popup-geometry";
-    const geometryTitle = document.createElement("h4");
-    geometryTitle.textContent = properties._review_geometry_edited
-      ? "Origen de la geometria automàtica"
-      : "Geometria representativa";
-    const representativeModel = properties.representative_prompt_model;
-    const geometryText = document.createElement("p");
-    geometryText.textContent = representativeModel
-      ? `${segmenterLabel(properties.representative_segmenter) || "Segmentador no registrat"} a partir de la proposta de ${modelList([representativeModel])}.`
-      : "La procedència exacta del representant no està disponible en aquest paquet.";
-    geometry.append(geometryTitle, geometryText);
-    const geometryWarnings = propertyValues(
-      properties.segmentation_quality_flags,
-    );
-    if (geometryWarnings.length) {
-      const warning = document.createElement("small");
-      warning.className = "review-mask-popup-provenance-warning";
-      warning.textContent = "Avís: la màscara SAM2 ix massa de la caixa usada com a prompt.";
-      geometry.append(warning);
-    }
-    root.append(geometry);
-
-    const contributions = reviewModelContributions(properties);
-    if (contributions.length) {
-      const section = document.createElement("section");
-      const heading = document.createElement("h4");
-      heading.textContent = "Lectura per model";
-      const rows = document.createElement("div");
-      rows.className = "review-mask-popup-models";
-      const roleLabels = {
-        representative_geometry: "representant retingut",
-        proposal: "proposta geomètrica",
-        consensus_support: "suport de consens",
-        validator: "validació",
-      };
-      contributions.forEach((contribution) => {
-        const card = document.createElement("article");
-        card.className = `review-mask-popup-model${
-          contribution.roles?.includes("representative_geometry")
-            ? " is-representative"
-            : ""
-        }`;
-        const model = document.createElement("strong");
-        model.textContent = modelLabels[contribution.model] || contribution.model;
-        const roles = document.createElement("span");
-        roles.className = "review-mask-popup-role";
-        roles.textContent = propertyValues(contribution.roles)
-          .map((role) => roleLabels[role] || role).join(" · ");
-        const details = document.createElement("dl");
-        const values = [
-          ["Classe", propertyList(contribution.labels)],
-          ["Score", propertyValues(contribution.scores)
-            .map((score) => Number(score).toFixed(3)).join(", ")],
-          ["Segmentació", propertyValues(contribution.segmenters)
-            .map(segmenterLabel).join(", ")],
-          ["Màscares", propertyList(contribution.mask_ids)],
-          ["Validació", [
-            Number(contribution.validator_accepted_count || 0)
-              ? `${contribution.validator_accepted_count} positives`
-              : "",
-            Number(contribution.validator_rejected_count || 0)
-              ? `${contribution.validator_rejected_count} negatives`
-              : "",
-            propertyList(contribution.validator_positive_labels),
-            propertyList(contribution.validator_negative_labels),
-          ].filter(Boolean).join(" · ")],
-        ].filter(([, value]) => value);
-        values.forEach(([label, value]) => {
-          const term = document.createElement("dt");
-          const description = document.createElement("dd");
-          term.textContent = label;
-          description.textContent = value;
-          details.append(term, description);
-        });
-        card.append(model, roles, details);
-        rows.append(card);
-      });
-      section.append(heading, rows);
-      root.append(section);
-    }
-
-    const consensus = document.createElement("section");
-    consensus.className = "review-mask-popup-consensus";
-    const consensusTitle = document.createElement("h4");
-    consensusTitle.textContent = "Consens automàtic";
-    const consensusText = document.createElement("p");
-    consensusText.textContent = [
-      `Acord: ${automaticGradeLabel(properties.automatic_consensus_grade)}`,
-      `Revisió: ${automaticGradeLabel(automaticReviewGrade(properties))}`,
-      `${Number(properties.accepted_source_count || 0)} fonts acceptades`,
-      `${Number(properties.rejected_source_count || 0)} fonts rebutjades`,
-      modelList(properties.source_models),
-    ].filter(Boolean).join(" · ");
-    const note = document.createElement("small");
-    note.textContent = Number(properties.source_mask_count || 0) > 1
-      ? "La deduplicació conserva un representant; no uneix les geometries font."
-      : "La geometria correspon a una única màscara font.";
-    consensus.append(consensusTitle, consensusText, note);
-    root.append(consensus);
-    return root;
-  }
   const selectedItems = () => items.filter(
     (item) => selectedItemIds.has(itemId(item)),
   );
@@ -586,74 +211,6 @@
         : null;
     });
   }
-  const gradeColors = {
-    green: "#2e7d32",
-    orange: "#e69f00",
-    red: "#c62828",
-  };
-  const automaticReviewGrade = (properties) => {
-    if (properties.automatic_review_grade) {
-      return properties.automatic_review_grade;
-    }
-    const hasQualityWarning = propertyValues(
-      properties.segmentation_quality_flags,
-    ).length > 0;
-    if (properties.automatic_consensus_grade === "green" && (
-      Number(properties.validator_rejected_count || 0) > 0
-      || hasQualityWarning
-    )) return "orange";
-    return properties.automatic_consensus_grade;
-  };
-  const selectionColor = "#00C5FF";
-  const humanReviewColors = {
-    accepted: "#0072B2",
-    removed: "#A7352A",
-    doubt: "#6F4B8B",
-  };
-  const gradeColor = (properties, fallback) => (
-    gradeColors[automaticReviewGrade(properties)] || fallback
-  );
-  const humanReviewStatus = (properties) => {
-    if (properties._review_workflow_policy) {
-      if (properties._review_assignment_state === "assigned") return "pending";
-      return {
-        include: "accepted",
-        remove: "removed",
-        uncertain: "doubt",
-      }[properties._review_own_decision] || "pending";
-    }
-    return properties._review_decision === "remove"
-      ? "removed"
-      : properties.review_follow_up
-      ? "doubt"
-      : properties._review_state === "reviewed"
-      ? "accepted"
-      : "pending";
-  };
-  const humanReviewLabel = (properties) => {
-    if (properties._review_workflow_policy) {
-      if (properties._review_assignment_state === "assigned") {
-        return "Pendent de la teua revisió";
-      }
-      return {
-        include: "Acceptada per tu",
-        remove: "Descartada per tu",
-        uncertain: "Marcada com a dubte per tu",
-      }[properties._review_own_decision] || "Sense tasca oberta per a tu";
-    }
-    return ({
-      removed: "descartada",
-      doubt: `pendent · dubte ${properties.review_follow_up}`,
-      accepted: "acceptada",
-      pending: "pendent",
-    })[humanReviewStatus(properties)];
-  };
-  const automaticGradeLabel = (grade) => ({
-    green: "Confiança alta",
-    orange: "Confiança mitjana",
-    red: "Confiança baixa",
-  })[grade] || "Sense confiança";
-
   function updateAutomaticState(properties) {
     const grade = automaticReviewGrade(properties);
     ui["automatic-state"].textContent = [
@@ -661,21 +218,6 @@
       detectionSummary(properties),
     ].filter(Boolean).join(" · ");
     ui["automatic-state"].className = `state${grade ? ` is-${grade}` : ""}`;
-  }
-
-  function normalizeLegacyAutomaticGrade(feature) {
-    const properties = metadata(feature);
-    if (
-      properties.automatic_consensus_grade !== "red"
-      || properties.automatic_acceptance_rule !== "owlv2_rejected"
-    ) return;
-    const positiveScore = Number(properties.validation_positive_score || 0);
-    const minimumPositiveScore = Number(
-      properties.validation_minimum_positive_score ?? 0.02,
-    );
-    if (positiveScore >= minimumPositiveScore) {
-      properties.automatic_consensus_grade = "orange";
-    }
   }
 
   function matchesFilters(item) {
@@ -756,14 +298,14 @@
     const properties = metadata(feature);
     const active = properties._review_item_id === itemId(current());
     const selected = selectedItemIds.has(properties._review_item_id);
-    const grade = gradeColor(properties, "#7A817D");
+    const grade = gradeColor(properties, maskFill);
     const color = selected ? selectionColor : grade;
     return {
       color,
       weight: active ? 5 : selected ? 3.5 : 1.8,
       opacity: selected ? 1 : 0.78,
       dashArray: null,
-      fillColor: color,
+      fillColor: maskFill,
       fillOpacity: selected ? 0 : 0.14,
       className: active
         ? "review-mask review-mask-active review-mask-selected"
@@ -918,15 +460,18 @@
   }
 
   async function request(url, options = {}) {
+    const sessionHeaders = options.method && options.method !== 'GET' && location.pathname === '/review'
+      ? await window.SalabretSession.headers(ui.project.value) : {};
     const response = await fetch(url, {
+      ...options,
       headers: {
         "Content-Type": "application/json",
+        ...sessionHeaders,
         ...(activeReviewer
           ? { "X-Reviewer-ID": activeReviewer.reviewer_id }
           : {}),
         ...(options.headers || {}),
       },
-      ...options,
     });
     if (!response.ok) {
       const error = await response.json().catch(() => ({ detail: response.statusText }));
@@ -967,7 +512,7 @@
   function populateReviewers(preferredReviewerId = null) {
     const selectedId = preferredReviewerId
       || activeReviewer?.reviewer_id
-      || window.localStorage.getItem(reviewerStorageKey())
+      || reviewerStore().getItem(reviewerStorageKey())
       || "";
     const placeholder = document.createElement("option");
     placeholder.value = "";
@@ -1069,6 +614,7 @@
   }
 
   async function loadWorkflowSummary() {
+    if (!ui['workbench-navigation'].hidden) { window.showReviewCount(workspaceId(), true); window.SalabretFlow.refresh(); }
     if (!collectionId()) return;
     workflowSummary = await request(workspaceApi(
       `/collections/${encodeURIComponent(collectionId())}/workflow`,
@@ -1262,213 +808,6 @@
     }
   });
 
-  function evidenceStyle(layer, feature) {
-    const properties = feature.properties || {};
-    const chipColor = chipColors[
-      (chipColorById.get(properties.chip_id) || 0) % chipColors.length
-    ];
-    const styles = {
-      cadastral_parcels: {
-        color: "#d09a00", weight: 3, dashArray: "10 5",
-        fillColor: "#f2c94c", fillOpacity: 0.08, className: "evidence-parcel",
-      },
-      candidate_buildings: {
-        color: "#fffdf7", weight: 2.4, dashArray: "4 3",
-        fillColor: "#3b3024", fillOpacity: 0.12, className: "evidence-building",
-      },
-      spatial_context: {
-        color: "#6b5ca5", weight: 2.5, dashArray: "6 4",
-        fillColor: "#8c7bc0", fillOpacity: 0.10, className: "evidence-context",
-      },
-      chip_bounds: {
-        color: chipColor, weight: 2.4, dashArray: "8 5",
-        fillColor: chipColor, fillOpacity: 0.14, opacity: 1,
-        className: "evidence-chip",
-      },
-      detections: {
-        color: gradeColor(properties, "#dc7b24"),
-        weight: 2.4,
-        fillOpacity: properties.automatic_consensus_grade ? 0.12 : 0.02,
-        className: "evidence-vector",
-      },
-      consensus: {
-        color: gradeColor(properties, "#315eaa"),
-        weight: 2.4,
-        dashArray: "7 4",
-        fillOpacity: properties.automatic_consensus_grade ? 0.16 : 0.03,
-        className: "evidence-vector",
-      },
-      masks: {
-        color: gradeColor(properties, "#087f8c"), weight: 2.5,
-        fillOpacity: 0.20, className: "evidence-vector",
-      },
-      sample_installations: {
-        color: "#704e9b", weight: 2.5, fillOpacity: 0.10,
-        className: "evidence-vector",
-      },
-      installations: {
-        color: "#f5f2e9", weight: 2.5, dashArray: "3 3",
-        fillColor: "#303b44", fillOpacity: 0.10,
-        className: "evidence-installation",
-      },
-    };
-    if (layer === "proposal_masks") {
-      const status = properties.validation_status;
-      return {
-        color: gradeColor(
-          properties,
-          status === "accepted" ? "#2d8a57" : status === "rejected" ? "#b2483d" : "#8b6f27",
-        ),
-        weight: 2.5,
-        fillOpacity: 0.14,
-        className: "evidence-vector",
-      };
-    }
-    return styles[layer] || { color: "#59636b", weight: 1, fillOpacity: 0.05 };
-  }
-
-  function evidenceLabel(layer, feature) {
-    const properties = feature.properties || {};
-    return [
-      layer,
-      properties.model,
-      properties.label,
-      properties.validation_status,
-      properties.detection_id || properties.mask_id || properties.consensus_id
-        || properties.context_id || properties.building_id
-        || properties.installation_id,
-    ].filter(Boolean).join(" · ");
-  }
-
-  function chipLabel(feature) {
-    return String(feature.properties?.chip_id || "xip")
-      .replace(/^chip-/i, "")
-      .toUpperCase()
-      .replaceAll("-", " ");
-  }
-
-  function evidencePopup(feature) {
-    const list = document.createElement("dl");
-    Object.entries(feature.properties || {}).forEach(([key, value]) => {
-      const term = document.createElement("dt");
-      const description = document.createElement("dd");
-      term.textContent = key;
-      description.textContent = value === null ? "" : String(value);
-      list.append(term, description);
-    });
-    return list;
-  }
-
-  function enrichReviewModelEvidence(item, documents) {
-    const properties = metadata(item);
-    const hasModelContributions = Array.isArray(
-      properties.model_contributions,
-    );
-    const maskFeatures = documents.find(([layer]) => layer === "masks")
-      ?.[1]?.features || [];
-    const detectionFeatures = documents.find(([layer]) => layer === "detections")
-      ?.[1]?.features || [];
-    const representative = maskFeatures.find((feature) => (
-      String(feature.properties?.mask_id || "")
-        === String(properties.representative_mask_id || "")
-    ));
-    if (representative) {
-      const values = representative.properties || {};
-      properties.representative_consensus_id ||= values.consensus_id || null;
-      properties.representative_prompt_model ||=
-        values.proposal_model || values.prompt_model || null;
-      properties.representative_prompt_label ||= values.prompt_label || null;
-      properties.representative_prompt_score ??= values.prompt_score ?? null;
-      properties.representative_segmenter ||= values.segmenter || null;
-      properties.representative_prompt_overlap_fraction ??=
-        values.prompt_overlap_fraction ?? null;
-      properties.representative_mask_to_prompt_area_ratio ??=
-        values.mask_to_prompt_area_ratio ?? null;
-      if (!Array.isArray(properties.segmentation_quality_flags)) {
-        const flags = [];
-        if (
-          properties.representative_segmenter === "sam2"
-          && Number(properties.representative_prompt_overlap_fraction) < 0.75
-        ) flags.push("low_prompt_overlap");
-        if (
-          properties.representative_segmenter === "sam2"
-          && Number(properties.representative_mask_to_prompt_area_ratio) > 1.25
-        ) flags.push("mask_exceeds_prompt");
-        properties.segmentation_quality_flags = flags;
-      }
-    }
-    if (!hasModelContributions) {
-      properties.model_contributions = legacyModelContributions(
-        properties,
-        maskFeatures,
-        detectionFeatures,
-      );
-    }
-  }
-
-  function renderMaskSummary() {
-    const item = current();
-    ui["active-mask-data"].replaceChildren();
-    const properties = metadata(item);
-    const generators = reviewModelLineage(properties);
-    const score = properties.representative_prompt_score;
-    const area = properties.area_m2;
-    const values = item ? {
-      "Model de màscara": properties._review_manually_created
-        ? "Creació manual" : modelList(generators) || "No registrat",
-      Segmentació: properties._review_manually_created ? "Dibuix manual"
-        : segmenterLabel(properties.representative_segmenter)
-          || propertyValues(properties.segmenters).map(segmenterLabel).join(", ")
-          || "No registrada",
-      Àrea: area != null && Number.isFinite(Number(area))
-        ? `${Number(area).toLocaleString("ca", { maximumFractionDigits: 2 })} m²` : "No registrada",
-      "Score proposta": score != null && Number.isFinite(Number(score))
-        ? Number(score).toLocaleString("ca", { maximumFractionDigits: 3 }) : "No registrat",
-      Confiança: automaticGradeLabel(automaticReviewGrade(properties)),
-      Revisió: humanReviewLabel(properties),
-      ID: properties._review_item_id,
-    } : { Estat: "Selecciona una màscara" };
-    Object.entries(values).forEach(([label, value]) => {
-      const row = document.createElement("tr");
-      const heading = document.createElement("th");
-      const cell = document.createElement("td");
-      heading.scope = "row";
-      heading.textContent = label;
-      cell.textContent = value;
-      row.append(heading, cell);
-      ui["active-mask-data"].append(row);
-    });
-  }
-
-  function renderMetadataDetails(properties) {
-    ui.details.replaceChildren();
-    const evidenceValues = Object.fromEntries(
-      Object.entries(properties).filter(([key]) => (
-        !key.startsWith("_review_") && key !== "model_contributions"
-      )),
-    );
-    const detailValues = {
-      ID: properties._review_item_id,
-      Source: properties._review_source_id || "manual",
-      Version: properties._review_version,
-      Reason: properties._review_removal_reason || "",
-      ...(properties._review_workflow_policy ? {
-        Revisor: properties._review_reviewer_name,
-        Ronda: properties._review_round_no,
-        "Estat de la teua tasca": humanReviewLabel(properties),
-        "La teua decisió": properties._review_own_decision || "",
-      } : {}),
-      ...evidenceValues,
-    };
-    Object.entries(detailValues).forEach(([label, value]) => {
-      const term = document.createElement("dt");
-      const description = document.createElement("dd");
-      term.textContent = label;
-      description.textContent = window.SalabretReviewLogic.metadataValue(value);
-      ui.details.append(term, description);
-    });
-  }
-
   async function loadEvidence(item, { fitChips = false } = {}) {
     const requestId = ++evidenceRequest;
     currentChipBounds = null;
@@ -1523,8 +862,8 @@
     });
     if (itemId(current()) === itemId(item)) {
       updateAutomaticState(metadata(item));
-      renderMaskSummary();
-      renderMetadataDetails(metadata(item));
+      renderMaskSummary(ui["active-mask-data"], current());
+      renderMetadataDetails(ui.details, metadata(item));
     }
     const chipDocument = documents.find(([layer]) => layer === "chip_bounds")?.[1];
     chipColorById = new Map(
@@ -1538,12 +877,12 @@
     documents.forEach(([layer, document]) => {
       (document.features || []).forEach(normalizeLegacyAutomaticGrade);
       const vectors = L.geoJSON(document, {
-        style: (feature) => evidenceStyle(layer, feature),
+        style: (feature) => evidenceStyle(layer, feature, chipColorById, {maskFill, contextLine}),
         pointToLayer: (feature, latlng) => layer === "origins"
           ? L.marker(latlng, { icon: originIcon, pane: "originalSeeds" })
           : L.circleMarker(latlng, {
             radius: 6, color: "#171c19", weight: 2,
-            fillColor: "#FFD400", fillOpacity: 0.95,
+            fillColor: layer === 'spatial_context' ? contextLine : seedFill, fillOpacity: 0.95,
           }),
         onEachFeature: (feature, vectorLayer) => {
           const label = evidenceLabel(layer, feature);
@@ -1593,7 +932,7 @@
 
   function render({ moveMap = false, fitChips = false } = {}) {
     const item = current();
-    renderMaskSummary();
+    renderMaskSummary(ui["active-mask-data"], current());
     const pending = items.filter(
       (entry) => managedReview()
         ? metadata(entry)._review_assignment_state === "assigned"
@@ -1647,7 +986,7 @@
          : ""
     }`;
     updateAutomaticState(properties);
-    renderMetadataDetails(properties);
+    renderMetadataDetails(ui.details, properties);
     const bounds = L.geoJSON(item).getBounds();
     if (moveMap && bounds.isValid()) {
       map.panTo(bounds.getCenter(), { animate: false });
@@ -1702,8 +1041,6 @@
     ui["previous-view"].disabled = busy || viewHistory.length === 0 || mode !== null;
     ui.project.disabled = busy || mode !== null;
     ui.collection.disabled = busy || mode !== null;
-    ui["export-reviewed"].disabled = busy || mode !== null
-      || !workspaceId() || !collectionId();
     ui.reviewer.disabled = busy || mode !== null;
     ui["reviewer-name"].disabled = busy || mode !== null;
     ui["reviewer-add"].disabled = busy || mode !== null;
@@ -2307,34 +1644,19 @@
     event.preventDefault();
     goToItem(ui["goto-input"].value);
   });
-  ui["export-reviewed"].addEventListener("click", () => guarded(async () => {
-    const exported = await request(workspaceApi(
-      `/collections/${encodeURIComponent(collectionId())}/export.geojson?reviewed_only=true`,
-    ));
-    const count = exported.features.length;
-    if (!count) {
-      setMessage("Encara no hi ha màscares acceptades amb revisió final per exportar. Amb diversos revisors, cal que tots envien el dictamen de cada màscara.");
-      return;
-    }
-    const blob = new Blob([JSON.stringify(exported, null, 2)], {
-      type: "application/geo+json",
-    });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    const name = `${activeWorkspace?.project_slug || "salabret"}-${collectionId()}-reviewed`;
-    link.href = url;
-    link.download = `${name.replace(/[^a-zA-Z0-9_.-]/g, "-")}.geojson`;
-    document.body.append(link);
-    link.click();
-    link.remove();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-    setMessage(`Exportació preparada: ${count} màscares revisades. Comprova les descàrregues del navegador.`);
-  }, "Comprovant i exportant les màscares revisades…"));
   ui["reviewer-open"].addEventListener("click", () => {
     ui["reviewer-form"].reset();
+    const session = location.pathname === '/review' && window.SalabretSession?.current;
+    if (session) ui['reviewer-name'].value = session.actor === 'Furtiu' ? `Furtiu · ${session.id.slice(0,8)}` : session.actor;
     ui["reviewer-error"].textContent = "";
     ui["reviewer-dialog"].showModal();
     ui["reviewer-name"].focus();
+    if (location.pathname === '/review') {
+      window.SalabretFlow.people(ui.project.value).then(({names}) => {
+        const registered = new Set(reviewers.map(person => person.display_name));
+        document.getElementById('review-name-suggestions').replaceChildren(...names.filter(n=>!registered.has(n)).map(n=>new Option(n,n)));
+      }).catch(() => {});
+    }
   });
   const summaryPreference = "salabret-active-mask-summary";
   function setMaskSummaryVisible(visible) {
@@ -2368,7 +1690,7 @@
       });
       ui["reviewer-name"].value = "";
       await loadReviewers(created.reviewer_id);
-      window.localStorage.setItem(reviewerStorageKey(), created.reviewer_id);
+      reviewerStore().setItem(reviewerStorageKey(), created.reviewer_id);
       await loadWorkflowSummary();
       ui["reviewer-dialog"].close();
       await loadItems();
@@ -2379,12 +1701,12 @@
       (reviewer) => reviewer.reviewer_id === ui.reviewer.value,
     ) || null;
     if (activeReviewer) {
-      window.localStorage.setItem(
+      reviewerStore().setItem(
         reviewerStorageKey(),
         activeReviewer.reviewer_id,
       );
     } else {
-      window.localStorage.removeItem(reviewerStorageKey());
+      reviewerStore().removeItem(reviewerStorageKey());
     }
     await loadGeometryProposals();
     await loadItems();
@@ -2395,7 +1717,7 @@
     await request(workspaceApi(`/reviewers/${encodeURIComponent(reviewerId)}`), {
       method: "DELETE",
     });
-    window.localStorage.removeItem(reviewerStorageKey());
+    reviewerStore().removeItem(reviewerStorageKey());
     activeReviewer = null;
     await loadReviewers();
     await loadWorkflowSummary();
@@ -2420,18 +1742,6 @@
     url.searchParams.delete("workspace");
     window.location.assign(url);
   });
-
-  function updateWorkbenchNavigation(unified) {
-    if (!unified) return;
-    const projectKey = ui.project.value;
-    const encodedProject = encodeURIComponent(projectKey);
-    ui["workbench-navigation"].hidden = false;
-    ui["execution-link"].href = projectKey.startsWith("external:")
-      ? "/segment"
-      : `/segment?project=${encodedProject}`;
-    ui["review-link"].href = `/review?project=${encodedProject}`;
-    ui["analysis-link"].href = `/analysis?project=${encodedProject}`;
-  }
 
   function invalidateMapSizes() {
     window.requestAnimationFrame(() => {
@@ -2461,6 +1771,7 @@
     });
   });
   document.addEventListener("keydown", (event) => {
+    if (document.querySelector('dialog[open], .guide-drawer:popover-open')) return;
     const target = event.target;
     const typing = target.matches("input, textarea, select") || target.isContentEditable;
     if (event.key === "Shift" && !typing && mode === null && !busy) {
@@ -2508,25 +1819,10 @@
     const requestedProject = parameters.get("project");
     const requestedWorkspace = parameters.get("workspace");
     if (unified) {
-      const controlCatalog = await request("/api/control/catalog");
-      workspaceGroups = controlCatalog.projects.map((project) => ({
-        key: project.slug,
-        label: project.name || project.slug,
-        workspaces: project.execution?.reviewable && project.execution?.workspace_id ? [{
-          workspace_id: project.execution.workspace_id,
-          label: project.name || project.slug,
-          project_name: project.name,
-          project_slug: project.slug,
-          run_kind: "project",
-        }] : [],
-      }));
-      controlCatalog.external_workspaces.forEach((workspace) => {
-        workspaceGroups.push({
-          key: `external:${workspace.workspace_id}`,
-          label: workspace.label || workspace.project_name || "Paquet extern",
-          workspaces: [workspace],
-        });
-      });
+      const state = await window.reviewFlowReady;
+      if (!state?.review) { setMessage('No es pot obrir aquesta revisió. Torna a la calada.'); return; }
+      workspaceGroups = [{key:state.project, label:state.project_name, workspaces:[{workspace_id:state.workspace_id}]}];
+      ui['workbench-navigation'].hidden = false;
     } else {
       const standaloneWorkspaces = await request("/api/workspaces");
       workspaceGroups = standaloneWorkspaces.map((workspace) => ({
@@ -2536,7 +1832,7 @@
       }));
       ui["project-label"].textContent = "Paquet de revisió";
     }
-    ui["project-field"].hidden = false;
+    ui["project-field"].hidden = unified;
     invalidateMapSizes();
     ui.project.replaceChildren(...workspaceGroups.map((group) => {
       const option = document.createElement("option");
@@ -2554,7 +1850,6 @@
     if (requestedGroup) ui.project.value = requestedGroup.key;
     const activeGroup = workspaceGroups.find((group) => group.key === ui.project.value);
     activeWorkspace = activeGroup?.workspaces[0] || null;
-    updateWorkbenchNavigation(unified);
     if (!activeWorkspace) {
       setMessage(unified
         ? "Aquest projecte està configurat però encara no té cap resultat revisable. Executa la configuració del projecte."
@@ -2564,7 +1859,8 @@
     }
     const canonicalUrl = new URL(window.location.href);
     canonicalUrl.searchParams.set("project", ui.project.value);
-    canonicalUrl.searchParams.delete("workspace");
+    if (!unified) canonicalUrl.searchParams.delete('workspace');
+    if (!unified) document.getElementById('status-project-name').textContent = activeGroup.label;
     window.history.replaceState(null, "", canonicalUrl);
     await loadReviewers();
     collections = (await request(workspaceApi("/collections")))

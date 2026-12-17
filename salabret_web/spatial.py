@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path, PurePosixPath
 from typing import Any
+import json
+import math
 
 import fiona
 import rasterio
@@ -17,15 +19,58 @@ from .config import InputRoot
 
 _FORMATS = {
     ".gpkg": "GeoPackage",
-    ".shp": "Shapefile",
     ".geojson": "GeoJSON",
-    ".json": "GeoJSON",
-    ".gml": "GML",
-    ".fgb": "FlatGeobuf",
-    ".sqlite": "SQLite",
-    ".kml": "KML",
 }
-_RASTER_FORMATS = {".vrt": "GDAL VRT", ".tif": "GeoTIFF/COG", ".tiff": "GeoTIFF/COG", ".jp2": "JPEG2000"}
+_RASTER_FORMATS = {".vrt": "GDAL VRT"}
+
+
+def _pantena_metadata(path: Path, root: Path) -> dict[str, Any] | None:
+    """Describe the selected local product without opening paths from a manifest."""
+    for folder in path.parents:
+        if not folder.is_relative_to(root):
+            break
+        file = folder / 'PANTENA.json'
+        if file.is_symlink() or not file.is_file():
+            continue
+        try:
+            with file.open('rb') as stream:
+                raw = stream.read(4 * 1024 * 1024 + 1)
+            if len(raw) > 4 * 1024 * 1024:
+                return None
+            doc = json.loads(raw)
+        except (OSError, ValueError, RecursionError):
+            return None
+        if not isinstance(doc, dict):
+            return None
+        product_path = path.relative_to(folder).as_posix()
+        if doc.get('format') == 'pantena-package' and isinstance(doc.get('products'), list):
+            product = next((p for p in doc['products'] if isinstance(p, dict) and p.get('path') == product_path), None)
+            if product is None:
+                continue
+            result = {k: doc[k] for k in ('id', 'provider', 'kind', 'attribution', 'license', 'assembled_at')
+                      if isinstance(doc.get(k), str)}
+            result.update({k: product[k] for k in ('year', 'layer', 'feature_count', 'radiometric_transform')
+                           if isinstance(product.get(k), (int, str))})
+            selection = doc.get('selection')
+            if isinstance(selection, dict) and not selection.get('municipalities') and not selection.get('sheets'):
+                provinces = selection.get('provinces')
+                if isinstance(provinces, list) and provinces and all(isinstance(code, str) for code in provinces):
+                    result['province_codes'] = ', '.join(provinces)
+            statistics = doc.get('statistics')
+            if isinstance(statistics, dict):
+                for key in ('assets', 'payload_bytes'):
+                    value = statistics.get(key)
+                    if type(value) is int and value >= 0:
+                        result[key] = value
+        elif doc.get('format') == 'pantena-review-pilot' and product_path in {'seeds.gpkg', 'parcels.gpkg'}:
+            result = {k: doc[k] for k in ('municipality', 'seed_source', 'imagery', 'parcels') if isinstance(doc.get(k), str)}
+            if isinstance(doc.get('attribution'), list):
+                result['attribution'] = ' · '.join(v for v in doc['attribution'] if isinstance(v, str))
+        else:
+            continue
+        return {**result, 'manifest': file.relative_to(root).as_posix(),
+                'manifest_bytes': len(raw), 'product': product_path}
+    return None
 
 
 class SpatialBrowser:
@@ -35,10 +80,10 @@ class SpatialBrowser:
         self._roots = {root.root_id: root for root in roots}
 
     def roots(self) -> list[dict[str, str]]:
-        """Return public root labels and supported dataset extensions."""
+        """Return chooser labels; compatibility-only roots still resolve saved inputs."""
         return [
             {"id": root.root_id, "label": root.label}
-            for root in self._roots.values()
+            for root in self._roots.values() if root.listed
         ]
 
     def formats(self, kind: str = "vector") -> list[dict[str, object]]:
@@ -114,6 +159,10 @@ class SpatialBrowser:
         formats = self._formats(kind)
         if path.suffix.lower() not in formats:
             raise ValueError("Unsupported spatial dataset format")
+        dataset = {"name": path.name, "format": formats[path.suffix.lower()],
+                   "value": self._configuration_value(path), "root_id": root.root_id,
+                   "path": path.relative_to(root.path).as_posix(), "file_bytes": path.stat().st_size}
+        pantena = _pantena_metadata(path, root.path)
         if kind == "raster":
             try:
                 dependencies = raster_dependencies(path, allowed_roots=tuple(item.path for item in self._roots.values()))
@@ -122,15 +171,16 @@ class SpatialBrowser:
                 raise ValueError(f"Unable to inspect the selected local raster: {error}") from error
             with opened as source:
                 return {
-                    "dataset": {"name": path.name, "format": formats[path.suffix.lower()],
-                                "value": self._configuration_value(path), "root_id": root.root_id,
-                                "path": path.relative_to(root.path).as_posix()},
-                    "layers": [],
+                    "dataset": dataset,
+                    "layers": [], "pantena": pantena,
                     "raster": {"crs": source.crs.to_string() if source.crs else None,
                                "width": source.width, "height": source.height, "bands": source.count,
                                "dtype": list(source.dtypes), "resolution": list(source.res),
                                "resolution_m": source.res[0] if source.crs and source.crs.is_projected and source.crs.linear_units in {"metre", "meter"} else None,
-                               "dependencies": len(dependencies)},
+                               "dependencies": len(dependencies),
+                               **({"source_file_bytes": sum(p.stat().st_size for p in dependencies
+                                                           if p.suffix.lower() != '.vrt')}
+                                  if 'payload_bytes' not in (pantena or {}) else {})},
                 }
         try:
             layer_names = fiona.listlayers(path)
@@ -138,11 +188,22 @@ class SpatialBrowser:
             for layer_name in layer_names:
                 with fiona.open(path, layer=layer_name) as source:
                     crs_value = source.crs_wkt or source.crs
+                    bounds = None
+                    geometry_type = str(source.schema.get('geometry') or '').removeprefix('3D ')
+                    if crs_value and geometry_type in {'Point', 'MultiPoint'} and len(source):
+                        try:
+                            extent = source.bounds
+                            if all(math.isfinite(v) for v in extent):
+                                bounds = list(extent)
+                        except (ValueError, fiona.errors.FionaError):
+                            pass  # The coordinate editor doesn't depend on a layer extent.
                     layers.append(
                         {
                             "name": layer_name,
                             "driver": source.driver,
                             "geometry": source.schema.get("geometry"),
+                            **({'bounds': bounds} if bounds else {}),
+                            "feature_count": len(source),
                             "crs": (
                                 CRS.from_user_input(crs_value).to_string()
                                 if crs_value
@@ -159,14 +220,9 @@ class SpatialBrowser:
         except (OSError, ValueError, fiona.errors.FionaError) as error:
             raise ValueError("Unable to inspect the selected spatial dataset") from error
         return {
-            "dataset": {
-                "name": path.name,
-                "format": _FORMATS[path.suffix.lower()],
-                "value": self._configuration_value(path),
-                "root_id": root.root_id,
-                "path": path.relative_to(root.path).as_posix(),
-            },
+            "dataset": dataset,
             "layers": layers,
+            "pantena": pantena,
         }
 
     def _root(self, root_id: str) -> InputRoot:

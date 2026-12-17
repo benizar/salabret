@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Mapping
+from urllib.parse import urlsplit
 
 import yaml
 
 from salabret_pipeline.transfer import DEFAULT_MAX_BYTES
+from salabret_pipeline.project import validate_project_slug
+from salabret_pipeline.config import load_task_defaults
+from salabret_pipeline.model_catalog import normalize_vocabulary
 
 
 @dataclass(frozen=True)
@@ -18,6 +22,87 @@ class InputRoot:
     root_id: str
     label: str
     path: Path
+    listed: bool = True
+
+
+@dataclass(frozen=True)
+class DraftPreset:
+    """An explicit starting selection in one approved input root, never a saved run."""
+
+    root_id: str
+    name: str
+    slug: str
+    origin: str
+    seeds: str
+    seed_layer: str
+    vrt: str
+    context: str
+    context_layer: str
+    count: int | None
+    proposal_model: str
+    prepare_only: bool
+    edition: Mapping[str, str]
+    description: str = ''
+    vocabulary: Mapping[str, list[str]] = field(default_factory=dict)
+
+    @classmethod
+    def from_mapping(cls, value: object) -> DraftPreset:
+        """Validate the administrator's preset. Paths are confined again at inspection."""
+        item = _mapping(value, 'startup_draft')
+        required = ('root_id', 'name', 'slug', 'origin', 'seeds', 'seed_layer', 'vrt')
+        if any(not isinstance(item.get(k), str) or not item[k].strip() for k in required):
+            raise ValueError(f'Startup draft requires {", ".join(required)}')
+        validate_project_slug(item['slug'])
+        count = item.get('count')
+        if count is not None and (type(count) is not int or count < 1):
+            raise ValueError('Startup draft count must be a positive integer or null (all seeds)')
+        context, layer = item.get('context', ''), item.get('context_layer', '')
+        if not isinstance(layer, str) or bool(context) != bool(layer):
+            raise ValueError('Startup context requires both a file and a layer')
+        for path in (item['seeds'], item['vrt'], context):
+            if (not isinstance(path, str) or Path(path).is_absolute() or '..' in Path(path).parts
+                    or '\\' in path or '://' in path):
+                raise ValueError('Startup input paths must be relative to a named root')
+        mode = item.get('prepare_only', False)
+        if not isinstance(mode, bool):
+            raise ValueError('Startup prepare_only must be a boolean')
+        edition = _mapping(item.get('edition', {}), 'edition')
+        description = item.get('description', '')
+        if not isinstance(description, str):
+            raise ValueError('Startup description must be text')
+        vocabulary = {}
+        if 'vocabulary_preset' in item:
+            name = item['vocabulary_preset']
+            choices = load_task_defaults()['vocabularies']
+            if not isinstance(name, str) or name not in choices:
+                raise ValueError(f'Unknown startup vocabulary preset: {name}')
+            vocabulary = normalize_vocabulary({'vocabulary': choices[name]})
+        return cls(**{k: item[k].strip() for k in required}, count=count, context=context,
+                   context_layer=layer, proposal_model=str(item.get('proposal_model', '')),
+                   prepare_only=mode, description=description, vocabulary=vocabulary, edition={k: str(v) for k, v in edition.items()
+                   if k in ('provider', 'year', 'attribution', 'license') and v is not None})
+
+
+@dataclass(frozen=True)
+class ReferenceMap:
+    """One public WMS GetMap layer offered only by the plan's map picker."""
+
+    label: str
+    url: str
+    layer: str
+    attribution: str
+
+    @classmethod
+    def from_mapping(cls, value: object) -> ReferenceMap:
+        """Require explicit browser-facing layer metadata and an HTTP(S) endpoint."""
+        item = _mapping(value, 'reference_maps entry')
+        keys = ('label', 'url', 'layer', 'attribution')
+        if any(not isinstance(item.get(k), str) or not item[k].strip() for k in keys):
+            raise ValueError('Each reference map needs a label, url, layer and attribution')
+        url = urlsplit(item['url'])
+        if url.scheme not in {'http', 'https'} or not url.hostname or url.username or url.password or url.fragment:
+            raise ValueError('Reference map url must be a public HTTP(S) endpoint')
+        return cls(**{k: item[k].strip() for k in keys})
 
 
 @dataclass(frozen=True)
@@ -34,6 +119,8 @@ class WebConfig:
     input_roots: tuple[InputRoot, ...] = ()
     resource_catalogs: tuple[tuple[str, Path], ...] = ()
     project_transfer_max_bytes: int = DEFAULT_MAX_BYTES
+    startup_drafts: tuple[DraftPreset, ...] = ()
+    reference_maps: tuple[ReferenceMap, ...] = ()
 
 
 def _mapping(value: object, name: str) -> Mapping[str, Any]:
@@ -96,12 +183,17 @@ def load_web_config(path: Path) -> WebConfig:
         if not label:
             raise ValueError(f"Web input root {root_id} requires a label")
         root_path = _resolved(base, root.get("path"), f"input root {root_id}")
+        if root.get('optional') is True and not root_path.exists():
+            continue
         if not root_path.is_dir():
             raise ValueError(f"Web input root {root_id} must be a directory")
         if root_path == Path(root_path.anchor):
             raise ValueError("Web input roots cannot expose a filesystem root")
         root_ids.add(root_id)
-        input_roots.append(InputRoot(root_id, label, root_path))
+        listed = root.get('listed', True)
+        if not isinstance(listed, bool):
+            raise ValueError(f'Input root {root_id}: listed must be boolean')
+        input_roots.append(InputRoot(root_id, label, root_path, listed))
     raw_catalogs = storage.get("resource_catalogs", {})
     if not isinstance(raw_catalogs, Mapping):
         raise ValueError("Web storage resource_catalogs must be a mapping")
@@ -111,6 +203,12 @@ def load_web_config(path: Path) -> WebConfig:
         raise ValueError(
             f"Unsupported web resource catalog: {sorted(unknown_catalogs)[0]}"
         )
+    presets = raw.get('startup_drafts', [])
+    if not isinstance(presets, list):
+        raise ValueError('startup_drafts must be an ordered list')
+    reference_maps = raw.get('reference_maps', [])
+    if not isinstance(reference_maps, list):
+        raise ValueError('reference_maps must be a list')
     return WebConfig(
         host=host,
         port=port,
@@ -127,6 +225,8 @@ def load_web_config(path: Path) -> WebConfig:
         max_parallel_runs=parallel,
         project_transfer_max_bytes=transfer_max_bytes,
         input_roots=tuple(input_roots),
+        startup_drafts=tuple(DraftPreset.from_mapping(item) for item in presets),
+        reference_maps=tuple(ReferenceMap.from_mapping(item) for item in reference_maps),
         resource_catalogs=tuple(
             (
                 kind,

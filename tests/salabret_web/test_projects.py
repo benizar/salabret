@@ -10,7 +10,7 @@ import pytest
 import yaml
 from shapely.geometry import Point, box, mapping
 
-from salabret_pipeline.project import RunSpec
+from salabret_pipeline.project import RunSpec, initialize_project
 from salabret_pipeline.types import Seed
 import salabret_pipeline.config as model_config
 from salabret_web.projects import (
@@ -22,7 +22,6 @@ from salabret_web.projects import (
     preview_project,
     project_descriptor,
     project_execution,
-    update_project,
 )
 
 
@@ -277,10 +276,10 @@ def test_project_persists_balanced_stratified_selection(tmp_path: Path) -> None:
         )
 
 
-def test_update_project_is_atomic_and_marks_existing_result_stale(
+def test_preview_preserves_source_fields_and_identifies_stale_results(
     tmp_path: Path,
 ) -> None:
-    """Editing replaces project.yaml but preserves and invalidates old outputs."""
+    """Legacy preview never replaces the project or results, including when hashes differ."""
     context = create_project(tmp_path / "projects", _payload())
     config = context.config
     config["pipeline"]["imagery"]["published_at"] = "2026-08-25"
@@ -297,7 +296,7 @@ def test_update_project_is_atomic_and_marks_existing_result_stale(
         encoding="utf-8",
     )
 
-    updated = update_project(context, _payload(name="Renamed project"))
+    updated = preview_project(context, _payload(name="Renamed project"))
 
     assert project_descriptor(updated)["name"] == "Renamed project"
     assert updated.pipeline_config["imagery"]["published_at"] == "2026-08-25"
@@ -309,7 +308,7 @@ def test_update_project_is_atomic_and_marks_existing_result_stale(
     assert not list(updated.root.glob(".project-*.yaml"))
 
     with pytest.raises(ValueError, match="slug cannot be changed"):
-        update_project(updated, _payload(slug="different"))
+        preview_project(updated, _payload(slug="different"))
     assert project_descriptor(updated)["name"] == "Renamed project"
 
 
@@ -337,7 +336,12 @@ def test_legacy_project_operator_reads_and_updates_as_canonical_list(
     context = type(context)(context.layout, config)
 
     assert project_descriptor(context)["run"]["operators"] == ["legacy operator"]
-    updated = update_project(
+    assert project_descriptor(context)['team'] == []
+    team_edit = _payload(team=['Arnau', 'Marta'])
+    del team_edit['operators']
+    revised = preview_project(context, team_edit)
+    assert project_descriptor(revised)['team'] == ['Arnau','Marta'] and revised.config['run']['operators'] == ['legacy operator']
+    updated = preview_project(
         context,
         _payload(operators=["first operator", "second operator"]),
     )
@@ -356,7 +360,7 @@ def test_new_project_draft_preflight_leaves_no_project(
     """Validating a new draft does not claim its final project directory."""
     projects_root = tmp_path / "projects"
     monkeypatch.setattr(
-        "salabret_web.projects.load_seed_candidates",
+        "salabret_web.project_services.preflight.load_seed_candidates",
         lambda *_args, **_kwargs: [Seed("seed-1", 1, Point(0, 0))],
     )
 
@@ -394,8 +398,11 @@ def test_clone_project_preserves_configuration_without_managed_outputs(
         "slug": "sample-experiment",
         "name": "Sample experiment",
         "description": "Alternative model settings",
+        "team": [],
     }
-    assert cloned.pipeline_config == context.pipeline_config
+    assert cloned.data_only and cloned.pipeline_config['models'] == []
+    assert cloned.pipeline_config['source'] == context.pipeline_config['source']
+    assert cloned.pipeline_config['imagery'] == context.pipeline_config['imagery']
     assert not (cloned.configured_path("output_dir") / "run.yaml").exists()
 
 
@@ -416,7 +423,7 @@ def test_preflight_reports_selection_pixels_and_vocabulary(
         ),
     )
     monkeypatch.setattr(
-        "salabret_web.projects.load_seed_candidates",
+        "salabret_web.project_services.preflight.load_seed_candidates",
         lambda *_args, **_kwargs: [
             Seed("seed-1", 1, Point(0, 0)),
             Seed("seed-2", 2, Point(1, 1)),
@@ -524,7 +531,7 @@ def test_interrupted_project_is_recoverable_and_never_reviewable(
             encoding="utf-8",
         )
     monkeypatch.setattr(
-        "salabret_web.projects.load_seed_candidates",
+        "salabret_web.project_services.preflight.load_seed_candidates",
         lambda *_args, **_kwargs: [Seed("seed-1", 1, Point(0, 0))],
     )
 
@@ -604,7 +611,7 @@ def test_preflight_validates_local_parcel_path_layer_crs_and_geometry(
             }
         )
     monkeypatch.setattr(
-        "salabret_web.projects.load_seed_candidates",
+        "salabret_web.project_services.preflight.load_seed_candidates",
         lambda *_args, **_kwargs: [Seed("seed-1", 1, Point(1, 1))],
     )
 
@@ -929,7 +936,7 @@ def test_building_acquisition_is_disabled_unless_explicitly_submitted(
     payload = _payload()
     payload.pop("building_source")
 
-    updated = update_project(enabled, payload)
+    updated = preview_project(enabled, payload)
 
     assert updated.pipeline_config["buildings"]["enabled"] is False
 
@@ -939,7 +946,7 @@ def test_delete_project_removes_only_the_managed_directory(tmp_path: Path) -> No
     root = tmp_path / "projects"
     external = tmp_path / "external.gpkg"
     external.write_bytes(b"external")
-    context = create_project(root, _payload(source_path=str(external)))
+    context = initialize_project('new-project', projects_root=root)
     (context.root / "dist" / "result.txt").write_text("result", encoding="utf-8")
 
     delete_project(root, "new-project")

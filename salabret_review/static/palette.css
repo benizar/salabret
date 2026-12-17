@@ -1,0 +1,19 @@
+/* Data colours from the fish, bait and water. Labels can adapt to the desktop
+   theme; geometry fill, orthophoto pixels and review-state meanings stay stable. */
+:root {
+  --fish: #edb353; --fish-ink: #302516; --fish-edge: #845824; --fish-hover: #f4c57e;
+  --seed: #b47736; --ortho: #4899bf; --context: #355a87;
+  --seed-solid: #795027; --ortho-solid: #226787; --context-solid: #355a87;
+  --seed-label: var(--seed-solid); --ortho-label: var(--ortho-solid); --context-label: var(--context-solid);
+}
+:root[data-ui-scheme=dark] {--seed-label:#e2b586; --ortho-label:#86d3ec; --context-label:#abc5ee;}
+:is(.seed-section,[data-source=seeds]) {--source-colour:var(--seed);--source-ink:var(--seed-label);--source-solid:var(--seed-solid);}
+:is(.imagery-section,[data-source=imagery]) {--source-colour:var(--ortho);--source-ink:var(--ortho-label);--source-solid:var(--ortho-solid);}
+:is(.context-section,[data-source=context]) {--source-colour:var(--context);--source-ink:var(--context-label);--source-solid:var(--context-solid);}
+.source-cards > .form-section {border-top:4px solid var(--source-colour);background:color-mix(in srgb,var(--source-colour) 7%,var(--panel));}
+.source-cards h3.heading-with-icon,.source-cards h3.heading-with-icon .ui-icon {color:var(--source-ink);}
+.workbench-window .source-cards .load-input:not(:disabled) {background:var(--source-solid);border-color:var(--source-solid);color:white;}
+.workbench-window .source-cards .load-input:hover:not(:disabled) {background:color-mix(in srgb,var(--source-solid) 83%,black);}
+body :is(.button.primary,.action-button.primary,.tool-ribbon button.primary):not(:disabled) {color:var(--fish-ink);background:var(--fish);border:1px solid var(--fish-edge);}
+body :is(.button.primary,.action-button.primary,.tool-ribbon button.primary):hover:not(:disabled):not(.busy) {color:var(--fish-ink);background:var(--fish-hover);border-color:var(--fish-edge);}
+.action-button.primary .validation-icon :is(circle,path) {stroke:currentColor;}

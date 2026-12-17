@@ -5,6 +5,9 @@ from __future__ import annotations
 from dataclasses import asdict
 from pathlib import Path
 import tempfile
+import shutil
+import sqlite3
+from contextlib import closing
 from threading import Lock
 from typing import Any, Mapping
 
@@ -12,17 +15,22 @@ try:
     from starlette.background import BackgroundTask
     from starlette.concurrency import run_in_threadpool
     from starlette.requests import Request
+    from starlette.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 except ImportError:  # pragma: no cover - dependency-light CLI installations
     pass
 
-from salabret_pipeline.project import ProjectContext, RunSpec, normalize_operators
-from salabret_pipeline.transfer import export_project, import_project
-from salabret_pipeline.config import model_config_paths
+from salabret_pipeline.project import ProjectContext, ProjectLayout, RunSpec, normalize_operators
+from salabret_pipeline.calades import calada_layout, new_calada, project_calades
+from salabret_pipeline.transfer import export_project, import_project, plan_project_archive
+from salabret_pipeline.config import load_task_defaults, model_config_paths
 from salabret_pipeline.model_catalog import list_model_manifests
 from salabret_review import create_catalog_app
 
 from .analysis import workspace_statistics
+from .local_inputs import require_local_inputs, require_local_project
+from .startup import initial_draft
 from .config import WebConfig
+from .device import cuda_available
 from .jobs import JobStore
 from .projects import (
     clone_project,
@@ -35,11 +43,15 @@ from .projects import (
     preview_project,
     project_descriptor,
     project_execution,
-    update_project,
+    has_initial_plan, inference_draft, project_data_locked, save_project_fields, save_inference_plan,
 )
-from .resources import ResourceCatalogStore
 from .runner import JobRunner
 from .spatial import SpatialBrowser
+from .selection import eligible_count
+from salabret_pipeline.activity import ProjectActivity
+from .people import people_directory
+from .workflow import stage_permissions
+from urllib.parse import urlencode
 
 
 _READ_ONLY_EXECUTION_STATES = frozenset(
@@ -67,8 +79,8 @@ def create_web_app(config: WebConfig) -> Any:
     """Create the unified application while preserving reviewer independence."""
     try:
         from fastapi import Body
-        from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
         from fastapi.staticfiles import StaticFiles
+        from .project_activity import SESSION_HEADER, active_session, register_sessions, workspace_action
     except ImportError as error:  # pragma: no cover - optional web dependencies
         raise RuntimeError("FastAPI and uvicorn are required for the web UI") from error
 
@@ -84,7 +96,8 @@ def create_web_app(config: WebConfig) -> Any:
         max_parallel_runs=config.max_parallel_runs,
     )
     spatial_browser = SpatialBrowser(config.input_roots)
-    resource_store = ResourceCatalogStore(dict(config.resource_catalogs))
+    input_roots = tuple(root.path for root in config.input_roots)
+    named_roots = {root.root_id: root.path for root in config.input_roots}
     catalog_cache_lock = Lock()
     catalog_cache: tuple[
         tuple[tuple[str, int, int], ...],
@@ -96,6 +109,8 @@ def create_web_app(config: WebConfig) -> Any:
         paths = [
             *config.projects_root.glob("*/project.yaml"),
             *config.projects_root.glob("*/dist/run.yaml"),
+            *config.projects_root.glob('*/calades/*.yaml'),
+            *config.projects_root.glob('*/dist/calades/*/run.yaml'),
         ]
         revision = []
         for path in sorted(paths):
@@ -124,14 +139,23 @@ def create_web_app(config: WebConfig) -> Any:
     app.state.job_runner = runner
     app.state.web_config = config
     app.state.spatial_browser = spatial_browser
-    app.state.resource_store = resource_store
+
+    def load_plan(slug: str, calada: str = 'inicial') -> ProjectContext:
+        try:
+            return ProjectContext.load(slug, projects_root=config.projects_root, calada_id=calada)
+        except FileNotFoundError as error:
+            raise KeyError(f'No s’ha trobat la calada {calada} del projecte {slug}.') from error
+
+    register_sessions(app,load_plan)
 
     def require_mutable_execution(context: ProjectContext, action: str) -> None:
+        if context.data_only:
+            raise FileExistsError('Desa un pla de calada abans de comprovar-lo o executar-lo.')
         execution = project_execution(context)
         if execution and execution["state"] in _READ_ONLY_EXECUTION_STATES:
             raise FileExistsError(
                 f"Cannot {action} a project with an immutable "
-                f"{execution['state']} execution; duplicate it instead"
+                f"{execution['state']} execution; crea una nova calada al projecte"
             )
 
     @app.exception_handler(KeyError)
@@ -145,21 +169,55 @@ def create_web_app(config: WebConfig) -> Any:
     ) -> JSONResponse:
         return JSONResponse(status_code=409, content={"detail": str(error)})
 
+    @app.exception_handler(FileNotFoundError)
+    async def missing_file_handler(_request: Any, error: FileNotFoundError) -> JSONResponse:
+        return JSONResponse(status_code=422, content={'detail':f'Falta un fitxer necessari: {error}'})
+
     @app.get("/", include_in_schema=False)
     def home() -> RedirectResponse:
-        return RedirectResponse("/segment", status_code=307)
+        return RedirectResponse("/projects", status_code=307)
+
+    def editor_page(project_view: bool) -> HTMLResponse:
+        """Render route identity before first paint; both pages reuse the spatial widgets."""
+        html = (assets / 'segment.html').read_text(encoding='utf-8')
+        for panel in ('project-team', 'seed-selection', 'execution', 'project-library','activity'):
+            html = html.replace(f'@{panel}-panel@', (assets / 'panels' / f'{panel}.html').read_text(encoding='utf-8'))
+        return HTMLResponse(html.replace('@editor@', 'project' if project_view else 'plan')
+                            .replace('@heading@', 'Projecte i dades' if project_view else 'Calada')
+                            .replace('@project-current@', 'aria-current="page"' if project_view else '')
+                            .replace('@plan-current@', '' if project_view else 'aria-current="page"'), headers={'Cache-Control':'no-store'})
 
     @app.get("/segment", include_in_schema=False)
-    def segment_page() -> FileResponse:
-        return FileResponse(assets / "segment.html")
+    def segment_page(project: str = '') -> Any:
+        if not project:
+            return RedirectResponse('/projects', status_code=303)
+        return editor_page(False)
 
     @app.get("/analysis", include_in_schema=False)
     def analysis_page() -> FileResponse:
         return FileResponse(assets / "analysis.html")
 
+    @app.get("/export", include_in_schema=False)
+    def export_page() -> FileResponse:
+        return FileResponse(assets / "export.html")
+
+    @app.get('/projects', include_in_schema=False)
+    def projects_page() -> HTMLResponse:
+        """The data editor and the plan editor share field widgets, not save operations."""
+        return editor_page(True)
+
+    @app.get("/brand.svg", include_in_schema=False)
+    def brand_icon() -> FileResponse:
+        return FileResponse(Path(__file__).resolve().parents[1] / 'res/brand/salabret-dock.svg')
+
     @app.get("/api/control/projects")
     def projects() -> list[dict[str, Any]]:
         return list_project_descriptors(config.projects_root)
+
+    @app.get('/api/control/startup-draft')
+    def startup_draft() -> dict[str, Any] | None:
+        """Suggest local inputs for the landing form without creating a project."""
+        return initial_draft(spatial_browser, config.startup_drafts)
 
     @app.get("/api/control/models")
     def models() -> list[dict[str, object]]:
@@ -169,21 +227,13 @@ def create_web_app(config: WebConfig) -> Any:
     def model_manifests() -> list[dict[str, Any]]:
         return list(list_model_manifests())
 
-    @app.post("/api/control/resource-catalogs/{kind}", status_code=201)
-    def add_resource(
-        kind: str,
-        payload: dict[str, Any] = Body(...),
-    ) -> dict[str, object]:
-        result = resource_store.add(kind, payload)
-        invalidate_catalog_cache()
-        return result
-
     @app.get("/api/control/spatial/roots")
     def spatial_roots() -> dict[str, object]:
         return {
             "roots": spatial_browser.roots(),
             "formats": spatial_browser.formats(),
             "raster_formats": spatial_browser.formats("raster"),
+            "reference_maps": config.reference_maps,
         }
 
     @app.get("/api/control/spatial/entries")
@@ -194,21 +244,35 @@ def create_web_app(config: WebConfig) -> Any:
     def inspect_spatial_dataset(
         payload: dict[str, Any] = Body(...),
     ) -> dict[str, object]:
+        value = str(payload['value']) if payload.get('value') else None
+        if value and payload.get('project_slug') and not value.startswith('repository://') and not Path(value).is_absolute():
+            project = ProjectContext.load(str(payload['project_slug']), projects_root=config.projects_root)
+            value = str(project.resolve_path(value))
         return spatial_browser.inspect(
             kind=str(payload.get("kind", "vector")),
             root_id=str(payload["root_id"]) if payload.get("root_id") else None,
             relative_path=str(payload["path"]) if payload.get("path") else None,
-            value=str(payload["value"]) if payload.get("value") else None,
+            value=value,
         )
 
     @app.post("/api/control/projects", status_code=201)
     def new_project(payload: dict[str, Any] = Body(...)) -> dict[str, Any]:
-        context = create_project(config.projects_root, payload)
+        layout = ProjectLayout(config.projects_root, str(payload.get('slug', '')))
+        require_local_inputs(payload, layout.root, input_roots)
+        starter = next((p for p in config.startup_drafts if p.slug == payload.get('starter')), None)
+        context = create_project(config.projects_root, payload, input_roots=input_roots, data_only=True, starter=starter)
         invalidate_catalog_cache()
-        return project_descriptor(context)
+        return {**project_descriptor(context), 'session':ProjectActivity(context.root).start('create')}
 
     @app.post("/api/control/projects/import", status_code=201)
     async def restore_project(request: Request) -> dict[str, Any]:
+        declared = request.headers.get('content-length')
+        if declared is not None:
+            upload_bytes = int(declared)
+            if upload_bytes > config.project_transfer_max_bytes:
+                raise ValueError('Project upload exceeds the transfer size limit')
+            if upload_bytes > shutil.disk_usage(tempfile.gettempdir()).free:
+                raise ValueError('Espai temporal insuficient per rebre el paquet.')
         with tempfile.TemporaryDirectory(prefix="salabret-upload-") as work:
             path = Path(work) / "project.zip"
             size = 0
@@ -220,82 +284,165 @@ def create_web_app(config: WebConfig) -> Any:
                     stream.write(chunk)
             context = await run_in_threadpool(
                 import_project, path, config.projects_root,
-                max_bytes=config.project_transfer_max_bytes,
+                max_bytes=config.project_transfer_max_bytes, named_roots=named_roots,
             )
         app.state.catalog.refresh()
         invalidate_catalog_cache()
-        return project_descriptor(context)
+        return {**project_descriptor(context), 'session':ProjectActivity(context.root).start('import')}
 
     @app.get("/api/control/projects/{slug}/export")
-    def download_project(slug: str) -> FileResponse:
+    def download_project(slug: str, request: Request, mode: str = 'full') -> FileResponse:
         if store.has_active_job(slug):
             raise FileExistsError("Cannot export a project while it is executing")
         try:
             context = ProjectContext.load(slug, projects_root=config.projects_root)
         except FileNotFoundError as error:
             raise KeyError(f"Project not found: {slug}") from error
+        session = active_session(request,context)
         temporary = tempfile.TemporaryDirectory(prefix="salabret-download-")
         try:
             path = export_project(
                 context, Path(temporary.name) / "project.zip",
-                allowed_input_roots=tuple(root.path for root in config.input_roots),
+                exported_by=(session or {}).get('actor'),
+                allowed_input_roots=input_roots, mode=mode, named_roots=named_roots,
+                max_bytes=config.project_transfer_max_bytes,
             )
         except Exception:
             temporary.cleanup()
             raise
+        if session: ProjectActivity(context.root).record(session,'export','package',ref=mode)
         return FileResponse(
-            path, media_type="application/zip", filename=f"{slug}.salabret.zip",
+            path, media_type="application/zip", filename=f"{slug}.salabret",
             background=BackgroundTask(temporary.cleanup),
         )
 
+    @app.get('/api/control/projects/{slug}/package-estimate')
+    def package_estimate(slug: str, mode: str = 'reference') -> dict[str, Any]:
+        """Estimate the selected snapshot from actual file sizes, without writing or hashing tile data."""
+        context = load_plan(slug)
+        report = plan_project_archive(context, mode=mode, allowed_input_roots=input_roots, named_roots=named_roots).summary()
+        free = shutil.disk_usage(config.projects_root).free
+        return {**report, 'limit_bytes':config.project_transfer_max_bytes, 'free_bytes':free,
+                'fits':report['estimated_bytes'] <= min(free, config.project_transfer_max_bytes)}
+
+    @app.post('/api/control/projects/{slug}/package')
+    def package_project(slug: str, request: Request, payload: dict[str, Any] = Body(...)) -> dict[str, str]:
+        """Keep a uniquely named portable snapshot alongside the project directories."""
+        from uuid import uuid4
+
+        if store.has_active_job(slug):
+            raise FileExistsError('Espera que acabe la calada abans d’empaquetar-la.')
+        context = load_plan(slug)
+        session = active_session(request,context)
+        actor = payload.get('exported_by', (session or {}).get('actor'))
+        if not isinstance(actor, str):
+            raise ValueError('Indica qui exporta el paquet.')
+        mode = payload.get('mode', 'reference')
+        if mode not in ('reference', 'linked', 'area', 'full'):
+            raise ValueError('Tipus de paquet desconegut.')
+        name = f'{context.layout.slug}-{mode}-{uuid4().hex[:12]}.salabret'
+        export_project(context, config.projects_root / name, exported_by=actor,
+                       allowed_input_roots=input_roots, mode=mode, named_roots=named_roots, max_bytes=config.project_transfer_max_bytes)
+        store.remember_package_author(slug, actor.strip())
+        ProjectActivity(context.root).record(session,'export','package',actor=actor.strip(),ref=mode)
+        return {'filename': name, 'location': f'Carpeta de projectes / {name}', 'exported_by': actor.strip()}
+
     @app.get("/api/control/projects/{slug}")
-    def project(slug: str) -> dict[str, Any]:
-        try:
-            context = ProjectContext.load(slug, projects_root=config.projects_root)
-        except FileNotFoundError as error:
-            raise KeyError(f"Project not found: {slug}") from error
-        return project_descriptor(context)
+    def project(slug: str, calada: str = 'inicial') -> dict[str, Any]:
+        return project_descriptor(load_plan(slug, calada))
+
+    @app.post('/api/control/projects/{slug}/verify-inputs')
+    def verify_project_inputs(slug: str, request: Request, calada: str = 'inicial') -> dict[str, Any]:
+        """Explicitly replay only this plan's recorded windows and verify its pinned vectors."""
+        from salabret_pipeline.imagery.receipts import verify_inputs
+        ctx = load_plan(slug, calada)
+        require_local_project(ctx,input_roots)
+        session = active_session(request,ctx)
+        result = verify_inputs(ctx, (*input_roots,ctx.root))
+        if session:
+            action = 'verify' if any(result[key] for key in ('vectors', 'windows', 'inventories')) else 'verify_empty'
+            ProjectActivity(ctx.root).record(session, 'project', action, calada=calada)
+        return result
+
+    @app.post('/api/control/projects/{slug}/calades', status_code=201)
+    def add_calada(slug: str, request: Request, payload: dict[str, Any] = Body(...)) -> dict[str, Any]:
+        """Start another saved plan in the same project, leaving prior results in place."""
+        if store.has_active_job(slug):
+            raise FileExistsError('Espera que acabe la calada en curs.')
+        source = load_plan(slug, str(payload.get('source', 'inicial')))
+        session = active_session(request,source)
+        draft = inference_draft(source, payload['plan']) if 'plan' in payload else source
+        if not draft.config['pipeline'].get('models'):
+            raise ValueError('Selecciona almenys un model de proposta abans de desar el pla.')
+        require_local_project(draft,input_roots)
+        if payload.get('base_sha256', source.config_sha256) != source.config_sha256:
+            raise FileExistsError('Les dades o el pla han canviat. Torna a obrir-los.')
+        result = new_calada(source, str(payload.get('id', '')), payload.get('name', ''), draft=draft)
+        ProjectActivity(source.root).record(session,'plan','save_plan',calada=result.layout.calada_id)
+        invalidate_catalog_cache()
+        return project_descriptor(result)
 
     @app.put("/api/control/projects/{slug}")
     def edit_project(
         slug: str,
+        request: Request,
         payload: dict[str, Any] = Body(...),
+        calada: str = 'inicial',
     ) -> dict[str, Any]:
-        try:
-            context = ProjectContext.load(slug, projects_root=config.projects_root)
-        except FileNotFoundError as error:
-            raise KeyError(f"Project not found: {slug}") from error
+        context = load_plan(slug, calada)
+        session = active_session(request,context)
         if store.has_active_job(slug):
             raise FileExistsError("Cannot edit a project while it is executing")
-        require_mutable_execution(context, "edit")
-        updated = project_descriptor(update_project(context, payload))
+        if calada != 'inicial' or project_data_locked(context):
+            raise FileExistsError('Projecte immutable: ja té calades. Clona el projecte sense calades per modificar les dades.')
+        require_local_inputs(payload, context.root, input_roots)
+        updated = project_descriptor(save_project_fields(context, payload, input_roots))
+        ProjectActivity(context.root).record(session,'project','save_data')
         invalidate_catalog_cache()
         return updated
+
+    @app.put('/api/control/projects/{slug}/calades/{calada}')
+    def edit_plan(slug: str, calada: str, request: Request, payload: dict[str, Any] = Body(...)) -> dict[str, Any]:
+        """Save inference parameters only, and only before this execution is frozen."""
+        context = load_plan(slug, calada)
+        session = active_session(request,context)
+        if store.has_active_job(slug):
+            raise FileExistsError('El projecte té una calada en curs.')
+        require_mutable_execution(context, 'edit')
+        require_local_project(context, input_roots)
+        result = save_inference_plan(context, payload)
+        ProjectActivity(context.root).record(session,'plan','save_plan',calada=calada)
+        invalidate_catalog_cache()
+        return project_descriptor(result)
 
     @app.post("/api/control/projects/{slug}/clone", status_code=201)
     def duplicate_project(
         slug: str,
+        request: Request,
         payload: dict[str, Any] = Body(...),
+        calada: str = 'inicial',
     ) -> dict[str, Any]:
-        try:
-            context = ProjectContext.load(slug, projects_root=config.projects_root)
-        except FileNotFoundError as error:
-            raise KeyError(f"Project not found: {slug}") from error
-        cloned = clone_project(context, config.projects_root, payload)
+        context = load_plan(slug)
+        session = active_session(request,context)
+        cloned = clone_project(context, config.projects_root, payload, input_roots=input_roots)
+        ProjectActivity(context.root).record(session,'project','clone',ref=cloned.project_slug)
         invalidate_catalog_cache()
-        return project_descriptor(cloned)
+        return {**project_descriptor(cloned), 'session':ProjectActivity(cloned.root).start('from_clone')}
 
     @app.delete("/api/control/projects/{slug}", status_code=204)
     def remove_project(
         slug: str,
+        request: Request,
         payload: dict[str, Any] = Body(...),
     ) -> None:
         if str(payload.get("confirmation", "")) != slug:
             raise ValueError("Project deletion requires the exact project slug")
         if store.has_active_job(slug):
             raise FileExistsError("Cannot delete a project while it is executing")
+        if request.headers.get(SESSION_HEADER): active_session(request,load_plan(slug))
         try:
             delete_project(config.projects_root, slug)
+            store.forget_package_authors(slug)
         except FileNotFoundError as error:
             raise KeyError(f"Project not found: {slug}") from error
         app.state.catalog.refresh()
@@ -316,24 +463,22 @@ def create_web_app(config: WebConfig) -> Any:
                 workspace_id = candidate_id
                 break
         execution["workspace_id"] = workspace_id
+        query = urlencode({'project':context.project_slug, 'calada':context.layout.calada_id, 'workspace':workspace_id or ''})
         execution["review_url"] = (
-            f"/review?project={context.project_slug}&workspace={workspace_id}"
+            f"/review?{query}"
             if workspace_id and execution["reviewable"]
             else None
         )
         execution["metrics_url"] = (
-            f"/analysis?project={context.project_slug}&workspace={workspace_id}"
+            f"/analysis?{query}"
             if workspace_id and execution["reviewable"]
             else None
         )
         return execution, workspace_id
 
     @app.get("/api/control/projects/{slug}/execution")
-    def configured_execution(slug: str) -> dict[str, Any] | None:
-        try:
-            context = ProjectContext.load(slug, projects_root=config.projects_root)
-        except FileNotFoundError as error:
-            raise KeyError(f"Project not found: {slug}") from error
+    def configured_execution(slug: str, calada: str = 'inicial') -> dict[str, Any] | None:
+        context = load_plan(slug, calada)
         workspaces = [
             descriptor.as_dict()
             for descriptor in app.state.catalog.list_workspaces()
@@ -355,12 +500,20 @@ def create_web_app(config: WebConfig) -> Any:
                     descriptor["slug"],
                     projects_root=config.projects_root,
                 )
-                execution, workspace_id = execution_payload(context, workspaces)
-                if workspace_id is not None:
-                    matched_workspace_ids.add(workspace_id)
-                elif execution is not None and execution["reviewable"]:
-                    missing_reviewable_workspace = True
-                projects_payload.append({**descriptor, "execution": execution})
+                plans = []
+                for plan in project_calades(context):
+                    if plan is context and not has_initial_plan(context):
+                        continue
+                    execution, workspace_id = execution_payload(plan, workspaces)
+                    if workspace_id is not None:
+                        matched_workspace_ids.add(workspace_id)
+                    elif execution is not None and execution['reviewable']:
+                        missing_reviewable_workspace = True
+                    data = descriptor if plan is context else project_descriptor(plan)
+                    plans.append({**data, 'execution': execution})
+                initial = next((p for p in plans if p['calada_id'] == 'inicial'), {})
+                projects_payload.append({**descriptor, 'execution':initial.get('execution'), 'calades':plans,
+                                         'data_locked':bool(plans or descriptor['has_results'])})
             return (
                 projects_payload,
                 matched_workspace_ids,
@@ -378,8 +531,10 @@ def create_web_app(config: WebConfig) -> Any:
             projects_payload, matched_workspace_ids, _ = project_payloads()
         return {
             "models": model_catalog_descriptors(),
+            "devices": {"cuda_available": cuda_available()},
+            'transfer_limit_bytes': config.project_transfer_max_bytes,
+            'vocabularies':load_task_defaults()['vocabularies'],
             "model_manifests": list(list_model_manifests()),
-            "resource_catalogs": resource_store.catalogs(),
             "projects": projects_payload,
             "external_workspaces": [
                 item
@@ -407,73 +562,216 @@ def create_web_app(config: WebConfig) -> Any:
             catalog_cache = (project_revision, job_revision, payload)
             return payload
 
+    @app.get('/api/control/people')
+    def people(project: str = '') -> dict[str, list[str]]:
+        """Suggestions are local display names, never a new team or an implicit actor."""
+        return people_directory(control_catalog(), app.state.catalog, store, project)
+
+    def flow_state(project: str = '', calada: str = '', workspace: str = '') -> dict[str, Any]:
+        """Resolve an exact project/run pair or an explicitly opened portable result."""
+        catalog = control_catalog()
+        chosen = None
+        project_name = ''
+        external = None
+        for parent in catalog['projects']:
+            for plan in parent['calades']:
+                wid = (plan['execution'] or {}).get('workspace_id')
+                if (project == parent['slug'] and (calada or 'inicial') == plan['calada_id']) or (
+                    not project and workspace and wid == workspace and (not calada or calada == plan['calada_id'])
+                ):
+                    chosen = plan
+                    project_name = parent['name']
+                    break
+            if chosen:
+                break
+        if not chosen and not calada:
+            external = next((w for w in catalog['external_workspaces'] if
+                             project == 'external:' + w['workspace_id'] or not project and workspace == w['workspace_id']), None)
+        key = name = run_id = run_name = ''
+        wid = None
+        reason = 'Obri un projecte i selecciona una calada.'
+        if chosen:
+            key, name, run_id, run_name = chosen['slug'], project_name, chosen['calada_id'], chosen['calada_name']
+            result = chosen['execution'] or {}
+            wid = result.get('workspace_id')
+            reason = '' if result.get('reviewable') else ('Aquesta calada només ha preparat les imatges.' if result.get('prepare_only')
+                     else 'Cal acabar la inferència correctament abans de revisar.')
+            last_job = next((j for j in store.list_jobs(key) if j.request.get('calada_id', 'inicial') == run_id), None)
+            if last_job and last_job.state in {'queued','running','failed','cancelled'}:
+                reason = 'La calada encara no ha acabat correctament.'
+        elif external:
+            wid = external['workspace_id']
+            key, name, run_name = 'external:' + wid, external.get('project_name') or external['label'], external.get('run_id') or 'Paquet de revisió'
+            reason = ''
+        elif project:
+            owner = next((p for p in catalog['projects'] if p['slug'] == project), None)
+            if owner:
+                key, name = owner['slug'], owner['name']
+                reason = 'Obri el projecte i selecciona un pla desat.'
+        if workspace and wid != workspace:
+            reason = 'El resultat no correspon a la calada seleccionada.'
+        phases = stage_permissions(wid, app.state.catalog.workspace_path(wid) if wid else None, reason, store, external=bool(external))
+        query = urlencode({**({'project':key} if key else {}), **({'calada':run_id} if run_id else {})})
+        project_url = '/projects?' + query if key and not external else '/projects?action=projects'
+        return {**phases, 'project':key, 'project_name':name, 'calada':run_id, 'calada_name':run_name,
+                'params':query, 'segment_url': '/segment?' + query if chosen else project_url,
+                'project_url':project_url}
+
+    @app.get('/api/control/workflow')
+    def current_flow(project: str = '', calada: str = '', workspace: str = '') -> dict[str, Any]:
+        return flow_state(project, calada, workspace)
+
+    @app.middleware('http')
+    async def enforce_stage(request: Request, call_next: Any) -> Any:
+        """Guard direct page URLs and workspace operations in the unified app only."""
+        path = request.url.path
+        if path in {'/review', '/analysis', '/export'}:
+            params = request.query_params
+            flow = await run_in_threadpool(flow_state, *(params.get(k, '') for k in ('project','calada','workspace')))
+            stage = path[1:]
+            if not flow[stage]:
+                target = flow['segment_url']
+                if flow['review'] and stage != 'review':
+                    target = ('/analysis?' if stage == 'export' and flow['analysis'] else '/review?') + flow['params']
+                return RedirectResponse(target + '&blocked=' + stage, status_code=303)
+        else:
+            parts = path.split('/')
+            wid = parts[3] if path.startswith('/api/workspaces/') and len(parts) >= 5 else None
+            if len(parts) > 2 and parts[1] == 'api' and parts[2] in {'collections','reviewers','evidence'}:
+                # The standalone review app keeps its API. In the unified app
+                # legacy unscoped calls may address only one unambiguous result.
+                entries = await run_in_threadpool(app.state.catalog.list_workspaces)
+                if len(entries) != 1:
+                    return JSONResponse({'detail':'Selecciona una calada.'}, status_code=409)
+                wid = entries[0].workspace_id
+            if wid:
+                flow = await run_in_threadpool(flow_state, '', '', wid)
+                stage = 'export' if path.endswith('/export.geojson') else 'review'
+                if not flow[stage]:
+                    return JSONResponse({'detail':flow['reasons'][stage]}, status_code=409)
+                action = workspace_action(path,request.method)
+                if action and flow['project'] and not flow['project'].startswith('external:'):
+                    log = ProjectActivity(load_plan(flow['project']).root)
+                    try:
+                        session = await run_in_threadpool(log.current,request.headers.get(SESSION_HEADER))
+                    except FileExistsError as error:
+                        return JSONResponse({'detail':str(error)}, status_code=409)
+                    request.state.session_actor = (session or {}).get('actor')
+                    response = await call_next(request)
+                    if 200 <= response.status_code < 300:
+                        await run_in_threadpool(log.record,session,*action,calada=flow['calada'],
+                                                actor=getattr(request.state,'activity_actor',None))
+                    return response
+        return await call_next(request)
+
+    @app.get('/api/control/analysis-options')
+    def analysis_options() -> list[dict[str, str]]:
+        """Compare only resolved results, including siblings of the current calada."""
+        catalog = control_catalog()
+        candidates = [p['execution']['workspace_id'] for parent in catalog['projects'] for p in parent['calades']
+                      if p['execution'] and p['execution'].get('workspace_id') and p['execution']['reviewable']]
+        candidates.extend(w['workspace_id'] for w in catalog['external_workspaces'])
+        return [{'workspace_id':w, 'label':f"{state['project_name']} · {state['calada_name']}"} for w in candidates
+                if (state := flow_state(workspace=w))['analysis']]
+
     @app.post("/api/control/projects/{slug}/preflight")
     def preflight(
         slug: str,
+        request: Request,
         payload: dict[str, Any] = Body(default={}),
+        calada: str = 'inicial',
     ) -> dict[str, Any]:
-        try:
-            context = ProjectContext.load(slug, projects_root=config.projects_root)
-        except FileNotFoundError as error:
-            raise KeyError(f"Project not found: {slug}") from error
+        context = load_plan(slug, calada)
         require_mutable_execution(context, "preflight")
-        return preflight_project(context, _run_spec(context, payload))
+        require_local_project(context, input_roots)
+        session = active_session(request,context)
+        result = preflight_project(context, _run_spec(context, payload), (*input_roots, context.root))
+        if session: ProjectActivity(context.root).record(session,'plan','check' if result['ready'] else 'check_blocked',calada=calada)
+        return result
+
+    @app.post('/api/control/projects/{slug}/eligible-seeds')
+    def eligible_seeds(slug: str, payload: dict[str, Any] = Body(...), calada: str = 'inicial') -> dict[str, int]:
+        """Read the plan's vector source; this does not preflight, save or launch a job."""
+        return {'count': eligible_count(load_plan(slug, calada), payload, input_roots)}
 
     @app.post("/api/control/projects/{slug}/preflight-draft")
     def preflight_draft(
         slug: str,
+        request: Request,
         payload: dict[str, Any] = Body(...),
+        calada: str = 'inicial',
     ) -> dict[str, Any]:
-        try:
-            context = ProjectContext.load(slug, projects_root=config.projects_root)
-        except FileNotFoundError as error:
-            raise KeyError(f"Project not found: {slug}") from error
+        context = load_plan(slug, calada)
         if store.has_active_job(slug):
             raise FileExistsError("Cannot validate edits while a project is executing")
-        require_mutable_execution(context, "preflight edits for")
-        draft = preview_project(context, payload)
-        return preflight_project(draft, RunSpec.from_config(draft.config))
+        session = active_session(request,context)
+        new_key = payload.get('new_plan') if 'plan' in payload else None
+        if not new_key:
+            require_mutable_execution(context, "preflight edits for")
+        if 'plan' in payload:
+            draft = inference_draft(context, payload['plan'])
+            if new_key:
+                draft = calada_layout(context, str(new_key), 'Esborrany', draft=draft)
+        else:
+            require_local_inputs(payload, context.root, input_roots)
+            draft = preview_project(context, payload)
+        require_local_project(draft, input_roots)
+        result = preflight_project(draft, RunSpec.from_config(draft.config), (*input_roots, context.root))
+        if session: ProjectActivity(context.root).record(session,'plan','check_draft',calada=new_key or calada,
+                                                         ref='Correcte' if result['ready'] else 'Amb incidències')
+        return result
 
     @app.post("/api/control/project-drafts/preflight")
     def preflight_new_draft(
         payload: dict[str, Any] = Body(...),
     ) -> dict[str, Any]:
-        return preflight_new_project_draft(config.projects_root, payload)
+        layout = ProjectLayout(config.projects_root, str(payload.get('slug', '')))
+        require_local_inputs(payload, layout.root, input_roots)
+        return preflight_new_project_draft(config.projects_root, payload, (*input_roots, layout.root))
 
     @app.get("/api/control/jobs")
     def jobs(project_slug: str | None = None) -> list[dict[str, Any]]:
         return [job.as_dict() for job in store.list_jobs(project_slug)]
 
     @app.post("/api/control/jobs", status_code=202)
-    def launch_job(payload: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    def launch_job(request: Request, payload: dict[str, Any] = Body(...)) -> dict[str, Any]:
         slug = str(payload.get("project_slug", "")).strip()
         if not slug:
             raise ValueError("project_slug is required")
-        try:
-            context = ProjectContext.load(slug, projects_root=config.projects_root)
-        except FileNotFoundError as error:
-            raise KeyError(f"Project not found: {slug}") from error
+        calada = str(payload.get('calada_id', 'inicial'))
+        context = load_plan(slug, calada)
         require_mutable_execution(context, "launch")
+        session = active_session(request,context)
+        if session and not ('operators' in payload or 'operator' in payload):
+            payload = {**payload,'operators':[session['actor']]}
+        require_local_project(context, input_roots)
+        if not (payload.get('operators') or payload.get('operator')):
+            raise ValueError('Indica qui executa aquesta calada.')
         spec = _run_spec(context, payload)
-        preflight = preflight_project(context, spec)
+        if not spec.operators:
+            raise ValueError('Indica qui executa aquesta calada.')
+        preflight = preflight_project(context, spec, (*input_roots, context.root))
         if not preflight["ready"]:
             raise ValueError("Project preflight failed")
-        request = asdict(spec)
-        request["all_samples"] = bool(spec.source_fids or spec.count is None)
+        launch = asdict(spec)
+        launch['calada_id'] = calada
+        if session: launch['session_id'] = session['id']
+        launch["all_samples"] = bool(spec.source_fids or spec.count is None)
         job = store.create_job(
             slug,
-            slug,
+            slug if calada == 'inicial' else calada,
             spec.device,
-            request,
+            launch,
             operators=spec.operators,
         )
         try:
             launched = runner.launch(job).as_dict()
-            invalidate_catalog_cache()
-            return launched
         except Exception as error:
             store.finish(job.job_id, "cancelled", error=str(error))
             raise
+        ProjectActivity(context.root).record(session,'run','launch',actor=' · '.join(spec.operators),calada=calada,ref=job.job_id)
+        invalidate_catalog_cache()
+        return launched
 
     @app.get("/api/control/jobs/{job_id}")
     def job(job_id: str) -> dict[str, Any]:
@@ -488,12 +786,41 @@ def create_web_app(config: WebConfig) -> Any:
         return {"log": runner.read_log(job_id)}
 
     @app.post("/api/control/jobs/{job_id}/cancel")
-    def cancel_job(job_id: str) -> dict[str, Any]:
-        return runner.cancel(job_id).as_dict()
+    def cancel_job(job_id: str, request: Request) -> dict[str, Any]:
+        job = store.get_job(job_id)
+        context = load_plan(job.project_slug)
+        session = active_session(request,context)
+        result = runner.cancel(job_id).as_dict()
+        if result['state'] == 'cancelled':
+            ProjectActivity(context.root).record(session,'run','cancel',calada=job.request.get('calada_id','inicial'),ref=job_id)
+        return result
 
     @app.get("/api/control/workspaces/{workspace_id}/statistics")
-    def statistics(workspace_id: str) -> dict[str, Any]:
+    @app.post('/api/control/workspaces/{workspace_id}/statistics')
+    def statistics(workspace_id: str, request: Request) -> dict[str, Any]:
+        state = flow_state(workspace=workspace_id)
+        if not state['analysis']:
+            raise FileExistsError(state['reasons']['analysis'])
         workspace = app.state.catalog.workspace_path(workspace_id)
-        return workspace_statistics(workspace)
+        activity = ProjectActivity(load_plan(state['project']).root) if request.method == 'POST' and not state['project'].startswith('external:') else None
+        session = activity.current(request.headers.get('X-Salabret-Session')) if activity else None
+        result = workspace_statistics(workspace)
+        if request.method == 'POST':
+            after = flow_state(workspace=workspace_id)
+            if not after['analysis'] or after['revision'] != state['revision']:
+                raise FileExistsError('La revisió ha canviat durant l’anàlisi. Torna a calcular-la.')
+            store.record_analysis(workspace_id, after['revision'])
+            if activity: activity.record(session,'analysis','analyse',calada=state['calada'])
+        return result
+
+    @app.get('/api/control/workspaces/{workspace_id}/pending')
+    def pending_masks(workspace_id: str) -> dict[str, int]:
+        """Count masks awaiting a final review across this result's output collections."""
+        workspace = app.state.catalog.workspace_path(workspace_id)
+        with closing(sqlite3.connect(workspace.as_uri() + '?mode=ro', uri=True)) as db:
+            count, = db.execute("""SELECT COUNT(*) FROM gr_items i JOIN gr_collections c
+                ON c.collection_id=i.collection_id WHERE c.purpose='mask_output'
+                AND i.review_state='pending'""").fetchone()
+        return {'pending': count}
 
     return app

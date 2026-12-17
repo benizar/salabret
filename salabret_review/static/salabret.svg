@@ -1,13 +1,18 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
-  <title>Salabret</title>
-  <defs><clipPath id="net"><ellipse cx="19" cy="11" rx="9" ry="6"/></clipPath></defs>
-  <g fill="none" stroke="#00866a" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M12 16 3 29" stroke-width="2.6"/>
-    <g transform="rotate(-35 19 11)">
-      <g clip-path="url(#net)" stroke-width=".8" opacity=".7">
-        <path d="M14 5v12m5-12v12m5-12v12M10 9h18M10 13h18"/>
-      </g>
-      <ellipse cx="19" cy="11" rx="9" ry="6" stroke-width="2"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="1 1 62 62" role="img" aria-label="Salabret">
+  <circle cx="32" cy="32" r="30" fill="#dceef7"/>
+  <clipPath id="water"><circle cx="32" cy="32" r="30"/></clipPath>
+  <clipPath id="far-mesh"><ellipse cx="27" cy="21" rx="17.4" ry="8.5"/></clipPath>
+  <g clip-path="url(#water)"><path d="M0 26q8-5 16 0t16 0 16 0 16 0v38H0z" fill="#4899bf"/><path d="M0 27q8-5 16 0t16 0 16 0 16 0M38 52q4-3 8 0t8 0" fill="none" stroke="#e1f5ff" stroke-width="2"/></g>
+  <g stroke-linejoin="round" stroke-linecap="round">
+    <path d="M8 22Q14 44 31 51Q43 38 46 21Z" fill="#9ac8d8" stroke="#23566b" stroke-width="2.8"/>
+    <path d="M14 30l21 14m-14-13 18 9m-8-12-9 12m17-12L27 45" fill="none" stroke="#286578" stroke-width="2.6"/>
+    <ellipse cx="27" cy="21" rx="19" ry="10" fill="#eaf6fa" stroke="#174e50" stroke-width="3.5"/>
+    <!-- A lighter, curved back face behind the fish; the bag in front stays blue. -->
+    <g clip-path="url(#far-mesh)" fill="none" stroke="#77858a" stroke-width="1.25">
+      <path d="M10 13q3 10 18 18m-8-21q4 10 18 18m-9-19q3 8 16 15"/>
+      <path d="M19 11q-2 9-12 15m24-16q-3 11-16 20m28-18q-4 11-18 20"/>
     </g>
+    <path d="M43 26l13 22" stroke="#513622" stroke-width="6"/><path d="M43 26l13 22" stroke="#c89960" stroke-width="3"/>
+    <path d="m18 23-5-3 1 7 5-2q8 4 15-6-10-4-16 4Z" fill="#edb353" stroke="#244752" stroke-width="1.7"/>
   </g>
 </svg>

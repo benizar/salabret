@@ -1,0 +1,57 @@
+schema_version: 1
+test:
+  id: tarragona-mask-smoke
+  description: Three fixed seeds from the full layer, native PV masks on the local ICGC mosaic.
+project: {slug: salabret, name: Tarragona local mask smoke}
+paths:
+  cache_dir: sandbox/repository-tests/tarragona-mask-smoke-inputs/cache
+  model_cache_dir: sandbox/models
+  output_dir: sandbox/repository-tests
+  test_output_dir: sandbox/repository-tests
+selection:
+  source_fids: [10825, 19903, 11266]
+  strategy: source_order
+run: {run_id: tarragona-mask-smoke, device: auto, prepare_only: false, visual_limit: 1}
+pipeline:
+  source:
+    path: repository://res/data/gpkg/prosumers-tgn-photointerpretation-2024.gpkg
+    layer: pv_installations_2024
+    crs: EPSG:25831
+    file_sha256: 724a2d8d9c5a68ff82e886f5f02f9d6d35586c688376178a233f49e6071433af
+  imagery:
+    provider: ICGC
+    product: Ortofoto Territorial RGB
+    year: 2024
+    attribution: Institut Cartogràfic i Geològic de Catalunya
+    license: CC-BY-4.0
+    source: tarragona-local
+    sources:
+      - type: geotiff_collection
+        name: tarragona-local
+        folders: [/data/pantena/icgc-tarragona-rgb-2024/raster/icgc-ortofoto-territorial-tarragona-rgb-2024.vrt]
+        catalog_path: sandbox/repository-tests/tarragona-mask-smoke-inputs/imagery.sqlite
+    crs: EPSG:25831
+    resolution_m: 0.25
+    context_size_m: 80
+    minimum_coverage: 0.99
+  parcels: {enabled: false}
+  buildings: {enabled: false}
+  spatial_context: {enabled: false}
+  models: [solarseg]
+  model_roles: {proposal: [solarseg], evidence: [], validator: []}
+  model_settings: {solarseg: {image_size_px: 512}}
+  vocabulary: {positive_labels: [], negative_labels: []}
+  proposal_validation: {enabled: false}
+  segmenter: sam2
+  seed_priority: {strategy: none}
+  agreement:
+    strategy: proposal_support
+    min_models: 1
+    iou_threshold: 0.30
+    strong_iou_threshold: 0.45
+    iom_threshold: 0.50
+    max_centroid_distance_m: 8
+    sam_box_padding_fraction: 0.05
+    chip_edge_margin_px: 2
+  visualization: {max_cases: 1, dpi: 120}
+review: {overlap_area_tolerance_m2: 0.0, wms: {}}

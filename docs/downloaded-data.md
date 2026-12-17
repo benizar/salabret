@@ -123,29 +123,28 @@ assumint que el nombre coincideix.
 ## Disc extern, Make i web
 
 ```bash
-make up DATA_ROOT=/disc/dades WEB_CONFIG=salabret-local.yaml
-# La mateixa ruta queda disponible per a les missions i les proves:
-make mission-test PROJECT=exemple DATA_ROOT=/disc/dades
+make dev DATA_ROOT=/disc/dades
+# Per executar al CLI una configuració que usa /data:
+make mission-test PROJECT=exemple DATA_ROOT=/disc/dades SALABRET_DATA_MOUNT=/data
 ```
 
-Make munta `DATA_ROOT` com a lectura en la mateixa ruta absoluta dins del
-contenidor. La configuració web ha d'aprovar explícitament aquest directori:
+La GUI munta `DATA_ROOT` en lectura a `/data`, una arrel aprovada:
 
 ```yaml
 storage:
   input_roots:
     - id: prepared-data
       label: Dades locals preparades
-      path: /disc/dades
+      path: /data
   # La resta de paths i opcions continuen sent els del YAML web complet.
 ```
 
-En «Afig recurs» d'imatgeria, el botó «Selecciona VRT / GeoTIFF / JP2» obri
-l'explorador del servidor dins d'aquestes arrels. Llegeix CRS, GSD i bandes; cal
-completar l'any, producte i atribució a la fitxa. Els GeoPackages s'exploren com
-abans, distingint capes de llavors i capes d'agrupació/extensió. Pantena
-també genera catàlegs `salabret-resources.yaml` del tipus `imagery_sources` o
-`context_sources`, que es poden assignar a `storage.resource_catalogs`.
+«Carrega VRT» obri l'explorador del servidor dins d'aquestes arrels. El CRS,
+la mida de píxel i les bandes provenen de la capçalera. Si el paquet de Pantena
+declara el producte seleccionat a `PANTENA.json`, es llegeixen també les metadades
+de procedència. Les referències del manifest no serveixen per obrir altres fitxers.
+Per als vectors, selecciona explícitament una capa del GeoPackage o GeoJSON. Si
+les parcel·les han de definir l'extensió, indica també l'atribut identificador.
 
 ## WMS i radiometria
 

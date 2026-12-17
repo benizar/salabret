@@ -82,11 +82,11 @@ def _preflight(
     """Run preflight with deterministic in-memory seeds."""
     seed = Seed("seed-1", 1, Point(0, 0))
     monkeypatch.setattr(
-        "salabret_web.projects.load_seed_candidates",
+        "salabret_web.project_services.preflight.load_seed_candidates",
         lambda *_args, **_kwargs: [seed],
     )
     monkeypatch.setattr(
-        "salabret_web.projects.select_seeds",
+        "salabret_web.project_services.preflight.select_seeds",
         lambda *_args, **_kwargs: [seed] * selected_seed_count,
     )
     return preflight_project(context, RunSpec.from_config(context.config))

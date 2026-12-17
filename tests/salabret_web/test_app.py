@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
+import json
+import zipfile
 
 import pytest
 import yaml
@@ -19,7 +21,7 @@ from fastapi.testclient import TestClient
 
 import salabret_web.app as web_app_module
 from salabret_review import GeoPackageReviewRepository, ImportItem, ReviewService
-from salabret_pipeline.project import initialize_project
+from salabret_pipeline.project import ProjectContext, initialize_project
 from salabret_web import WebConfig, create_web_app, load_web_config
 from salabret_web.app import _run_spec
 from salabret_web.config import InputRoot
@@ -42,11 +44,19 @@ def test_web_browses_local_vrt_and_rejects_unapproved_dependencies(tmp_path: Pat
     raster_copy(tile, vrt, driver="VRT")
     with TestClient(create_web_app(config)) as client:
         listed = client.get("/api/control/spatial/entries", params={"root_id": "inputs", "kind": "raster"})
-        assert {item["name"] for item in listed.json()["entries"]} == {"mosaic.vrt", "tile.tif"}
+        assert {item["name"] for item in listed.json()["entries"]} == {"mosaic.vrt"}
         inspected = client.post("/api/control/spatial/inspect", json={"root_id": "inputs", "path": "mosaic.vrt", "kind": "raster"})
         assert inspected.status_code == 200, inspected.text
         assert inspected.json()["raster"]["resolution_m"] == 1
         assert inspected.json()["raster"]["dependencies"] == 2
+        assert inspected.json()['pantena'] is None
+        import json
+        (directory / 'PANTENA.json').write_text(json.dumps({
+            'format': 'pantena-package', 'id': 'local', 'provider': 'fixture',
+            'products': [{'path': 'other.vrt', 'year': 2018}, {'path':'mosaic.vrt', 'year':2024}],
+        }), encoding='utf-8')
+        metadata = client.post('/api/control/spatial/inspect', json={'root_id':'inputs','path':'mosaic.vrt','kind':'raster'}).json()['pantena']
+        assert metadata['year'] == 2024 and metadata['manifest'] == 'PANTENA.json'
         outside = tmp_path / "outside.tif"
         outside.write_bytes(tile.read_bytes())
         raster_copy(outside, directory / "escape.vrt", driver="VRT")
@@ -70,6 +80,33 @@ def _web_config(tmp_path: Path) -> WebConfig:
         max_parallel_runs=1,
         input_roots=(InputRoot("inputs", "Input data", inputs.resolve()),),
     )
+
+
+def test_openapi_exposes_session_and_verification_routes(tmp_path: Path) -> None:
+    """The complete public schema resolves response types without opening a project."""
+    with TestClient(create_web_app(_web_config(tmp_path))) as client:
+        response = client.get('/openapi.json')
+        assert response.status_code == 200
+        paths = response.json()['paths']
+        for endpoint in ('sessions', 'verify-inputs'):
+            assert 'post' in paths[f'/api/control/projects/{{slug}}/{endpoint}']
+
+
+def _job_project(config: WebConfig) -> ProjectContext:
+    """Use a real permitted VRT in tests that mock model preflight and the worker."""
+    import rasterio
+    from rasterio.shutil import copy as raster_copy
+    from rasterio.transform import from_origin
+
+    context = initialize_project('configured', projects_root=config.projects_root)
+    folder = config.input_roots[0].path
+    with rasterio.open(folder / 'tile.tif', 'w', driver='GTiff', width=2, height=2, count=3,
+                       dtype='uint8', crs='EPSG:25831', transform=from_origin(400000, 4600000, 1, 1)):
+        pass
+    raster_copy(folder / 'tile.tif', folder / 'mosaic.vrt', driver='VRT')
+    context.config['pipeline']['imagery']['sources'][0]['folders'] = [str(folder / 'mosaic.vrt')]
+    context.layout.config_path.write_text(yaml.safe_dump(context.config), encoding='utf-8')
+    return context
 
 
 def test_load_web_config_resolves_storage_relative_to_yaml(tmp_path: Path) -> None:
@@ -122,8 +159,8 @@ def test_load_web_config_resolves_storage_relative_to_yaml(tmp_path: Path) -> No
     )
 
 
-def test_web_app_adds_a_reusable_resource(tmp_path: Path) -> None:
-    """The control API writes only the configured typed YAML catalog."""
+def test_web_app_does_not_publish_or_create_resource_catalog_entries(tmp_path: Path) -> None:
+    """Disk selection must not depend on, or modify, legacy YAML catalogs."""
     config = _web_config(tmp_path)
     path = tmp_path / "catalogs" / "seed-sources.yaml"
     config = replace(
@@ -147,14 +184,9 @@ def test_web_app_adds_a_reusable_resource(tmp_path: Path) -> None:
         )
         catalog = client.get("/api/control/catalog").json()
 
-    assert response.status_code == 201
-    assert catalog["resource_catalogs"]["seed_sources"][0]["id"] == (
-        "shared-seeds"
-    )
-    assert catalog["resource_catalogs"]["seed_sources"][0]["catalog_file"] == (
-        "seed-sources.yaml"
-    )
-    assert path.is_file()
+    assert response.status_code == 404
+    assert 'resource_catalogs' not in catalog
+    assert not path.exists()
 
 
 def test_web_app_clones_a_saved_project_for_an_experiment(tmp_path: Path) -> None:
@@ -199,11 +231,18 @@ def test_web_transports_project_and_discovers_restored_reviews(tmp_path: Path) -
     (context.layout.cache_dir / "prepared.tif").write_bytes(b"cached crop")
     with TestClient(create_web_app(source_config)) as client:
         page = client.get("/segment").text
-        assert 'id="export-project"' in page
+        assert 'id="export-project"' not in page
         assert 'id="import-project-form"' in page
         response = client.get("/api/control/projects/portable/export")
         assert response.status_code == 200
-        assert "portable.salabret.zip" in response.headers["content-disposition"]
+        assert "portable.salabret" in response.headers["content-disposition"]
+        assert client.post('/api/control/projects/portable/package', json={'exported_by':' '}).status_code == 422
+        snapshot = client.post('/api/control/projects/portable/package', json={'exported_by':' Júlia '})
+        assert snapshot.status_code == 200, snapshot.text
+        with zipfile.ZipFile(source_config.projects_root / snapshot.json()['filename']) as saved:
+            receipt = json.loads(saved.read('salabret-transfer.json'))['salabret_export']
+            assert receipt['exported_by'] == 'Júlia' and receipt['exported_at']
+        assert 'Júlia' in client.get('/api/control/people?project=portable').json()['participants']
         archive = response.content
 
     destination = replace(
@@ -343,7 +382,8 @@ def test_web_app_serves_all_tools_and_workspace_statistics(tmp_path: Path) -> No
                 "run": {
                     "completed_at": "2026-08-31T12:00:00+00:00",
                     "project_config_sha256": context.config_sha256,
-                }
+                    'prepare_only': False, 'models_requested':['solarseg'],
+                }, 'models':{'solarseg':{'status':'ok'}}, 'segmenter':{'status':'ok'},
             }
         ),
         encoding="utf-8",
@@ -351,42 +391,39 @@ def test_web_app_serves_all_tools_and_workspace_statistics(tmp_path: Path) -> No
     app = create_web_app(config)
 
     with TestClient(app) as client:
-        assert client.get("/", follow_redirects=False).headers["location"] == "/segment"
-        segment = client.get("/segment")
+        assert client.get("/", follow_redirects=False).headers["location"] == "/projects"
+        assert '<h1 class="visually-hidden">Projecte i dades</h1>' in client.get('/projects').text
+        segment = client.get("/segment?project=configured")
         assert segment.status_code == 200
-        assert "Configuració de l’execució" in segment.text
+        assert '<h1 class="visually-hidden">Calada</h1>' in segment.text
         assert "Projectes de segmentació" not in segment.text
-        assert "Configuració</span></a>" in segment.text
+        assert '>Projecte i dades</a>' in segment.text
         assert "Revisió</span></a>" in segment.text
         assert "Anàlisi</span></a>" in segment.text
-        assert "0. Identitat" in segment.text
+        assert 'aria-labelledby="identity-heading"' in segment.text
         assert "Repartir equilibradament per" in segment.text
-        assert "Recurs de llavors" in segment.text
-        assert "Selecciona un recurs" in segment.text
-        assert "Veure detall" in segment.text
-        assert "Afig recurs" in segment.text
-        assert "Afig paquet" in segment.text
+        assert 'id="browse-seeds"' in segment.text and 'id="browse-imagery"' in segment.text
+        assert 'id="seed-resource"' not in segment.text and 'id="imagery-resource"' not in segment.text
+        assert 'id="pantena-preview"' in segment.text
         assert 'id="seed-selection-dialog"' in segment.text
-        assert 'data-seed-count="5"' in segment.text
-        assert 'data-seed-count="10"' in segment.text
+        assert 'name="selection_mode"' in segment.text and 'value="all">Totes les filtrades' in segment.text
         assert 'id="execution-plan-summary"' in segment.text
         assert 'id="execution-estimate"' in segment.text
-        assert 'id="icon-seeds"' in segment.text
-        assert '<circle cx="4.5" cy="7" r="1.6"/>' in segment.text
-        seed_symbol = segment.text.split('id="icon-seeds"', 1)[1].split(
+        assert 'href="/static/workbench.svg#seeds"' in segment.text
+        sprite = client.get('/static/workbench.svg').text
+        seed_symbol = sprite.split('id="seeds"', 1)[1].split(
             "</symbol>", 1
         )[0]
         assert seed_symbol.count("<circle") == 6
         assert "<path" not in seed_symbol
-        assert 'href="#icon-save"' in segment.text
-        assert 'href="#icon-validate"' in segment.text
-        assert 'href="#icon-play"' in segment.text
+        for icon in ('save','validate','play'):
+            assert f'href="/static/workbench.svg#{icon}"' in segment.text
         assert "Aplica la plantilla" not in segment.text
         assert 'id="resource-detail-dialog"' in segment.text
-        assert 'data-add-resource="seed_sources"' in segment.text
+        assert 'data-add-resource=' not in segment.text
         assert "resource-backed-fields" in segment.text
-        assert "Duplica la configuració" in segment.text
-        assert 'id="project-select"' in segment.text
+        assert "Clona el projecte sense calades" in segment.text
+        assert 'id="status-project-name"' in segment.text
         assert 'id="segment-open-review"' in segment.text
         assert 'id="segment-open-analysis"' in segment.text
         assert 'id="project-list"' not in segment.text
@@ -397,30 +434,22 @@ def test_web_app_serves_all_tools_and_workspace_statistics(tmp_path: Path) -> No
             'class="field span-2 context-local context-layer" hidden'
             in segment.text
         )
-        assert (
-            'class="field span-2 context-remote context-layer" hidden'
-            in segment.text
-        )
         assert 'id="stratify-field-select"' in segment.text
         assert 'id="filter-attribute" data-transient' in segment.text
         assert 'id="filter-operator" data-transient' in segment.text
-        assert 'id="run-operators"' in segment.text
-        assert 'id="operator-open"' in segment.text
-        assert 'id="operator-remove"' in segment.text
-        assert 'id="operator-dialog"' in segment.text
+        assert 'id="project-team"' in segment.text
+        assert 'id="team-add"' in segment.text and 'id="team-suggestions"' in segment.text
         assert 'id="filter-boolean-value" data-transient hidden' in segment.text
         assert 'id="context-id-select"' in segment.text
         assert '/web-static/segment.js?v=' in segment.text
-        assert "Servei WFS · agrupació i extensió d’anàlisi" in segment.text
-        assert "Parcel·les locals · agrupació i extensió d’anàlisi" in segment.text
-        assert 'name="building_source"' in segment.text
-        assert "No adquirir edificis" in segment.text
+        assert "Servei WFS" not in segment.text
+        assert 'id="context-role"' in segment.text
         assert "URL WFS cadastral" not in segment.text
         assert "Parcel·les cadastrals INSPIRE" not in segment.text
         assert "https://ovc.catastro.meh.es/INSPIRE/wfsCP.aspx" not in segment.text
-        assert "OGC API Features" in segment.text
+        assert "OGC API Features" not in segment.text
         assert "Predicat llavor" in segment.text
-        assert "Font d’entorn" in segment.text
+        assert "Carrega context" in segment.text
         assert "FIDs interns separats per coma" in segment.text
         for assumed_example in (
             "Municipis",
@@ -434,58 +463,59 @@ def test_web_app_serves_all_tools_and_workspace_statistics(tmp_path: Path) -> No
         assert 'name="source_crs" value="EPSG:25831"' not in segment.text
         assert 'name="imagery_crs" value="EPSG:25831"' not in segment.text
         assert 'name="resolution_m"' in segment.text
-        assert 'id="imagery-resource" required' in segment.text
         assert 'name="chip_size_px"' not in segment.text
         assert 'name="chip_overlap_px"' not in segment.text
-        assert "cache oficial COORD_1K" in segment.text
-        assert "Cada model usa sempre el seu perfil físic" in segment.text
+        assert "COORD_1K" not in segment.text
+        assert 'id="models-heading"' in segment.text
         assert "Retall compartit (px)" not in segment.text
-        assert "Els perfils apareixen en cada targeta" in segment.text
         assert "Cada adaptador redimensiona després" not in segment.text
         assert "Indica la resolució de la font" not in segment.text
         assert "80 m a 0,25 m/px" not in segment.text
         assert "Data / edició" in segment.text
         assert "Validar automàticament" not in segment.text
-        assert "4. Retalls d’inferència" in segment.text
-        assert "5. Proposta especialitzada" in segment.text
-        assert "6. Comparació zero-shot" in segment.text
-        assert "Només aporten evidència" in segment.text
-        assert "objectes buscats amb possibles confusors" in segment.text
+        assert "Retalls d’inferència" in segment.text
+        assert "Models de proposta" in segment.text
+        assert "Comparació zero-shot" in segment.text
+        assert "no generen màscares" in segment.text
+        assert 'id="stage-progress"' in segment.text
         assert "regular rows of photovoltaic panels" not in segment.text
-        assert "7. Execució" in segment.text
+        assert 'id="run-heading"' in segment.text
+        assert 'id="preflight-dialog"' in segment.text
         assert segment.text.index('id="validate-project"') < segment.text.index(
-            'id="save-project"'
+            'id="save-plan"'
         ) < segment.text.index('id="execute-project"')
         assert "Consens entre models" not in segment.text
         zero_shot_section = segment.text.index(
             'class="form-section zero-shot-section"'
         )
-        general_vocabulary = segment.text.index("Vocabulari general")
+        general_vocabulary = segment.text.index("Vocabulari compartit")
         zero_shot_models = segment.text.index('id="zero-shot-models"')
-        assert zero_shot_section < general_vocabulary < zero_shot_models
+        assert zero_shot_section < zero_shot_models < general_vocabulary
         assert 'id="zero-shot-model-summary"' in segment.text
         assert "Excepcions de vocabulari per model" not in segment.text
         assert "Utilitza vocabulari específic" not in segment.text
         assert "Configuració desada al projecte" not in segment.text
         assert 'aria-labelledby="spatial-dialog-title"' in segment.text
         assert '/web-static/segment_logic.js?v=' in segment.text
-        review = client.get("/review")
+        review = client.get("/review?project=configured")
         assert review.status_code == 200
-        analysis = client.get("/analysis")
+        analysis = client.get("/analysis?project=configured")
         assert analysis.status_code == 200
         for page in (segment, review, analysis):
             assert 'class="suite-header"' in page.text
-            assert "Configuració</span></a>" in page.text
+            assert '>Calada</a>' in page.text
             assert "Revisió</span></a>" in page.text
             assert "Anàlisi</span></a>" in page.text
-            assert "Projecte</span>" in page.text
+            assert 'Projecte</span>' in page.text or 'id="status-project-name"' in page.text
         assert 'id="reviewer-field"' in review.text
         assert 'id="reviewer-field"' not in segment.text
         assert 'id="reviewer-field"' not in analysis.text
         assert 'id="review-link"' in review.text
         assert 'class="active" href="/review" aria-current="page"' in review.text
-        assert "Resultat seleccionat" in analysis.text
-        assert "resultat immutable seleccionat" in analysis.text
+        assert "Mètriques de revisió i models" in analysis.text
+        assert 'id="analysis-panes"' in analysis.text
+        assert 'class="tool-ribbon"' in analysis.text and 'class="tool-ribbon"' not in review.text
+        assert 'id="region-picker"' in segment.text and 'id="seed-preview"' not in segment.text
         assert 'class="table-scroll"' in analysis.text
         assert "Confiança automàtica × revisió" in analysis.text
         assert "Consens entre models" in analysis.text
@@ -502,35 +532,33 @@ def test_web_app_serves_all_tools_and_workspace_statistics(tmp_path: Path) -> No
         analysis_script = client.get("/web-static/analysis.js")
         web_styles = client.get("/web-static/web.css")
         assert segment_script.status_code == 200
-        assert "confiança alta, mitjana o baixa" in segment_script.text
+        assert "revisió independent" in client.get('/web-static/panels/run-options.js').text
         assert "function modelVocabularyOverride(model)" not in segment_script.text
         assert "data-vocabulary-override" not in segment_script.text
-        assert "modelInputDescription" in segment_script.text
-        assert "runOperators" in segment_script.text
+        assert "modelInputDescription" in client.get('/web-static/panels/model-controls.js').text
+        assert 'id="launch-actor"' in segment.text
         assert "isReadOnlyExecution" in segment_script.text
         assert "executionEstimatePresentation" in segment_script.text
-        assert "function setIconLabel(element, name, label)" in segment_script.text
-        assert 'log.setAttribute("aria-expanded"' in segment_script.text
-        assert "Tots es mostren encara que no estiguen seleccionats" in segment_script.text
+        assert "./panels/dom.js" in segment_script.text
+        assert 'log.setAttribute("aria-expanded"' in client.get('/web-static/panels/execution-result.js').text
         assert analysis_script.status_code == 200
         assert "activeWorkspace" in analysis_script.text
-        assert "function updateToolNavigation(projectKey, workspaceId = null)" in analysis_script.text
-        assert "project.execution?.reviewable && project.execution?.workspace_id" in analysis_script.text
+        assert 'window.SalabretFlow.open()' in analysis_script.text
+        assert client.get('/api/control/workflow?project=configured').json()['analysis'] is True
         assert "workspaceSelect" not in analysis_script.text
-        assert "Confiança alta" in analysis_script.text
-        assert "Confiança mitjana" in analysis_script.text
-        assert "Confiança baixa" in analysis_script.text
-        assert "function renderConsensus(consensus)" in analysis_script.text
-        assert "Copia el valor complet" in analysis_script.text
-        assert 'const units = ["B", "KiB", "MiB", "GiB", "TiB"]' in analysis_script.text
-        assert "function renderWorkflow(workflow)" in analysis_script.text
-        assert "function renderDurationProjection(projection)" in analysis_script.text
-        assert "T(n) = n × D / N" in analysis_script.text
-        assert "function setIconLabel(element, name, label)" in analysis_script.text
-        assert "(workflow.reviewers || []).forEach" in analysis_script.text
-        assert '.querySelectorAll(".context-fields > *")' in segment_script.text
-        assert "segmentLogic.contextControlVisible" in segment_script.text
-        assert "function selectResource(kind)" in segment_script.text
+        tables = client.get('/web-static/statistics/evidence-tables.js').text
+        widgets = client.get('/web-static/statistics/widgets.js').text
+        duration_panel = client.get('/web-static/statistics/duration.js').text
+        workflow_panel = client.get('/web-static/statistics/review-workflow.js').text
+        assert all(label in tables for label in ('Confiança alta', 'Confiança mitjana', 'Confiança baixa'))
+        assert "function renderConsensus(consensus)" in client.get('/web-static/statistics/consensus.js').text
+        assert "Copia el valor complet" in widgets
+        assert 'const units = ["B", "KiB", "MiB", "GiB", "TiB"]' in widgets
+        assert "function renderWorkflow(workflow)" in workflow_panel
+        assert "function renderDurationProjection(projection)" in duration_panel
+        assert "T(n) = n × D / N" in duration_panel
+        assert "./panels/dom.js" in analysis_script.text
+        assert "(workflow.reviewers || []).forEach" in workflow_panel
         assert "showResourceDetails(kind)" in segment_script.text
         assert "function updateExecutionPlanSummary()" in segment_script.text
         assert 'new URLSearchParams(window.location.search).get("project")' in segment_script.text
@@ -546,21 +574,16 @@ def test_web_app_serves_all_tools_and_workspace_statistics(tmp_path: Path) -> No
         assert web_styles.status_code == 200
         assert ".model-config-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr))" in web_styles.text
         assert ".execution-model-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr))" in web_styles.text
-        assert ".preflight-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr))" in web_styles.text
-        assert ".preflight-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }" in web_styles.text
         assert ".model-config-grid, .execution-model-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }" in web_styles.text
-        assert ".preflight-grid { grid-template-columns: 1fr; }" in web_styles.text
         assert "@media (max-width: 850px)" in web_styles.text
         assert ".suite-project-selector { min-width: 0; width: 100%; flex: 0 0 auto;" in web_styles.text
         assert "@media (prefers-reduced-motion: reduce)" in web_styles.text
         assert client.get("/static/app.js").status_code == 200
         roots = client.get("/api/control/spatial/roots").json()
         assert roots["roots"] == [{"id": "inputs", "label": "Input data"}]
-        assert {item["name"] for item in roots["formats"]} >= {
+        assert {item["name"] for item in roots["formats"]} == {
             "GeoPackage",
-            "Shapefile",
             "GeoJSON",
-            "GML",
         }
         assert [
             project["slug"]
@@ -588,11 +611,7 @@ def test_web_app_serves_all_tools_and_workspace_statistics(tmp_path: Path) -> No
         assert preprocessing["owlv2"]["size_px"] == 960
         control_catalog = client.get("/api/control/catalog").json()
         assert control_catalog["models"] == model_catalog
-        assert control_catalog["resource_catalogs"] == {
-            "seed_sources": [],
-            "imagery_sources": [],
-            "context_sources": [],
-        }
+        assert 'resource_catalogs' not in control_catalog
         assert control_catalog["projects"][0]["slug"] == "configured"
         execution = control_catalog["projects"][0]["execution"]
         assert execution["state"] == "reviewable"
@@ -601,6 +620,7 @@ def test_web_app_serves_all_tools_and_workspace_statistics(tmp_path: Path) -> No
         assert len(control_catalog["external_workspaces"]) == 1
         descriptors = client.get("/api/workspaces").json()
         workspace_id = descriptors[0]["workspace_id"]
+        assert client.get(f'/api/control/workspaces/{workspace_id}/pending').json() == {'pending': 0}
         statistics = client.get(
             f"/api/control/workspaces/{workspace_id}/statistics"
         )
@@ -669,6 +689,8 @@ def test_spatial_api_browses_and_inspects_only_configured_roots(
             "name": "municipalities",
             "driver": "GPKG",
             "geometry": "MultiPoint",
+            "feature_count": 1,
+            "bounds": [1, 2, 1, 2],
             "crs": "EPSG:25831",
             "fields": [
                 {"name": "municipality", "type": "str"},
@@ -716,6 +738,9 @@ def test_spatial_api_derives_crs_from_common_vector_formats(
             json={"root_id": "inputs", "path": source_path.name},
         )
 
+    if suffix in ('.shp', '.gml'):
+        assert response.status_code == 422
+        return
     assert response.status_code == 200
     assert response.json()["layers"][0]["geometry"] == "Point"
     assert response.json()["layers"][0]["crs"] == "EPSG:25831"
@@ -820,7 +845,7 @@ def test_job_api_persists_and_returns_canonical_operator_lists(
 ) -> None:
     """Launch requests, job snapshots, and responses expose every operator."""
     config = _web_config(tmp_path)
-    initialize_project("configured", projects_root=config.projects_root)
+    _job_project(config)
     monkeypatch.setattr(
         "salabret_web.app.preflight_project",
         lambda *_args: {"ready": True, "checks": []},
@@ -833,6 +858,7 @@ def test_job_api_persists_and_returns_canonical_operator_lists(
     )
 
     with TestClient(app) as client:
+        assert client.post('/api/control/jobs', json={'project_slug':'configured'}).status_code == 422
         response = client.post(
             "/api/control/jobs",
             json={
@@ -922,7 +948,7 @@ def test_job_api_launches_recoverable_project_runs(
 ) -> None:
     """Interrupted artifacts can be replaced when relaunching the same project."""
     config = _web_config(tmp_path)
-    context = initialize_project("configured", projects_root=config.projects_root)
+    context = _job_project(config)
     (context.layout.dist_dir / "review.gpkg").write_bytes(b"partial workspace")
     (context.layout.dist_dir / "run.yaml").write_text(
         manifest_content,
@@ -942,14 +968,14 @@ def test_job_api_launches_recoverable_project_runs(
     with TestClient(app) as client:
         response = client.post(
             "/api/control/jobs",
-            json={"project_slug": "configured"},
+            json={"project_slug": "configured", "operators": ["Ada"]},
         )
 
     assert response.status_code == 202
     assert response.json()["state"] == "running"
 
 
-def test_terminal_runs_block_mutation_but_allow_clone_and_delete(
+def test_terminal_runs_block_mutation_and_deletion_but_allow_clone(
     tmp_path: Path,
 ) -> None:
     """Completed, prepared, reviewable, and stale runs are immutable."""
@@ -1021,8 +1047,8 @@ def test_terminal_runs_block_mutation_but_allow_clone_and_delete(
 
     assert cloned.status_code == 201
     assert cloned.json()["slug"] == "completed-copy"
-    assert deleted.status_code == 204
-    assert not contexts["stale"].root.exists()
+    assert deleted.status_code == 409
+    assert contexts["stale"].root.exists()
 
 
 def test_delete_api_requires_exact_slug_and_no_active_execution(
@@ -1056,6 +1082,31 @@ def test_delete_api_requires_exact_slug_and_no_active_execution(
     assert active.status_code == 409
     assert deleted.status_code == 204
     assert not context.root.exists()
+
+
+def test_delete_preserves_even_a_project_test_result(tmp_path: Path) -> None:
+    """The delete API must not rely on the current catalog badge or a production manifest."""
+    config = _web_config(tmp_path)
+    context = initialize_project('pilot', projects_root=config.projects_root)
+    results = context.configured_path('test_output_dir') / 'first-five'
+    results.mkdir(parents=True, exist_ok=True)
+    workspace = results / 'review.gpkg'
+    ReviewService(GeoPackageReviewRepository(workspace)).create_collection('Masks', collection_id='masks', working_crs='EPSG:25831')
+    with TestClient(create_web_app(config)) as client:
+        assert client.get('/api/control/projects/pilot').json()['has_results']
+        assert client.request('DELETE', '/api/control/projects/pilot', json={'confirmation':'pilot'}).status_code == 409
+    assert workspace.is_file()
+
+
+def test_remote_project_can_be_opened_but_not_launched(tmp_path: Path) -> None:
+    """Legacy projects are inspectable; the interactive launch path never acquires WMS."""
+    config = _web_config(tmp_path)
+    initialize_project('legacy', projects_root=config.projects_root, imagery_source='wms')
+    with TestClient(create_web_app(config)) as client:
+        assert client.get('/api/control/projects/legacy').status_code == 200
+        assert client.post('/api/control/projects/legacy/preflight', json={}).status_code == 422
+        assert client.post('/api/control/jobs', json={'project_slug':'legacy'}).status_code == 422
+        assert client.get('/api/control/jobs').json() == []
 
 
 def test_web_serve_uses_yaml_host_and_port(tmp_path: Path, monkeypatch) -> None:

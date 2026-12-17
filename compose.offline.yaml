@@ -1,0 +1,6 @@
+# Explicit opt-in for the local mask smoke; use only the mounted inputs and weights.
+services:
+  segmentation-cpu:
+    network_mode: none
+  segmentation:
+    network_mode: none

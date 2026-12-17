@@ -31,12 +31,21 @@ See the [Make help guide](docs/make-help.md) for both command references.
 
 ## La metàfora del salabre
 
+**Pantena (preparació de dades geoespacials)** prepara el lloc on pescarem:
+per exemple, l'ortofoto, el mosaic VRT i les capes de punts i parcel·les.
+**Salabret (inferència geoespacial guiada per llavors)** hi cerca objectes i
+en proposa màscares. Una **calada (una execució d'inferència, o *run*)** aplica
+uns models amb uns paràmetres concrets a les llavors seleccionades. Per exemple,
+aplicar SolarSeg als cinc punts del pilot de Vila-seca és una calada; provar
+un altre model sobre els mateixos punts és una altra. Cada decisió de revisió
+queda vinculada al resultat de la calada que ha produït la màscara.
+
 Un salabre serveix per pescar. En Salabret, les **llavors són l'esquer**:
 pistes geomètriques que indiquen on val la pena buscar un objecte, sense donar
 per fet que hi siga ni definir-ne el contorn. La **xarxa és el conjunt de
-chips** que cobreix un context amb els perfils físics de cada model. Fer una
-calada és explorar aquest context, proposar objectes, segmentar-los i revisar
-què s'ha recollit.
+chips** que cobreix un context amb els perfils físics de cada model. En una
+calada, els models exploren aquest context, proposen objectes i els segmenten.
+Després, qui revisa decideix quines màscares conserva.
 
 La forma i l'extensió de la cerca es poden adaptar a l'estructura del paisatge.
 Les parcel·les formen part del guiatge geomètric: agrupen llavors d'una mateixa
@@ -76,7 +85,8 @@ projects/<projecte>/
 │   └── orthophotos/          # rasters locals, no versionats
 ├── tests/<test>/test.yaml    # selecció reduïda + overrides
 ├── sandbox/                  # cache i outputs temporals dels tests del projecte
-└── dist/                     # resultat únic, galeria i review.gpkg del projecte
+├── calades/<id>.yaml         # configuració de cada calada posterior
+└── dist/                     # calada inicial; dist/calades/<id>/ per a les posteriors
 
 sandbox/repository-tests/     # outputs dels tests integrals del repositori
 tests/repository/             # configuració versionada d'aquests tests
@@ -108,8 +118,9 @@ preprocessament i recursos. El catàleg descobreix aquests YAML; Python i la web
 no mantenen una llista de checkpoints. Un model nou que reutilitza un adaptador
 existent s'afegeix amb una fitxa; una arquitectura nova necessita també codi
 d'adaptació i proves. Els projectes nous no assumeixen una classe ni seleccionen
-cap generador de propostes. El vocabulari fotovoltaic antic només es conserva
-com a compatibilitat explícita en un YAML de defaults.
+cap generador de propostes. Les plantilles FV poden seleccionar `vocabulary_preset: photovoltaic`
+a `salabret-web.yaml`. Proposen objectes i confusors editables des del catàleg de vocabularis;
+**Crea** i els projectes ja desats conserven el seu propi vocabulari.
 
 **SolarSeg** és el nom local dels pesos
 [`finloop/yolov8s-seg-solar-panels`](https://huggingface.co/finloop/yolov8s-seg-solar-panels),
@@ -140,6 +151,215 @@ resumeix abans d'executar; les caixes es reprojecten sempre a les coordenades
 del retall original.
 
 ## Inici ràpid
+
+Per provar els pesos i obtindre màscares amb pocs recursos, segueix la [prova local de tres llavors](docs/local-mask-trial.md).
+
+**Desenvolupament en Ubuntu amb Wayland:** `make dev` obri la finestra Tauri
+des d'un contenidor i serveix el checkout actual, muntat a `/app`. Repetir
+l'ordre aplica els canvis. `make dev-stop` atura aquesta instància. No cal
+instal·lar el paquet per provar l'aplicació.
+
+**Escriptori Ubuntu (des d'aquest checkout).** `make desktop-install` crea
+l'entrada Salabret al menú d'aplicacions de l'usuari. La icona, o `make desktop`,
+arranca el servei a `127.0.0.1:8010` amb Docker Compose i obri una finestra
+Tauri maximitzada quan està disponible. Requereix WebKitGTK 4.1, Python 3 i Docker amb Compose; el
+llançador continua depenent d'aquest checkout. Els projectes de l'escriptori es
+guarden a `~/Salabret/projects` (`SALABRET_PROJECTS_DIR`) i l'estat del servei
+a `$XDG_DATA_HOME/salabret/runtime` (per defecte `~/.local/share/salabret/runtime`).
+Els projectes i proves existents no es mouen automàticament.
+
+**Distribució Ubuntu.** `make deb` compila la finestra Tauri dins de Docker i
+genera, en amd64, `dist/salabret_0.1.0-9_amd64.deb`.
+Al PC receptor: `sudo apt install ./salabret_0.1.0-9_amd64.deb`. APT resol les
+dependències; `salabret --check` comprova l'accés real a Docker, Compose i Buildx.
+La primera obertura necessita xarxa i espai per construir la imatge. Obri Salabret
+al menú d'aplicacions. Per usar CUDA amb una NVIDIA compatible i NVIDIA Container Toolkit, llança `salabret --gpu`.
+Canvia de mode una vegada acabades les calades. Per retirar-lo, usa `salabret --stop` i `sudo apt remove salabret`.
+Els projectes es conserven. Des del checkout, els equivalents són `make install`,
+`make desktop-check`, `make desktop-stop` i `make uninstall`.
+
+La GUI és una aplicació web local presentada amb el motor WebKitGTK d'Ubuntu.
+La [guia de la interfície](docs/web-ui.md) descriu l’organització per vistes i panells.
+**Projecte i dades** és la pantalla inicial (`/projects`). Ací pots obrir, crear,
+importar o clonar un projecte. **Desa projecte** conserva la identitat, l’equip i
+les fonts i obri **Calada**. En tornar a les dades, el botó diu **Projecte desat** i es reactiva quan edites. Pots canviar també l’ortofoto fins que deses el
+primer pla. A partir d’aleshores totes les dades del projecte són de consulta.
+**Clona sense calades…** crea un projecte editable amb les referències a les fonts,
+sense copiar els píxels, els plans, els resultats ni les decisions. Per a fitxers
+interns de `data/`, el clon enllaça les dades al mateix disc i adapta els descriptors
+VRT; un GeoPackage amb WAL obert continua referenciat a la ubicació original.
+
+**Calada** (`/segment?project=<slug>`) prepara la mostra, els retalls, els models,
+el vocabulari i l’execució sobre les fonts desades. **Nova calada…** obri un
+esborrany. **Desa pla** registra només la configuració; una calada executada queda
+de consulta. El selector **Pla** recupera cada configuració i el seu resultat. Només es pot executar
+una calada alhora per projecte, tant des de la web com del CLI.
+La finestra d’Ubuntu és Tauri/GTK; els controls interiors són HTML/CSS de WebKitGTK,
+no widgets GTK d’Inkscape. **Quant a** mostra la icona i permet
+triar **Del sistema**, **Fosca** o **Clara**. Per defecte tota la interfície segueix
+l’esquema de l’escriptori (en navegador, `prefers-color-scheme`; en la finestra de
+desenvolupament s’hi passa la preferència de GNOME en obrir-la). Canviar-la a **Quant a**
+només afecta Salabret i es conserva si el navegador permet desar preferències.
+L’ortofoto conserva els colors originals. Al peu es veuen el projecte, la calada i els canvis pendents (`*`).
+Les vistes són **Projecte i dades → Calada → Revisió → Anàlisi → Exportació**.
+La navegació és a l’esquerra i **Ajuda** a la dreta. Projecte, Calada, Anàlisi i Exportació tenen
+una cinta d’eines a l’esquerra, els paràmetres al centre i una guia contextual a la dreta.
+En Projecte, **Elimina…** és al peu de la cinta i demana l’identificador del projecte.
+Les tres fonts —llavors, ortofoto i context— es mostren en columnes quan hi ha espai. En finestres
+estretes o baixes **Ajuda** obri un calaix just davall de la barra; el mateix botó el tanca, també amb Esc.
+En escriptori activa o amaga el panell dret. **Quant a** es tanca amb un clic fora del diàleg o amb Esc.
+Arrossega qualsevol punt de la línia divisòria
+per ajustar l’amplada dels panells. Amb el separador enfocat, usa les fletxes, Inici o Fi;
+el doble clic recupera la mida inicial. Les amplades es recorden al navegador. El mapa de Revisió
+només mostra la seua ajuda quan la demanes.
+El número entre parèntesis de **Revisió** compta les màscares pendents de
+decisió final al resultat seleccionat, independentment dels filtres del mapa.
+La inferència ha d’acabar correctament per obrir Revisió; preparar només imatges no l’habilita.
+Anàlisi s’obri quan totes les màscares tenen decisió final i no queden canvis geomètrics pendents.
+Si una inferència vàlida produeix zero màscares, no hi ha res pendent de revisar.
+Cal calcular l’anàlisi de la revisió vigent abans d’exportar el dataset. Una nova decisió invalida
+l’anàlisi anterior. Per traslladar un projecte en qualsevol fase, usa **Projecte i dades → Crea un paquet…**.
+L’esborrany pendent queda a la sessió de la pestanya; recuperar-lo no valida ni executa la calada.
+En Exportació pots desar una instantània `.salabret` (ZIP) a la carpeta de
+projectes, o descarregar les màscares acceptades d'una col·lecció en GeoJSON.
+Indica qui exporta: el nom i l’hora UTC es desen a `salabret_export` del GeoJSON
+o de `salabret-transfer.json` dins del paquet. El GeoPackage de revisió conserva
+el rebut del GeoJSON. Al CLI, `--exported-by` (o `EXPORTED_BY` amb Make) permet
+atribuir l’exportació; els paquets anteriors continuen sent importables.
+En iniciar, **Projecte i dades** mostra un esborrany editable. La plantilla de treball de
+`salabret-web.yaml` usa la capa completa `pv_installations_2024` (19.290 registres) del fitxer
+`salabret-inputs/seeds/prosumers-tgn-photointerpretation-2024.gpkg`, el mosaic provincial ICGC de 2024
+i el parcel·lari de Tarragona de 2026. `count: null` proposa tota la capa. Si falta el disc o una de les fonts,
+es demana que tries les dades. Els extractes de Vila-seca i les mostres sintètiques són per a proves explícites.
+L’arrel opcional de mostres es conserva amb `listed: false` per resoldre fonts ja desades en instal·lacions anteriors.
+El nom i la descripció són editables a **Metadades del projecte**.
+La barra d'estat mostra el nom amb `*` mentre el projecte o els canvis no estiguen desats. Aquesta precàrrega no desa, valida
+ni executa res. **Nou projecte** obri un formulari buit. **Obri projecte…** mostra una taula cercable dels
+projectes locals: nom, descripció, llavors, ortofoto, context i selecció de cada calada. Prem una fila per obrir
+el projecte o el nom d’una calada per anar al pla. **Importa paquet…** verifica el `.salabret` i el restaura
+a `projects/<identificador>/`; un identificador existent no se sobreescriu. Els controls d'execució continuen visibles
+però desactivats després d'executar; només es poden eliminar esborranys sense resultats.
+Per obrir el disc de Pantena: `make dev DATA_ROOT=/ruta/al/disc`. La finestra
+el veu a `/data` en lectura. **Carrega punts**, **Carrega VRT** i **Carrega context**
+obrin fitxers directament, sense catàleg ni serveis remots. El selector mostra
+les capçaleres i l'edició, atribució i llicència de `PANTENA.json` quan correspon
+al fitxer. Si un VRT no té aquesta informació, cal completar-la abans de carregar-lo.
+Cada botó de model activa o desactiva la selecció; ⓘ obri la fitxa sense
+canviar-la. Es mostren tots els models de proposta i d'evidència zero-shot amb adaptador;
+el comptador distingeix «disponibles» de «seleccionats». SAM2 segmenta les propostes
+sense màscara nativa, no és un detector zero-shot més.
+Els pesos dels models seleccionats es carreguen de la memòria cau o es
+descarreguen quan l'adaptador els necessita; instal·lar el programa no els
+descarrega tots. Després de la calada, la configuració es conserva en gris i
+només es pot consultar. L'estat immutable i els errors queden sota Execució.
+En **Metadades del projecte → Persones**, indica la persona que crea el projecte o els noms del seu equip.
+Cada fila només té un nom. Els noms utilitzats en calades, revisions o exportacions locals estan disponibles com a
+suggeriments; els noms registrats al mateix projecte també són visibles quan és de consulta. L’equip explícit
+es desa a `project.team`, i cada operació registra per separat qui la fa.
+
+**Sessió i traçabilitat.** Obrir un projecte des de la biblioteca inicia una sessió **Furtiu**.
+Les fases i les recàrregues de la mateixa pestanya comparteixen sessió. A Projecte pots indicar un àlies
+voluntari, tornar a Furtiu o iniciar una sessió nova. El nom és autodeclarat, no una autenticació.
+`activity.sqlite`, a l’arrel del projecte, conserva l’inici, l’última activitat i el tancament explícit,
+i una fila per operació amb hora UTC, fase, persona efectiva i calada. Tancar el navegador no inventa
+una hora de fi. Les operacions anteriors no canvien de nom. L’historial viatja al paquet sense tokens
+reutilitzables; importar inicia una nova sessió Furtiu. El clon comença un historial propi. Els projectes
+antics no reben activitat retroactiva. Les decisions i versions per màscara continuen a `review.gpkg`;
+el resum general no inclou vots ni notes de les rondes independents. Una sessió no assigna un revisor.
+
+En els projectes locals nous, **Imatges de les calades → Conserva referències i empremtes**
+(`raster_retention: receipts`) materialitza només les finestres de les llavors en un directori temporal.
+Cal espai per a la preparació mentre treballa. Al final queden el manifest, les sortides i la galeria
+si s’ha demanat. **Conserva també els retalls** (`crops`) manté els TIFF; és el comportament dels projectes
+anteriors. `run.yaml` registra els FID, la graella, el VRT contribuent i el SHA-256 dels píxels RGB i la
+màscara de validesa. En VRTs que declaren rectangles de font a resolució nativa, `window_sources` llista
+les peces directes que toquen la finestra amb marge de remostreig; no implica que cada peça aporte píxels vàlids.
+Repetir una finestra de la mateixa edició i remostreig la compara abans de la inferència. Les finestres noves
+obtenen una nova empremta. **Verifica les empremtes** rellegeix les fonts sense usar la memòria cau ni executar models.
+Les calades antigues sense aquesta empremta es mostren com a no verificades. Per CLI:
+
+```bash
+# Per a un projecte que té les fonts a /data dins del contenidor:
+make cli DATA_ROOT=/ruta/al/disc SALABRET_DATA_MOUNT=/data \
+  ARGS="project verify-inputs el-meu-projecte --calada calada-1"
+```
+En **Calada → Regió i mostra…**, pots deixar tota la capa o limitar el pla a un
+rectangle. Arrossega per moure el mapa i usa la roda per fer zoom al cursor, o bé les fletxes i `+`/`−`.
+**Dibuixa un rectangle** (o Maj + arrossegar) marca dos cantons i torna al desplaçament.
+També pots enganxar un únic camp en format **WMS 1.1.1**, per exemple
+`BBOX=349950,4549950,350050,4550050&SRS=EPSG:25831`. Una llista de quatre nombres sense SRS
+usa el CRS de les llavors indicat al formulari; no s’hi aplica l’ordre d’eixos de WMS 1.3.0.
+**Totes les filtrades (N)** compta punts vàlids de la font que compleixen la regió i els filtres,
+no totes les files del fitxer. Si actives un fons WMS,
+el navegador demana al proveïdor només la vista mostrada. **Sense WMS** permet
+treballar fora de línia. Els fons es configuren a `reference_maps` de `salabret-web.yaml`
+(serveis GetMap 1.1.1); la inferència continua usant l’ortofoto del projecte.
+
+Exemple de selecció en un fitxer de pla `calades/<id>.yaml`:
+
+```yaml
+selection:
+  region: {crs: 'EPSG:25831', bbox: [349950, 4549950, 350050, 4550050]}
+  count: 5
+  strategy: random
+  random_seed: 42
+```
+
+`bbox` segueix l’ordre **xmin, ymin, xmax, ymax** en el CRS indicat. Els punts
+del límit hi entren. Primer es restringeixen els candidats per regió i atributs;
+després es prenen tots, uns FID explícits o fins al nombre demanat. La mateixa
+llavor aleatòria repeteix la mostra sobre les mateixes dades. Un FID no elegible
+o una regió sense candidats dona un error de comprovació. Omet `region` (o usa
+`null`) per tornar a tota la capa. La regió queda al pla i al `run.yaml` de la
+calada; la còpia de zona usa les finestres dels punts seleccionats, amb el context complet.
+**Fonts del projecte** distingeix la mida del fitxer VRT i el volum del paquet
+que declara Pantena. Sense manifest, mostra la mida dels fitxers font locals.
+Per a vectors, **Fitxer seleccionat** és la mida del fitxer, i el recompte correspon a la capa triada.
+Al disc de Pantena, el parcel·lari provincial és `pantena/cadastral-parcels-tarragona-2026/context.gpkg`, capa `context_units`.
+Els projectes que referencien `salabret-inputs/pilots/vila-seca-2024/parcels.gpkg` usen l’extracte del pilot.
+Si vols passar un d’aquests projectes al provincial, tria **Carrega context…**; si ja té plans, fes-ho en un clon sense calades.
+Al bloc **Execució**, **Preparació i inferència** prepara les imatges i aplica els models en una sola calada.
+**Prova: només preparació** serveix per inspeccionar els xips sense carregar els pesos. És opcional i tanca
+la calada sense màscares; si després vols fer inferència, desa un pla nou. **Galeria de control** permet
+activar les fitxes HTML i ajustar-ne el màxim en la mateixa línia. Desactivar-la equival a `run.visual_limit: 0`;
+el límit només afecta `qa/index.html` de la calada, no la selecció de llavors. **Comprova el pla** verifica les entrades,
+la selecció, els models, el dispositiu i el destí sense desar ni iniciar inferència. Si has comprovat
+l'esborrany, Salabret torna a comprovar la còpia desada. **Executa** només
+s'habilita amb la configuració desada i validada i demana qui llança la calada.
+Si el servidor no té GPU CUDA disponible, es mostra CPU sense demanar cap tria.
+Un pla anterior que demane explícitament CUDA es pot adaptar a CPU abans de desar-lo.
+**Desa pla** et porta al bloc d’execució; no avança a Revisió ni executa la inferència.
+El nom efectiu queda al job i a `run.operators` del resultat. Durant l'execució, la barra mostra
+les fases acabades i la tasca actual; no estima percentatge de temps ni de memòria.
+«Informe» mostra els
+errors, els avisos i l'estimació sense desplaçar el formulari. En cas d'error,
+«Revisa» et du al control corresponent. Una edició invalida l'informe anterior.
+
+`make test` verifica l'API i la lògica del frontend; `make test-gui` recorre
+la preparació, la validació, el desament, l'execució en mode **només preparació**,
+la consulta immutable i el clon amb un GeoPackage i un VRT de prova. S'executa
+en Chromium sense pantalla, contra un servei i projectes temporals. Les captures
+de la calada en cinc amplades (320–1920 px) queden a `sandbox/captures/calada/`.
+
+Per executar mòduls separats: `make test-inference`, `make test-analysis` i
+`make test-export`. `make captures PROJECT=<slug>` arranca un backend temporal i
+Chromium sense pantalla, sense publicar ports ni connectar-se a X11 o Wayland. Navega
+pel resultat i desa captures temporals de Chromium en dues mides a `sandbox/captures/`.
+Per capturar un resultat de prova extern, passa també `WORKSPACE=<workspace_id>`.
+Cal una col·lecció revisable per al recorregut complet. `make captures OPENING_ONLY=1`
+captura l'esborrany d'inici, sense desar-lo ni necessitar cap execució prèvia.
+Les captures no prenen decisions de revisió.
+
+La font gràfica és `res/brand/salabret-dock.svg`. `make logos` genera les
+còpies SVG i PNG (32–256 px; requereix Inkscape per construir). El llançador
+d'Ubuntu i la finestra Tauri usen el mateix PNG de 128 px.
+
+**Model de treball de `.salabret`.** La unitat que s'entrega al company és el projecte:
+GeoPackages, calades identificades i retalls d'imatge utilitzats. Cada
+calada (execució) ha de fixar la configuració efectiva, selecció de llavors, procedència
+de les imatges, versions dels pesos, resultats i estat d'execució. Cada decisió
+humana ha d'identificar l'execució i la màscara, sense canviar la inferència
+original. `sandbox/tests` és per a proves. Obri els paquets amb **Importa**.
 
 Les operacions habituals es fan amb **Make**. Docker queda encapsulat darrere
 dels objectius; cal tenir Make i Docker amb Compose disponibles.
@@ -217,26 +437,30 @@ base de dades de jobs, directori de logs i concurrència. L'explorador només
 pot navegar les arrels `storage.input_roots` i retorna identificadors d'arrel
 més rutes relatives; rebutja `..`, symlinks i qualsevol ruta fora d'aquestes
 arrels. Les tres vistes comparteixen el mateix
-servidor: `/segment`, `/review` i `/analysis`. `review serve` continua sent una
+servidor: `/projects`, `/segment`, `/review`, `/analysis` i `/export`. `review serve` continua sent una
 eina independent per servir un paquet o un arbre de paquets portables. Docker
 publica el port només a `127.0.0.1:8000`; abans d'exposar-lo a una xarxa cal
 afegir autenticació i una política d'accés adequada.
 
 El flux del workbench és `projecte editable -> execució -> revisió -> mètriques`:
 
-- **Projectes** crea la configuració persistent de llavors, ortofoto, entorn
-  espacial neutral, xips, models i vocabulari zero-shot. El selector SIG
-  descobreix capes, geometria, CRS i camps de GPKG, SHP, GeoJSON, GML i els
-  altres formats vectorials admesos per Fiona. Cada projecte representa una
-  única configuració editable fins que s'executa i escriu directament a
-  `projects/<slug>/dist/`. Després queda immutable; per comparar o corregir una
-  configuració cal duplicar el projecte. SolarSeg genera propostes amb màscara
-  sense vocabulari; tots els models zero-shot hereten el vocabulari general i
+- **Projecte i dades** desa la configuració persistent de llavors, ortofoto i entorn
+  espacial. El selector SIG
+  descobreix capes, geometria, CRS i camps de GeoPackage i GeoJSON, o les bandes i
+  la resolució del VRT.
+- **Calada** desa cada pla nou a `calades/<id>.yaml` i cada resultat a `dist/calades/<id>/`.
+  Els projectes històrics amb un pla a `project.yaml` conserven la seua calada inicial i `dist/`.
+  Cada calada té una configuració editable fins a l’execució i després
+  conserva els seus resultats. Les calades comparteixen les entrades del projecte.
+  SolarSeg genera propostes amb màscara
+  sense vocabulari; els zero-shot del pla comparteixen el vocabulari. El perfil FV inclou
+  `solar panel`, `photovoltaic panel`, els plurals, les descripcions aèries, els patrons i els
+  confusors. **Afegeix el vocabulari FV** completa les llistes de l’esborrany sense substituir
+  termes ni reassignar-ne la polaritat. Els models
   mantenen paràmetres independents, però només avaluen les propostes
   especialitzades i els possibles confusors. La mostra de llavors es configura en un diàleg compacte,
   amb accessos directes a proves de 5 o 10 llavors abans d'ampliar l'experiment.
-- **Revisió** mostra tots els projectes, inclosos els que encara no tenen cap
-  `review.gpkg`, i només habilita l'edició quan se selecciona un resultat revisable.
+- **Revisió** obri només el resultat de la calada seleccionada o un paquet extern triat explícitament.
 - **Mètriques** treballa per projecte i resultat; separa geometries originals,
   editades i manuals, i calcula distribucions de confiança contra les decisions
   humanes quan el paquet conserva lineage als scores dels models.
@@ -244,12 +468,15 @@ El flux del workbench és `projecte editable -> execució -> revisió -> mètriq
 Per crear un projecte nou:
 
 ```bash
-make mission-init PROJECT=nou-projecte IMAGERY_SOURCE=wms
+make mission-init PROJECT=nou-projecte IMAGERY_SOURCE=geotiff_collection
 ```
 
-`project run` executa exclusivament el `project.yaml` desat; només accepta
-`--operator` repetible com a metadada de llançament i rebutja un projecte que ja
-té outputs. El workbench exigeix escriure exactament el slug abans d'eliminar
+`make calada-new PROJECT=nou-projecte CALADA=prova-2 CALADA_NAME="Segona prova"` crea
+un pla a partir de la calada inicial. `make mission PROJECT=nou-projecte CALADA=prova-2`
+l’executa amb el mateix motor. En projectes nous de la GUI cal indicar `CALADA`;
+en els projectes històrics, sense `CALADA` es conserva la calada inicial.
+`project run --operator` registra l’autoria; una calada finalitzada no es pot sobreescriure.
+El workbench exigeix escriure exactament el slug abans d'eliminar
 tota la carpeta gestionada. L'equivalent no interactiu és
 `make cli ARGS='project delete <slug> --yes'`.
 
@@ -269,11 +496,8 @@ Cada projecte declara fonts disponibles però selecciona exactament una amb
 - `mgrs_1k_wms`: WMS materialitzat per cel·les MGRS internacionals d'1 km.
 - `coord_1k_wms`: WMS materialitzat per cel·les oficials `COORD_1K` reutilitzables.
 
-El workbench permet triar explícitament WMS amb cache MGRS, cache anterior
-COORD_1K, WMS directe o una
-col·lecció de carpetes locals.
-Prioritza el tipus, el nom visible i l'URL WMS completa; les metadades de
-proveïdor, producte, any i llicència queden en un bloc secundari. El formulari
+Les vies WMS anteriors corresponen al motor i als exemples històrics de CLI.
+La calada interactiva només admet VRT locals per a la imatge. El formulari
 mostra el perfil físic propi de cada model. `pipeline.crop_profiles` només permet
 calibrar aquests perfils de manera explícita; no existeix un retall compartit.
 CRS, resolució, data o edició, atribució i llicència són explícits: la interfície
@@ -297,8 +521,9 @@ fitxers configurats amb el seu catàleg espacial local.
 
 ### Calada, dataset i cobertura territorial
 
-La calada és el flux actual: llavors → unitats d'anàlisi → adquisició de la
-imatgeria necessària → retalls dels models → màscares → revisió i exportació.
+En una calada (execució), el flux és: llavors → unitats d'anàlisi → lectura de la
+imatgeria necessària → retalls dels models → màscares. Després podem revisar i
+exportar els resultats d'aquella calada.
 La preparació d'un dataset d'entrenament és una fase posterior i independent:
 congela les etiquetes revisades i la imatgeria, comprova la cobertura de cada
 finestra amb el seu marge i defineix particions espacials abans de generar
@@ -387,24 +612,14 @@ un `name`, `buffer_m`, `spatial_predicate` i una `source` local (`path`, `layer`
 `id_attribute` opcional), WFS (`service_url`, `layer`) o OGC API Features
 (`service_url` i filtre CQL2 opcional). Els formats locals admesos són els
 vectors que Fiona/GDAL pot inspeccionar, inclosos GPKG, GeoJSON, Shapefile i GML.
-El formulari mostra exclusivament els controls compatibles amb el tipus triat:
-fitxer i capa inspeccionada per a fonts locals, o URL, capa i identificador per
-a serveis remots.
+El formulari actual només permet una capa local GeoPackage o GeoJSON.
 El predicat s'avalua de la llavor a la geometria després de reprojectar-la;
 `intersects` és el valor habitual, i també s'admeten `within`, `covered_by` i
 `touches`. Les geometries que compleixen la relació s'exporten sense
 interpretar-les com a parcel·les o edificis. No amplien l'extensió d'imatgeria.
 
-El workbench carrega els recursos reutilitzables de llavors, imatgeria i context
-des dels catàlegs YAML declarats a `storage.resource_catalogs` de
-`salabret-web.yaml`. Seleccionar un recurs carrega immediatament la configuració
-del catàleg i el seu detall es consulta en un diàleg. **Afig recurs** incorpora una
-entrada allowlisted al YAML corresponent; l'eliminació es fa manualment sobre el
-fitxer versionat. Cada `project.yaml` conserva una instantània expandida perquè
-la pipeline i el CLI no depenguen del workbench ni del catàleg durant l'execució.
-Els recursos territorials distribuïts són opt-in i mai s'apliquen implícitament.
-Les fonts de punts es presenten com a paquets de llavors; triar el paquet i triar
-el subconjunt del run són decisions separades.
+El projecte desa el fitxer, la capa i les metadades seleccionades. Carregar una
+capa de punts i triar el subconjunt de llavors són decisions separades.
 
 ## Selecció De Llavors
 
@@ -500,12 +715,12 @@ dels polígons font.
 projecte** amb la seua configuració i estat de treball:
 
 ```bash
-# Ordinador d’origen; el paquet es crea fora de la carpeta del projecte.
-make export PROJECT=la-meua-missio
+# Ordinador d’origen: referències a les fonts externes, projecte i resultats.
+make export PROJECT=la-meua-missio DATA_ROOT=/ruta/al/disc
 # Copia dist/transfers/la-meua-missio.salabret.zip a l’altre ordinador.
-# Ordinador de destinació, amb Salabret instal·lat:
-make import ARCHIVE=dist/transfers/la-meua-missio.salabret.zip
-make up
+# Ordinador de destinació, amb el mateix conjunt de dades accessible:
+make import ARCHIVE=dist/transfers/la-meua-missio.salabret.zip DATA_ROOT=/altre/muntatge
+make up DATA_ROOT=/altre/muntatge
 ```
 
 `ARCHIVE=ruta/al/paquet.zip` permet triar el fitxer d’exportació. Les rutes han
@@ -513,21 +728,62 @@ de ser accessibles dins l’entorn de Make; les rutes relatives al repositori
 funcionen en la configuració estàndard. També existeixen `make project-export`
 i `make project-import`.
 
-A la web, selecciona el projecte i prem **Exporta el projecte complet**. A
-l’altre ordinador, prem **Importa un projecte**, selecciona el ZIP i importa’l.
-El projecte i les seues revisions apareixen als selectors després de restaurar.
-Cal desar els canvis de configuració i esperar que acabe qualsevol execució
-abans d’exportar. La descàrrega es prepara al servidor i el navegador desa el
-fitxer sense carregar el paquet complet en memòria.
+A la finestra, **Projecte i dades → Crea un paquet…** i **Exportació**
+ofereixen quatre còpies. Totes conserven les configuracions, l’historial i els resultats de la revisió.
 
-El paquet inclou tots els fitxers del projecte: vectors, ortofotos locals,
-cachés, definicions i resultats dels tests, resultats finals, GeoPackages amb
-decisions, revisors i historial. Inclou també els inputs externs configurats i
-les cachés compartides de models i imatgeria que existisquen, amb els components
-auxiliars dels shapefiles. Les dependències externes passen a rutes relatives
-dins del projecte restaurat. Les cachés compartides es copien completes: amb
-models i ortofotos, el paquet pot ocupar molts GB. Els directoris interns de
-Git, bytecode Python i caché de pytest s’ometen.
+| Còpia | Què viatja al paquet | Quan convé |
+| --- | --- | --- |
+| **Referències** (per defecte en la GUI i Make) | Vectors externs (GeoPackage tancat o GeoJSON) per arrel, ruta i SHA-256 del fitxer; VRT i inventari referenciats. Omet els TIFF de context i xips regulars registrats amb empremta; verifica les finestres en exportar i importar. | Continuar amb el mateix disc de dades o una rèplica verificable, sense duplicar els datasets. |
+| **Vinculada** | Inclou els vectors i retalls que conserva el projecte; cap píxel del VRT extern. No empaqueta la memòria cau global `repository://sandbox/models`. | Experimentar amb el mateix mosaic, o amb una rèplica amb la mateixa edició i marques de temps. |
+| **De zona** | Una còpia de cada peça original que toca els contextos dels plans i proves desats o dels retalls registrats, incloent el marge de remostreig. VRT local amb la mateixa graella, bandes i ordre. | Reproduir la zona en un altre ordinador sense la província. Fora de les peces incloses cal l’original. |
+| **Completa** | VRT i totes les dependències locals configurades, amb les memòries cau disponibles. | Treballar amb tota l’extensió sense el disc d’origen. |
+
+La còpia de zona admet mosaics VRT externs locals amb peces directes i finestres
+`DstRect`, CRS i resolució natius; si cal ometre peces, requereix banda alfa. Usa la
+selecció i l’agrupació de la preparació. Una font no compatible dona un error, no
+una ampliació silenciosa a tota la província. Tant la de zona com la completa
+inclouen els pesos disponibles; si encara no s’han descarregat cal obtindre’ls per fer inferència.
+
+La GUI calcula **bytes sense comprimir**, no una promesa de mida ZIP. Separa
+imatgeria, resultats, dades del projecte i memòries cau i mostra el límit de transferència
+i l’espai lliure. Desar una calada nova copia el pla. En executar-la cal espai de treball per als retalls;
+al projecte queden els resultats, les empremtes i, només si s’ha triat aquesta opció, els retalls.
+Desar un paquet no esborra cap fitxer de l’origen. Si els originals ja estan dins del projecte,
+continuen viatjant amb aquest. Les dades externes amb contingut diferent fallen la verificació;
+els GeoPackages amb transaccions pendents s’han de tancar abans d’enregistrar-ne l’empremta.
+El format és ZIP64 i es llig i escriu per blocs. **Mesura amb les fonts completes de Tarragona:**
+amb 19.290 registres de llavors i 678.998 parcel·les, un projecte temporal nou amb una sessió i sense calades
+ocupava **31.150 B** en fitxers. El pressupost **Referències** era **31.169 B** abans de comprimir, sense el manifest
+de transferència. El paquet restaurat en la prova ocupava **5.604 B** comprimits (**33.288 B** descomprimits, manifest inclòs).
+Són mides d’aquesta prova: quan hi ha plans, resultats, revisions o galeries també viatgen i ocupen espai.
+Per repetir el mesurament sense executar models:
+
+```bash
+make test-python DATA_ROOT=/ruta/al/disc SALABRET_DATA_MOUNT=/data \
+  PYTEST_PATHS=tests/project/test_provincial_reference.py PYTEST_ARGS="-q -s -m integration"
+```
+
+Amb les mateixes fonts, els pressupostos previs sense resultats ni pesos eren d’uns **597,1 MiB vinculats**
+o **414,9 GiB complets** abans de comprimir. L’ortofoto sola (6.678 peces, uns 414,3 GiB) supera el límit web de 100 GiB.
+Per a una restauració autònoma completa cal un límit suficient als dos equips i espai per al paquet i els fitxers extrets.
+En la web, les fonts i l’edició es poden editar mentre no hi haja cap pla desat.
+Els filtres, la mida del retall, els models i els paràmetres són de cada calada.
+
+```bash
+make export PROJECT=el-meu-projecte DATA_ROOT=/ruta/al/disc PACKAGE_MODE=area ESTIMATE_ONLY=1
+make export PROJECT=el-meu-projecte DATA_ROOT=/ruta/al/disc PACKAGE_MODE=area
+```
+
+Per als modes `reference` i `linked`, al destí configura el mateix **id** a `storage.input_roots`;
+pot apuntar a un altre punt de muntatge. Es comproven el SHA-256 dels descriptors VRT
+i l’inventari de rutes, mides i marques de temps de les peces. Això detecta canvis
+ordinaris sense llegir centenars de GB; **no** és un hash de tots els píxels externs.
+L’empremta es torna a comprovar abans de la inferència. Els fitxers que sí que viatgen
+al ZIP porten SHA-256 del contingut. Una referència absent o que no coincidisca atura
+la restauració sense publicar cap projecte. Els paquets anteriors continuen sent importables.
+
+Desa els canvis i espera que acabe qualsevol execució abans d’exportar. El paquet es
+desa a la carpeta de projectes. Al destí, prem **Importa** i tria el fitxer `.salabret`.
 
 La configuració d’origen no es modifica. Els GeoPackages i altres bases SQLite
 es copien amb una instantània que inclou les transaccions desades al WAL. El
@@ -540,7 +796,7 @@ La importació comprova format, rutes, mides i SHA-256 abans de crear el project
 Rebutja enllaços i paquets corruptes, i no sobreescriu projectes ni arxius ZIP
 existents. Les dades externes exportades des de la web han d’estar sota
 `storage.input_roots`; les cachés compartides configurades només poden estar
-sota `repository://sandbox/`. El límit web per al ZIP pujat i per al contingut
+sota `repository://sandbox/`. El límit web per a l’exportació, el ZIP pujat i el contingut
 descomprimit és de 100 GiB, configurable amb
 `storage.project_transfer_max_bytes` al YAML web. Els serveis remots continuen
 sent remots: el paquet transporta els fitxers disponibles, però no descarrega
@@ -573,6 +829,8 @@ roster actiu ha enviat el seu dictamen, la unanimitat produeix un acord i una
 majoria estricta produeix el resultat; un empat o els dubtes sense majoria queden
 pendents de resolució. `gr_review_outcomes` conserva el resultat per ronda i
 `gr_items` només es marca `reviewed` quan la ronda més recent té resultat final.
+El GeoJSON de màscares acceptades amb revisió gestionada inclou a cada geometria
+`_review_reviewed_by`: qui ha enviat una decisió en la ronda final d’aquella màscara.
 Els GeoPackages antics amb `double_independent_adjudication` continuen sent
 llegibles i executables, però la GUI nova no crea aquest protocol.
 

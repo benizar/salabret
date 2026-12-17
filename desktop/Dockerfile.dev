@@ -1,0 +1,6 @@
+FROM debian:bookworm-slim
+ARG LOCAL_UID=1000
+ARG LOCAL_GID=1000
+RUN apt-get update && apt-get install -y --no-install-recommends libwebkit2gtk-4.1-0 fonts-dejavu-core ca-certificates dbus-daemon && rm -rf /var/lib/apt/lists/*
+RUN (getent group "$LOCAL_GID" || groupadd -g "$LOCAL_GID" salabret) && (getent passwd "$LOCAL_UID" || useradd -u "$LOCAL_UID" -g "$LOCAL_GID" -d /tmp salabret)
+ENTRYPOINT ["dbus-run-session", "--", "/opt/salabret-window", "8000"]

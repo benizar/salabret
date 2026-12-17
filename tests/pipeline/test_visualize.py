@@ -24,19 +24,17 @@ from salabret_pipeline.types import (
     Seed,
     Segmentation,
 )
-from salabret_pipeline.visualize import (
-    CHIP_COLORS,
-    _base_axis,
-    _bbox_overlap_area,
-    _chip_display_geometry,
+from salabret_pipeline.qa.annotations import _bbox_overlap_area, _display_bbox, _place_callout
+from salabret_pipeline.qa.map_layers import _base_axis, _chip_display_geometry, _draw_inputs
+from salabret_pipeline.qa.evidence import (
     _consensus_grade,
-    _display_bbox,
-    _draw_inputs,
-    _place_callout,
     _proposal_mask_entries,
     _validation_callout_text,
     _validation_index,
     _validation_rule_note,
+)
+from salabret_pipeline.visualize import (
+    CHIP_COLORS,
     render_case,
     render_final_panel,
     render_gallery,
@@ -199,7 +197,7 @@ def test_renderer_creates_editable_svg_preview_and_gallery(
     assert "CONTEXT COVERAGE" in svg
     assert svg.count(">Northing (m)</text>") == 3
     assert svg.count(">Easting (m)</text>") == 3
-    assert svg.lower().count("#ffd400") == 1
+    assert svg.lower().count("#b47736") == 1  # seed marker only on the source panel
     assert "#005a70" not in svg.lower()
     assert "Entrades del model" not in svg
     assert preview_path.exists()
@@ -255,7 +253,8 @@ def test_renderer_creates_editable_svg_preview_and_gallery(
     final_svg = (
         tmp_path / "qa" / "cases" / "seed-000001" / "final.svg"
     ).read_text(encoding="utf-8")
-    assert "#ffd400" not in final_svg.lower()
+    assert "#b47736" not in final_svg.lower()
+    assert "#edb353" in final_svg.lower()  # mask interior; confidence remains on outline and label
     assert "#2e7d32" in final_svg.lower()
     metadata = yaml.safe_load(
         (

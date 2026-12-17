@@ -13,6 +13,7 @@ from typing import Any
 import yaml
 
 from .filters import normalize_attribute_filters
+from .region import SelectionRegion
 from .config import load_task_defaults
 
 
@@ -68,10 +69,12 @@ class ProjectLayout:
 
     projects_root: Path
     slug: str
+    calada_id: str = 'inicial'
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "projects_root", self.projects_root.resolve())
         object.__setattr__(self, "slug", validate_project_slug(self.slug))
+        validate_project_slug(self.calada_id)
 
     @property
     def root(self) -> Path:
@@ -80,8 +83,13 @@ class ProjectLayout:
 
     @property
     def config_path(self) -> Path:
-        """Return the main project configuration path."""
-        return self.root / "project.yaml"
+        """The original project file remains the initial calada without migration."""
+        if self.calada_id == 'inicial':
+            return self.root / 'project.yaml'
+        path = self.root / 'calades' / f'{self.calada_id}.yaml'
+        if path.resolve() != path:
+            raise ValueError('La configuració de calada no pot ser un enllaç.')
+        return path
 
     @property
     def test_config_path(self) -> Path:
@@ -170,12 +178,21 @@ class ProjectContext:
             )
         if copied.get("schema_version") != 1:
             raise ValueError("Unsupported or missing project schema_version")
+        if copied.get('raster_retention','crops') not in ('receipts','crops'):
+            raise ValueError('raster_retention must be receipts or crops')
         if not isinstance(copied.get("pipeline"), Mapping):
             raise ValueError("project.yaml must contain a 'pipeline' mapping")
         paths = copied.get("paths")
         if not isinstance(paths, Mapping):
             raise ValueError("project.yaml must contain a 'paths' mapping")
         object.__setattr__(self, "config", copied)
+        if self.layout.calada_id != 'inicial':
+            key = self.layout.calada_id
+            if copied.get('calada', {}).get('id') != key:
+                raise ValueError('El fitxer i l’identificador de la calada no coincideixen.')
+            for name, expected in [('output_dir', f'dist/calades/{key}'), ('cache_dir', f'sandbox/calades/{key}/cache')]:
+                if paths.get(name) != expected or self.resolve_path(expected) != self.root / expected:
+                    raise ValueError(f'La calada ha de conservar el seu propi {name}.')
         for key in (
             "cache_dir",
             "model_cache_dir",
@@ -227,9 +244,10 @@ class ProjectContext:
         slug: str,
         *,
         projects_root: Path = DEFAULT_PROJECTS_ROOT,
+        calada_id: str = 'inicial',
     ) -> ProjectContext:
         """Load one project from ``projects/<slug>/project.yaml``."""
-        layout = ProjectLayout(projects_root, slug)
+        layout = ProjectLayout(projects_root, slug, calada_id)
         if not layout.config_path.is_file():
             raise FileNotFoundError(
                 f"Project configuration not found: {layout.config_path}"
@@ -245,6 +263,11 @@ class ProjectContext:
     def project_slug(self) -> str:
         """Return the stable logical project identifier."""
         return str(self.config["project"]["slug"])
+
+    @property
+    def data_only(self) -> bool:
+        """The root file of a split project owns inputs, not an implicit first run."""
+        return self.layout.calada_id == 'inicial' and self.config.get('plan_storage') == 'named'
 
     @property
     def pipeline_config(self) -> dict[str, Any]:
@@ -402,8 +425,11 @@ class RunSpec:
     visual_limit: int | None = None
     run_kind: str = "project"
     operators: tuple[str, ...] = ()
+    region: SelectionRegion | None = None
 
     def __post_init__(self) -> None:
+        if self.region is not None and not isinstance(self.region, SelectionRegion):
+            raise ValueError('Run region must be a SelectionRegion')
         if not isinstance(self.run_id, str):
             raise ValueError("run_id must be a simple directory name")
         if (
@@ -542,7 +568,7 @@ class RunSpec:
                 run_id
                 if run_id is not None
                 else (
-                    str(config.get("project", {}).get("slug", "project"))
+                    str(config.get('calada', {}).get('id') or config.get("project", {}).get("slug", "project"))
                     if run_kind == "project"
                     else str(run.get("run_id", "run"))
                 )
@@ -550,6 +576,7 @@ class RunSpec:
             count=selected_count,
             source_fids=selected_fids,
             source_filters=tuple(selected_filters.items()),
+            region=SelectionRegion.from_config(selection.get('region')),
             selection_strategy=selected_strategy,
             random_seed=(
                 random_seed
@@ -678,6 +705,7 @@ def scaffold_config(
         "project": {
             "slug": normalized_slug,
             "name": name.strip() if name and name.strip() else normalized_slug,
+            "team": [],
         },
         "paths": {
             "cache_dir": "sandbox/cache",

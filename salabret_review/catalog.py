@@ -132,7 +132,8 @@ def inspect_workspace(path: Path) -> WorkspaceDescriptor | None:
                             row["value_json"]
                         )
                         for row in connection.execute(
-                            "SELECT section, value_json FROM run_metadata"
+                            "SELECT section, value_json FROM run_metadata "
+                            "WHERE section IN ('project', 'run')"
                         )
                     }
     except (OSError, sqlite3.DatabaseError):

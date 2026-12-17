@@ -1,0 +1,23 @@
+services:
+  web:
+    image: salabret-segmentation
+    tmpfs:
+      - /app/projects
+      - /app/sandbox
+    environment:
+      PYTHONPATH: /app
+    command: python tests/browser/calada_fixture.py
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/control/projects')"]
+      interval: 2s
+      timeout: 5s
+      retries: 45
+  browser:
+    build: .
+    user: "${LOCAL_UID:-1000}:${LOCAL_GID:-1000}"
+    volumes:
+      - "${CALADA_CAPTURES:-../../sandbox/captures/calada}:/captures"
+    shm_size: 256mb
+    depends_on:
+      web:
+        condition: service_healthy

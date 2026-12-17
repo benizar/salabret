@@ -49,8 +49,14 @@ services:
 
   checks:
     <<: *segmentation
+    volumes:
+      - .:/app
+      - "${SALABRET_DATA_ROOT:-./res/data}:${SALABRET_DATA_MOUNT:-/data}:ro"
+    entrypoint: ["sh", "-ec", "mkdir -p /app/sandbox/data /app/sandbox/models /app/dist/masks; exec \"$$@\"", "checks"]
     tmpfs:
       - /tmp:rw,size=2g,mode=1777
+      - /app/sandbox:rw,mode=1777
+      - /app/dist:rw,mode=1777
 
   web:
     <<: *web

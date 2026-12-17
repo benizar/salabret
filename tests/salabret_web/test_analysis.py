@@ -894,6 +894,14 @@ def test_workspace_statistics_fingerprints_the_exact_experiment(
     assert len(experiment["source_selection_sha256"]) == 64
     assert len(experiment["imagery_configuration_sha256"]) == 64
 
+    region = {'crs':'EPSG:4326', 'bbox':[0,0,3,3]}
+    with sqlite3.connect(path) as connection:
+        value, = connection.execute("SELECT value_json FROM run_metadata WHERE section='source'").fetchone()
+        connection.execute("UPDATE run_metadata SET value_json=? WHERE section='source'",
+                           (json.dumps({**json.loads(value), 'region': region}),))
+    limited = workspace_statistics(path)['experiment']
+    assert limited['region'] == region and limited['source_selection_sha256'] != experiment['source_selection_sha256']
+
 
 def test_workspace_statistics_tolerates_malformed_item_json(
     tmp_path: Path,

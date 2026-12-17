@@ -1,0 +1,9 @@
+#project-team {border-collapse:collapse;table-layout:fixed;width:min(100%,42rem);font-size:.92rem;}
+#project-team :is(th,td) {text-align:start;padding:.35rem .45rem;border-bottom:1px solid var(--line);}
+#project-team thead {background:var(--paper);color:var(--muted);}
+.team-name {display:flex;align-items:center;gap:.45rem;}
+.team-name label {flex:1;min-width:0;}
+.team-name .team-action {display:grid;place-items:center;min-width:2.4rem;}
+#project-team input {width:100%;min-width:0;}
+#team-add {margin-top:.65rem;}
+.read-only #team-editor :is(.team-action,#team-add) {display:none;}

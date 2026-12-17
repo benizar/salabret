@@ -7,12 +7,10 @@ from datetime import datetime, timezone
 import logging
 import os
 from pathlib import Path
-import platform
 import shutil
 import subprocess
-import sys
 import time
-from typing import Any
+from typing import Any, Callable
 
 import yaml
 from shapely.geometry import MultiPoint
@@ -57,6 +55,7 @@ from .project import (
     RunSpec,
     deep_merge,
 )
+from .runtime.hardware import _hardware_metadata, _refresh_peak_hardware_metadata
 from .segmentation import group_segmentations, run_sam2
 from .types import Segmentation
 from .visualize import DEFAULT_CHIP_GUIDE_WIDTH_RATIO, render_gallery
@@ -96,274 +95,6 @@ def _git_revision() -> str:
         ).stdout.strip()
     except (OSError, subprocess.SubprocessError):
         return "unknown"
-
-
-def _command_output(command: list[str]) -> str | None:
-    try:
-        return subprocess.run(
-            command,
-            check=True,
-            capture_output=True,
-            text=True,
-            timeout=5,
-        ).stdout.strip() or None
-    except (OSError, subprocess.SubprocessError):
-        return None
-
-
-def _system_memory_bytes() -> int | None:
-    if sys.platform.startswith("linux"):
-        try:
-            lines = Path("/proc/meminfo").read_text(encoding="utf-8").splitlines()
-            for line in lines:
-                if line.startswith("MemTotal:"):
-                    return int(line.split()[1]) * 1024
-        except (OSError, IndexError, ValueError):
-            pass
-    if sys.platform == "darwin":
-        value = _command_output(["sysctl", "-n", "hw.memsize"])
-        if value is not None:
-            try:
-                return int(value)
-            except ValueError:
-                pass
-    if sys.platform == "win32":
-        try:
-            import ctypes
-
-            class MemoryStatus(ctypes.Structure):
-                _fields_ = [
-                    ("length", ctypes.c_ulong),
-                    ("memory_load", ctypes.c_ulong),
-                    ("total_physical", ctypes.c_ulonglong),
-                    ("available_physical", ctypes.c_ulonglong),
-                    ("total_page_file", ctypes.c_ulonglong),
-                    ("available_page_file", ctypes.c_ulonglong),
-                    ("total_virtual", ctypes.c_ulonglong),
-                    ("available_virtual", ctypes.c_ulonglong),
-                    ("available_extended_virtual", ctypes.c_ulonglong),
-                ]
-
-            status = MemoryStatus()
-            status.length = ctypes.sizeof(MemoryStatus)
-            if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
-                return int(status.total_physical)
-        except (AttributeError, OSError):
-            pass
-    try:
-        return int(os.sysconf("SC_PAGE_SIZE")) * int(os.sysconf("SC_PHYS_PAGES"))
-    except (AttributeError, KeyError, OSError, TypeError, ValueError):
-        return None
-
-
-def _cpu_metadata() -> dict[str, Any]:
-    metadata: dict[str, Any] = {
-        "cpu_model": platform.processor() or None,
-        "physical_cpu_count": None,
-        "physical_core_count": None,
-    }
-    if sys.platform.startswith("linux"):
-        try:
-            text = Path("/proc/cpuinfo").read_text(encoding="utf-8")
-        except OSError:
-            text = ""
-        records = [
-            dict(
-                line.split(":", 1)
-                for line in block.splitlines()
-                if ":" in line
-            )
-            for block in text.split("\n\n")
-            if block.strip()
-        ]
-        for record in records:
-            normalized = {
-                key.strip(): value.strip() for key, value in record.items()
-            }
-            model = (
-                normalized.get("model name")
-                or normalized.get("Processor")
-                or normalized.get("Hardware")
-            )
-            if model:
-                metadata["cpu_model"] = model
-                break
-        packages: set[str] = set()
-        cores: set[tuple[str, str]] = set()
-        for record in records:
-            normalized = {
-                key.strip(): value.strip() for key, value in record.items()
-            }
-            package = normalized.get("physical id")
-            core = normalized.get("core id")
-            if package is not None:
-                packages.add(package)
-            if package is not None and core is not None:
-                cores.add((package, core))
-        if packages:
-            metadata["physical_cpu_count"] = len(packages)
-        if cores:
-            metadata["physical_core_count"] = len(cores)
-    elif sys.platform == "darwin":
-        values = {
-            "cpu_model": _command_output(
-                ["sysctl", "-n", "machdep.cpu.brand_string"]
-            ),
-            "physical_cpu_count": _command_output(["sysctl", "-n", "hw.packages"]),
-            "physical_core_count": _command_output(["sysctl", "-n", "hw.physicalcpu"]),
-        }
-        for key, value in values.items():
-            if value is None:
-                continue
-            try:
-                metadata[key] = int(value) if key.endswith("_count") else value
-            except ValueError:
-                continue
-    elif sys.platform == "win32":
-        metadata["cpu_model"] = os.environ.get("PROCESSOR_IDENTIFIER") or metadata[
-            "cpu_model"
-        ]
-    return metadata
-
-
-def _nvidia_smi_gpus() -> list[dict[str, Any]]:
-    output = _command_output(
-        [
-            "nvidia-smi",
-            "--query-gpu=index,name,memory.total",
-            "--format=csv,noheader,nounits",
-        ]
-    )
-    if output is None:
-        return []
-    gpus: list[dict[str, Any]] = []
-    for line in output.splitlines():
-        fields = [value.strip() for value in line.split(",", 2)]
-        if len(fields) != 3:
-            continue
-        try:
-            gpus.append(
-                {
-                    "index": int(fields[0]),
-                    "name": fields[1],
-                    "total_vram_bytes": int(float(fields[2]) * 1024**2),
-                }
-            )
-        except ValueError:
-            continue
-    return gpus
-
-
-def _gpu_metadata() -> dict[str, Any]:
-    metadata: dict[str, Any] = {}
-    try:
-        import torch
-    except ImportError:
-        torch = None
-    gpus: list[dict[str, Any]] = []
-    if torch is not None:
-        metadata["torch_version"] = str(torch.__version__)
-        try:
-            metadata["cuda_available"] = bool(torch.cuda.is_available())
-        except (AttributeError, OSError, RuntimeError):
-            metadata["cuda_available"] = False
-        if metadata["cuda_available"]:
-            try:
-                device_count = int(torch.cuda.device_count())
-            except (AttributeError, OSError, RuntimeError, TypeError, ValueError):
-                device_count = 0
-            for index in range(device_count):
-                try:
-                    properties = torch.cuda.get_device_properties(index)
-                    gpu = {
-                        "index": index,
-                        "name": str(properties.name),
-                        "total_vram_bytes": int(properties.total_memory),
-                    }
-                    gpus.append(gpu)
-                    torch.cuda.reset_peak_memory_stats(index)
-                except (AttributeError, OSError, RuntimeError, TypeError, ValueError):
-                    continue
-    if not gpus:
-        gpus = _nvidia_smi_gpus()
-        metadata["cuda_available"] = bool(gpus)
-    metadata["cuda_device_count"] = len(gpus)
-    metadata["gpus"] = gpus
-    if gpus:
-        metadata["cuda_device"] = gpus[0]["name"]
-    return metadata
-
-
-def _peak_process_memory_bytes() -> int | None:
-    try:
-        import resource
-
-        peak = int(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)
-    except (ImportError, OSError, ValueError):
-        return None
-    return peak if sys.platform == "darwin" else peak * 1024
-
-
-def _gpu_peak_metadata() -> list[dict[str, int]]:
-    try:
-        import torch
-    except ImportError:
-        return []
-    try:
-        available = bool(torch.cuda.is_available())
-    except (AttributeError, OSError, RuntimeError):
-        return []
-    if not available:
-        return []
-    peaks: list[dict[str, int]] = []
-    try:
-        device_count = int(torch.cuda.device_count())
-    except (AttributeError, OSError, RuntimeError, TypeError, ValueError):
-        return []
-    for index in range(device_count):
-        try:
-            peaks.append(
-                {
-                    "index": index,
-                    "peak_memory_allocated_bytes": int(
-                        torch.cuda.max_memory_allocated(index)
-                    ),
-                    "peak_memory_reserved_bytes": int(
-                        torch.cuda.max_memory_reserved(index)
-                    ),
-                }
-            )
-        except (AttributeError, OSError, RuntimeError, TypeError):
-            continue
-    return peaks
-
-
-def _hardware_metadata(device_requested: str) -> dict[str, Any]:
-    metadata: dict[str, Any] = {
-        "platform": platform.platform(),
-        "machine": platform.machine(),
-        "processor": platform.processor() or None,
-        "python_version": platform.python_version(),
-        "system_ram_bytes": _system_memory_bytes(),
-        "logical_cpu_count": os.cpu_count(),
-        "device_requested": device_requested,
-    }
-    metadata.update(_cpu_metadata())
-    metadata.update(_gpu_metadata())
-    return metadata
-
-
-def _refresh_peak_hardware_metadata(metadata: dict[str, Any]) -> None:
-    """Add final process and per-device peak memory values in place."""
-    metadata["peak_process_memory_bytes"] = _peak_process_memory_bytes()
-    gpu_by_index = {
-        int(gpu["index"]): gpu
-        for gpu in metadata.get("gpus", [])
-        if isinstance(gpu, dict) and isinstance(gpu.get("index"), int)
-    }
-    for peak in _gpu_peak_metadata():
-        gpu_by_index.setdefault(peak["index"], {"index": peak["index"]}).update(peak)
-    metadata["gpus"] = [gpu_by_index[index] for index in sorted(gpu_by_index)]
 
 
 def is_completed_project_manifest(value: object) -> bool:
@@ -655,11 +386,52 @@ def deduplicate_segmentations(
     )
 
 
-def run_project(context: ProjectContext, spec: RunSpec) -> dict[str, Any]:
+def run_project(context: ProjectContext, spec: RunSpec, *,
+                progress: Callable[[str, int, int, str], None] | None = None) -> dict[str, Any]:
     """Run preparation, detectors, consensus, segmentation, and QA outputs."""
+    from .calades import project_run_lock
+    from .shared_imagery import verify_plan_imagery
+    from .input_receipts import check_vectors
+
+    if spec.run_kind == 'project':
+        if context.data_only:
+            raise ValueError('Desa un pla de calada i selecciona’l abans d’executar.')
+        with project_run_lock(context.root):
+            check_vectors(context)
+            verify_plan_imagery(context)
+            if context.config.get('calada', {}).get('imagery_binding') == 'project':
+                from .shared_imagery import require_same_imagery
+                require_same_imagery(ProjectContext.load(context.project_slug, projects_root=context.layout.projects_root), context)
+            return _run_project(context, spec, progress)
+    check_vectors(context)
+    verify_plan_imagery(context)
+    return _run_project(context, spec, progress)
+
+
+def _run_project(context: ProjectContext, spec: RunSpec,
+                 progress: Callable[[str, int, int, str], None] | None) -> dict[str, Any]:
+    # Only new, expressly reference-based local runs use temporary input
+    # rasters. Never prune an existing cache, a delivered result or a QA file.
+    from tempfile import TemporaryDirectory
+    if spec.run_kind == 'project' and context.config.get('raster_retention') == 'receipts':
+        from .shared_imagery import imagery_identity
+        if imagery_identity(context) is None:
+            raise ValueError('El mode d’empremtes necessita un VRT local reproduïble.')
+        parent = context.configured_path('cache_dir')
+        parent.mkdir(parents=True, exist_ok=True)
+        with TemporaryDirectory(prefix='.windows-', dir=parent) as work:
+            return _execute_project(context,spec,progress,temporary_cache=Path(work))
+    return _execute_project(context,spec,progress)
+
+
+def _execute_project(context: ProjectContext, spec: RunSpec,
+                     progress: Callable[[str, int, int, str], None] | None,
+                     *, temporary_cache: Path | None = None) -> dict[str, Any]:
     started_at = datetime.now(timezone.utc)
     started_monotonic = time.monotonic()
     config = context.pipeline_config
+    if temporary_cache is not None:
+        config['paths']['cache_dir'] = context.relative_path(temporary_cache)
     seed_priority = validate_seed_priority(config.get("seed_priority", {}))
     segmentation_config = validate_segmentation(config.get("segmentation", {}))
     consolidation_config = validate_consolidation(
@@ -790,11 +562,25 @@ def run_project(context: ProjectContext, spec: RunSpec) -> dict[str, Any]:
 
     requested_fids = list(spec.source_fids)
     requested_filters = dict(spec.source_filters)
+    # Counts are completed stages, not an estimate of elapsed time or GPU use.
+    visualization = config['visualization']
+    gallery_limit = spec.visual_limit if spec.visual_limit is not None else int(visualization.get('max_cases', 5))
+    total_stages = 2 + int(gallery_limit > 0) + (0 if spec.prepare_only else 2 + len(zero_shot_models))
+    stage_index = 0
+
+    def stage(key: str, message: str) -> None:
+        nonlocal stage_index
+        if progress is not None:
+            progress(key, stage_index, total_stages, message)
+        stage_index += 1
+
+    stage('prepare', 'Preparant les llavors, el context i els xips')
     samples, manifest = prepare_samples(
         config,
         count=spec.count,
         source_fids=requested_fids,
         source_filters=requested_filters,
+        region=spec.region,
         selection_strategy=spec.selection_strategy,
         random_seed=spec.random_seed,
         stratify_by=spec.stratify_by,
@@ -802,6 +588,9 @@ def run_project(context: ProjectContext, spec: RunSpec) -> dict[str, Any]:
         overwrite=spec.overwrite if spec.run_kind != "project" else False,
         context=context,
     )
+    if spec.run_kind == 'project':
+        from .imagery.receipts import compare_previous_windows
+        manifest['previous_windows_matched'] = compare_previous_windows(context,manifest.get('samples', []))
     selected_prompt_profile = spec.prompt_profile or config.get("prompt_profile")
     model_cache = context.configured_path("model_cache_dir")
     model_cache.mkdir(parents=True, exist_ok=True)
@@ -819,6 +608,7 @@ def run_project(context: ProjectContext, spec: RunSpec) -> dict[str, Any]:
     global_installations: list[InstallationCandidate] = []
     deduplicated_segmentations: list[DeduplicatedMask] = []
     if not spec.prepare_only:
+        stage('proposals', 'Carregant i aplicant els models de proposta: ' + ', '.join(specialized_models))
         detections, model_metadata = run_detectors(
             samples,
             specialized_models,
@@ -839,6 +629,7 @@ def run_project(context: ProjectContext, spec: RunSpec) -> dict[str, Any]:
             if bool(item.appearance.get("nms_kept", True))
         ]
         for validator_model in zero_shot_models:
+            stage('evidence', f'Avaluant les propostes amb {validator_model}')
             validator_settings = effective_model_settings(config, validator_model)
             validator_parameters = validator_settings["parameters"]
             validation_detections, validation_metadata = validate_proposal_groups(
@@ -948,6 +739,7 @@ def run_project(context: ProjectContext, spec: RunSpec) -> dict[str, Any]:
                 consensuses,
                 seed_points,
             )
+        stage('segmentation', 'Segmentant i consolidant les màscares')
         segmentations, segmenter_metadata = run_sam2(
             samples,
             consensuses,
@@ -996,14 +788,17 @@ def run_project(context: ProjectContext, spec: RunSpec) -> dict[str, Any]:
             "project": {
                 "slug": context.project_slug,
                 "name": context.config["project"].get("name"),
+                "team": list(context.config['project'].get('team', [])),
             },
             "run": {
                 **(
                     {"run_id": spec.run_id}
-                    if spec.run_kind != "project"
+                    if spec.run_kind != "project" or context.layout.calada_id != 'inicial'
                     else {}
                 ),
                 "run_kind": spec.run_kind,
+                **({'calada_id': context.layout.calada_id, 'calada_name': context.config.get('calada', {}).get('name', 'Calada inicial')}
+                   if spec.run_kind == 'project' else {}),
                 "created_at": started_at.isoformat(),
                 "started_at": started_at.isoformat(),
                 "git_revision": _git_revision(),
@@ -1018,8 +813,10 @@ def run_project(context: ProjectContext, spec: RunSpec) -> dict[str, Any]:
                 ),
                 "source_attributes_are_ground_truth": False,
                 "project_config_sha256": context.config_sha256,
+                'raster_retention': 'receipts' if temporary_cache else 'crops',
             },
             "imagery": redact_url_mapping(config["imagery"]),
+            "input_metadata": config.get('input_metadata', {}),
             "crop_profiles": run_crop_profiles,
             "agreement": config["agreement"],
             "proposal_validation": config.get("proposal_validation", {}),
@@ -1048,6 +845,7 @@ def run_project(context: ProjectContext, spec: RunSpec) -> dict[str, Any]:
             "hardware": hardware_metadata,
         }
     )
+    stage('outputs', 'Escrivint les capes i el GeoPackage de revisió')
     gpkg_path = write_project_outputs(
         output_dir,
         crs=config["imagery"]["crs"],
@@ -1061,34 +859,21 @@ def run_project(context: ProjectContext, spec: RunSpec) -> dict[str, Any]:
         context=context,
         proposal_models=tuple(specialized_models),
     )
-    visualization = config["visualization"]
-    gallery_path = render_gallery(
-        output_dir / "qa",
-        samples,
-        analysis_detections,
-        consensuses,
-        segmentations,
-        max_cases=(
-            spec.visual_limit
-            if spec.visual_limit is not None
-            else int(visualization.get("max_cases", 5))
-        ),
-        dpi=int(visualization.get("dpi", 160)),
-        chip_config=None,
-        model_names=display_models,
-        imagery_config=redact_url_mapping(config["imagery"]),
-        proposal_validation_config=config.get("proposal_validation", {}),
-        chip_guide_width_ratio=float(
-            visualization.get(
-                "chip_guide_width_ratio",
-                DEFAULT_CHIP_GUIDE_WIDTH_RATIO,
-            )
-        ),
-        chip_display_offset_m=float(
-            visualization.get("chip_display_offset_m", 0.8)
-        ),
-        path_serializer=context.relative_path,
-    )
+    gallery_path = None
+    if gallery_limit > 0:
+        stage('gallery', 'Generant les fitxes de la galeria')
+        gallery_path = render_gallery(
+            output_dir / 'qa', samples, analysis_detections, consensuses, segmentations,
+            max_cases=gallery_limit, dpi=int(visualization.get('dpi', 160)),
+            chip_config=None, model_names=display_models,
+            imagery_config=redact_url_mapping(config['imagery']),
+            proposal_validation_config=config.get('proposal_validation', {}),
+            chip_guide_width_ratio=float(visualization.get('chip_guide_width_ratio', DEFAULT_CHIP_GUIDE_WIDTH_RATIO)),
+            chip_display_offset_m=float(visualization.get('chip_display_offset_m', 0.8)),
+            path_serializer=context.relative_path,
+        )
+    manifest['run']['gallery'] = {'max_cases': gallery_limit, 'cases': min(len(samples), gallery_limit),
+                                  'index': context.relative_path(gallery_path) if gallery_path else None}
     completed_at = datetime.now(timezone.utc)
     manifest["run"].update(
         {
@@ -1098,6 +883,8 @@ def run_project(context: ProjectContext, spec: RunSpec) -> dict[str, Any]:
     )
     _refresh_peak_hardware_metadata(manifest["hardware"])
     write_run_metadata(gpkg_path, output_dir / "run.yaml", manifest)
+    if progress is not None:
+        progress('finished', total_stages, total_stages, 'Resultat registrat')
     result = {
         "project": context.project_slug,
         "run_spec": spec,

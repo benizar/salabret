@@ -3,9 +3,18 @@
 from __future__ import annotations
 
 import errno
+import hashlib
 import shutil
 import tempfile
 from pathlib import Path
+
+
+def verify_weights(path: Path, expected_sha256: str) -> None:
+    """Reject unexpected checkpoint bytes before an adapter loads the model."""
+    with path.open('rb') as stream:
+        actual = hashlib.file_digest(stream, 'sha256').hexdigest()
+    if actual != expected_sha256:
+        raise ValueError(f'Weights checksum mismatch for {path.name}: {actual}')
 
 
 def cache_downloaded_weights(source: Path, destination: Path) -> None:

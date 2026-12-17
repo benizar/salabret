@@ -16,6 +16,17 @@ adaptar el context a l’estructura del paisatge; no són les llavors ni les mà
 
 ## Visual proposal
 
+La icona compacta de l'aplicació es genera des de `res/brand/salabret-dock.svg`
+amb `make logos`. Els fils grisos corbats al fons del cèrcol passen per darrere
+del peix; la bossa submergida conserva la malla blava al primer pla.
+
+A l’aplicació, `salabret_review/static/palette.css` fixa els colors semàntics:
+pinso marró per a les llavors (`#b47736`), blau d’aigua per a l’ortofoto
+(`#4899bf`), blau profund per al context (`#355a87`) i daurat del peix per a
+les màscares i els botons principals (`#edb353`). Les fotografies conserven el
+seu RGB. Al mapa, el contorn continua indicant la confiança o la selecció;
+els distintius de decisió mantenen forma, text i color propis.
+
 The two editable SVG marks share a circular field of blue water, mesh, line
 weights and palette. The hexagon is the physical enclosure inside
 Pantena's water circle; it does not imply a hexagonal processing grid.

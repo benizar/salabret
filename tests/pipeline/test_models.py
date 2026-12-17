@@ -13,17 +13,17 @@ import pytest
 from shapely.geometry import Point, box
 from shapely.geometry.base import BaseGeometry
 
+from salabret_pipeline.detectors.device import _is_cuda_failure
+from salabret_pipeline.detectors.pixels import _native_mask_geometry
+from salabret_pipeline.detectors.torchvision import _semantic_mask_detections
+from salabret_pipeline.detectors.transformers import _groundingdino_runner
 from salabret_pipeline.models import (
     RawDetection,
-    _is_cuda_failure,
-    _native_mask_geometry,
-    _semantic_mask_detections,
     appearance_metrics,
     contrastive_validation_scores,
     group_proposals_for_validation,
     resolve_prompts,
     run_detectors,
-    _groundingdino_runner,
     validate_proposal_groups,
 )
 from salabret_pipeline.grading import (
@@ -312,7 +312,7 @@ def test_grouped_crop_validation_dispatches_the_configured_zero_shot_model(
             lambda: None,
         )
 
-    monkeypatch.setattr("salabret_pipeline.models._runner_for", fake_runner)
+    monkeypatch.setattr("salabret_pipeline.detectors.validation._runner_for", fake_runner)
 
     samples = [sample]
     validations, metadata = validate_proposal_groups(

@@ -10,8 +10,8 @@ from pathlib import Path
 import pytest
 from shapely.geometry import Point, box
 
+from salabret_pipeline.gis_outputs.metadata import _review_wms_descriptor
 from salabret_pipeline.outputs import (
-    _review_wms_descriptor,
     write_project_outputs,
     write_run_metadata,
 )
@@ -119,7 +119,7 @@ def test_run_manifest_publication_preserves_existing_file_on_dump_failure(
         raise OSError("simulated serialization failure")
 
     monkeypatch.setattr(
-        "salabret_pipeline.outputs.yaml.safe_dump",
+        "salabret_pipeline.gis_outputs.metadata.yaml.safe_dump",
         fail_after_partial_write,
     )
 

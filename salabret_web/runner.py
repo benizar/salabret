@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import BinaryIO
 
 from salabret_pipeline.project import REPOSITORY_ROOT
+from salabret_pipeline.activity import ProjectActivity
 
 from .jobs import JobRecord, JobStore
 
@@ -50,6 +51,8 @@ class JobRunner:
         ]
         for operator in job.operators:
             command.extend(["--operator", operator])
+        if job.request.get('calada_id', 'inicial') != 'inicial':
+            command.extend(['--calada', job.request['calada_id']])
         return command
 
     def launch(self, job: JobRecord) -> JobRecord:
@@ -67,6 +70,7 @@ class JobRunner:
                     stdout=stream,
                     stderr=subprocess.STDOUT,
                     start_new_session=True,
+                    env={**os.environ, 'SALABRET_JOB_ID': job.job_id, 'SALABRET_JOB_DB': str(self.store.path.resolve())},
                 )
             except Exception:
                 stream.close()
@@ -76,7 +80,7 @@ class JobRunner:
             self.store.report(
                 job.job_id,
                 "pipeline",
-                message="Preparing imagery and running automatic review",
+                message="Iniciant la preparació de la calada",
             )
             thread = threading.Thread(
                 target=self._wait,
@@ -113,6 +117,11 @@ class JobRunner:
                     else f"Pipeline process exited with status {return_code}"
                 ),
             )
+            if sid := current.request.get('session_id'):
+                actor = ' · '.join(current.operators)
+                ProjectActivity(self.projects_root / current.project_slug).record(
+                    {'id':sid,'actor':actor}, 'run', 'finished' if return_code == 0 else 'failed',
+                    calada=current.request.get('calada_id','inicial'),ref=job_id)
         except (KeyError, ValueError):
             return
 

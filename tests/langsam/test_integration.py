@@ -200,12 +200,11 @@ def test_proximity_analysis_import():
 
 
 def test_cli_structure():
-    """Test that CLI has correct structure."""
-    cli_path = PROJECT_ROOT / "scripts" / "cli.py"
-    assert cli_path.exists(), "CLI not found"
+    """Legacy module commands remain invocable through the public entry point."""
+    from click.testing import CliRunner
+    from scripts.cli import cli
 
-    content = cli_path.read_text()
-    assert "@click.group" in content, "Missing click group"
-    assert "def run" in content, "Missing run command"
-    assert "def modules" in content, "Missing modules command"
-    assert "def config" in content, "Missing config command"
+    runner = CliRunner()
+    for name in ('run', 'modules', 'config'):
+        response = runner.invoke(cli, [name, '--help'])
+        assert response.exit_code == 0 and f'cli {name}' in response.output

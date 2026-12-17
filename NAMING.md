@@ -48,6 +48,15 @@ El salabret permet una icona senzilla de xarxa i mànec, sense vincular el
 projecte a la fotovoltaica ni a un model.
 El subtítol és «Segmentació geoespacial guiada per llavors».
 
+En la documentació, a la primera menció de cada guia o secció, escrivim el
+terme de pesca amb l'equivalent tècnic entre parèntesis: **Pantena (preparació
+del conjunt de dades)**, **Salabret (inferència guiada per llavors)** i **calada
+(execució d'inferència, *run*)**. La tècnica manté el seu nom descriptiu:
+«segmentació geoespacial guiada per llavors». Quan descrivim un adaptador,
+usem el terme precís: per exemple, *segmentació d'instàncies* per a les màscares
+natives de SolarSeg i *segmentació guiada per un prompt geomètric* quan SAM2
+rep una caixa. Una llavor de cerca no és necessàriament un prompt que reba el model.
+
 El CLI és `python -m salabret`, amb paquets `salabret_pipeline`,
 `salabret_masks`, `salabret_review` i `salabret_web`. La configuració del servidor
 és `salabret-web.yaml`. El nom no implica disponibilitat verificada a PyPI,

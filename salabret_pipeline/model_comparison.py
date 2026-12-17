@@ -21,7 +21,7 @@ from .model_catalog import (
     normalize_model_roles,
     project_model_names,
 )
-from .models import _raster_image
+from .detectors.pixels import _raster_image
 from .project import ProjectContext, RunSpec
 from .project_test import run_project
 from .types import PreparedSample
@@ -243,6 +243,7 @@ def run_model_comparison(
             "count": count,
             "source_fids": list(fids) if fids is not None else None,
             "strategy": selection.selection_strategy,
+            **({'region': selection.region.as_dict()} if selection.region else {}),
             "random_seed": selection.random_seed,
         },
         "models": records,

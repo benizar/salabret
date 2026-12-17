@@ -8,7 +8,33 @@
 	vila-seca-test vila-seca-review vila-seca-export require-vila-seca \
 	require-project require-crs require-workspace benchmark
 .PHONY: project-export project-import export import
-.PHONY: models model compare-models
+.PHONY: models model compare-models calada-new
+.PHONY: model-weights tarragona-mask-smoke
+.PHONY: desktop-install desktop
+.PHONY: install uninstall desktop-check desktop-stop deb
+.PHONY: test-gui
+.PHONY: captures test-inference test-analysis test-export
+CAPTURE_DIR ?= $(CURDIR)/sandbox/captures
+OPENING_ONLY ?= 0
+## Capture an isolated backend with headless Chromium. Optional PROJECT and WORKSPACE.
+captures: build
+	mkdir -p "$(CAPTURE_DIR)"
+	$(DOCKER) build -t salabret-gui-tests-browser tests/browser
+	@set -eu; srv=$$($(DOCKER) run -d --rm --tmpfs /app/sandbox --mount "type=bind,source=$(abspath $(DATA_ROOT)),target=/data,readonly" salabret-segmentation python -m salabret web serve --config salabret-web.yaml); \
+	trap '$(DOCKER) rm -f "$$srv" >/dev/null' EXIT; \
+	$(DOCKER) run --rm --user "$$(id -u):$$(id -g)" --shm-size=256m --network "container:$$srv" -e HOME=/tmp -e PROJECT="$(PROJECT)" -e WORKSPACE="$(WORKSPACE)" -e OPENING_ONLY="$(OPENING_ONLY)" -v "$(abspath $(CAPTURE_DIR)):/captures" -v "$(CURDIR)/tests/browser/captures.py:/opt/captures.py:ro" salabret-gui-tests-browser python3 /opt/captures.py
+
+## Verify inference adapters and the project execution pipeline.
+test-inference:
+	$(MAKE) test-python PYTEST_PATHS='tests/pipeline/test_models.py tests/project/test_project_test.py'
+
+## Verify analysis counts, lineage and review statistics.
+test-analysis:
+	$(MAKE) test-python PYTEST_PATHS=tests/salabret_web/test_analysis.py
+
+## Verify reviewed products and portable project round trips.
+test-export:
+	$(MAKE) test-python PYTEST_PATHS='tests/salabret_review/test_api.py tests/project/test_transfer.py tests/salabret_web/test_app.py' PYTEST_ARGS='-q -k "export or transfer or transports"'
 .PHONY: help-all map-sources acquisition-help require-acquisition
 
 quote = '$(subst ','"'"',$(1))'
@@ -23,12 +49,20 @@ TEST_SERVICE ?= checks
 DOCKER ?= docker
 NODE_IMAGE ?= node:20-alpine
 PROJECT ?=
+CALADA ?= inicial
+CALADA_NAME ?= $(CALADA)
+FROM_CALADA ?= inicial
 DATA_ROOT ?= $(CURDIR)/res/data
 export SALABRET_DATA_ROOT ?= $(DATA_ROOT)
 export SALABRET_DATA_MOUNT ?= $(DATA_ROOT)
 MODEL ?=
+MODEL_CACHE ?= sandbox/models
+OFFLINE ?= 0
 MODELS ?=
 ARCHIVE ?= dist/transfers/$(PROJECT).salabret.zip
+EXPORTED_BY ?=
+PACKAGE_MODE ?= reference
+ESTIMATE_ONLY ?= 0
 IMAGERY_SOURCE ?= geotiff_collection
 TEST_CONFIG ?= tests/smoke/test.yaml
 TEST_RUN_ID ?=
@@ -48,7 +82,7 @@ WEB_CONFIG ?= salabret-web.yaml
 WEB_CONTAINER_PORT ?= 8000
 WEB_SERVICE ?= $(if $(filter segmentation,$(SERVICE)),web-gpu,web)
 START_TIMEOUT ?= 120
-RUN_DIR ?= $(if $(strip $(PROJECT)),projects/$(PROJECT)/$(if $(strip $(TEST_RUN_ID)),sandbox/tests/$(TEST_RUN_ID),dist),dist)
+RUN_DIR ?= $(if $(strip $(PROJECT)),projects/$(PROJECT)/$(if $(strip $(TEST_RUN_ID)),sandbox/tests/$(TEST_RUN_ID),dist$(if $(filter-out inicial,$(CALADA)),/calades/$(CALADA))),dist)
 REVIEW_WORKSPACE ?= $(RUN_DIR)/review.gpkg
 COLLECTION ?=
 IMPORTED_REVIEW_WORKSPACE ?= projects/$(PROJECT)/dist/reviews/$(RUN_ID).gpkg
@@ -63,7 +97,8 @@ LOG_ARGS ?= --follow
 PYTEST_PATHS ?=
 PYTEST_ARGS ?= -m 'not integration and not performance' -q
 
-WEB_COMPOSE = SALABRET_PORT="$(PORT)" SALABRET_BIND_HOST="$(BIND_HOST)" \
+WEB_DATA_MOUNT ?= /data
+WEB_COMPOSE = SALABRET_DATA_MOUNT="$(WEB_DATA_MOUNT)" SALABRET_PORT="$(PORT)" SALABRET_BIND_HOST="$(BIND_HOST)" \
 	SALABRET_WEB_CONFIG="$(WEB_CONFIG)" SALABRET_CONTAINER_PORT="$(WEB_CONTAINER_PORT)" $(COMPOSE)
 TEST_RUN_OPTIONS = $(if $(strip $(TEST_RUN_ID)),--run-id "$(TEST_RUN_ID)") \
 	$(if $(filter 1,$(OVERWRITE)),--overwrite)
@@ -91,6 +126,71 @@ help-all: HELP_ALL=1
 help-all: help
 
 ##@ Build and web application [web]
+## Install the Ubuntu applications-menu entry for this checkout.
+desktop-install: native-window
+	python3 scripts/desktop.py --install
+
+## Install the per-user desktop launcher from this checkout.
+install: desktop-install
+
+## Remove the per-user launcher, retaining projects and runtime data.
+uninstall:
+	python3 scripts/desktop.py --uninstall
+
+## Check Docker client, daemon access, Compose and Buildx.
+desktop-check:
+	python3 scripts/desktop.py --check
+
+## Stop the desktop service.
+desktop-stop:
+	python3 scripts/desktop.py --stop
+
+## Build the standalone Ubuntu desktop installer.
+LOGO_MASTER := res/brand/salabret-dock.svg
+LOGO_PNG := $(addprefix res/brand/generated/salabret-,$(addsuffix .png,32 48 64 128 256))
+.PHONY: logos
+## Generate all web, documentation and native logo assets from the sea-and-net SVG.
+logos: res/brand/salabret.svg salabret_review/static/salabret.svg $(LOGO_PNG)
+
+res/brand/salabret.svg salabret_review/static/salabret.svg: $(LOGO_MASTER)
+	cp "$<" "$@"
+
+res/brand/generated/salabret-%.png: $(LOGO_MASTER)
+	mkdir -p "$(@D)"
+	inkscape "$<" --export-width=$* --export-height=$* --export-filename="$@"
+
+native-window: logos dist/native/salabret-window
+
+dist/native/salabret-window: desktop/Dockerfile desktop/Cargo.toml desktop/build.rs desktop/tauri.conf.json desktop/src/main.rs res/brand/generated/salabret-128.png
+	docker buildx build -f desktop/Dockerfile --output type=local,dest=dist/native .
+
+.PHONY: native-window
+.PHONY: dev dev-stop
+DEV_WAYLAND_SOCKET ?= $(XDG_RUNTIME_DIR)/$(WAYLAND_DISPLAY)
+DEV_STATE_DIR ?= $(HOME)/.cache/salabret/dev
+DEV_COMPOSE = DEV_STATE_DIR=$(call quote,$(DEV_STATE_DIR)) DEV_WAYLAND_SOCKET=$(call quote,$(DEV_WAYLAND_SOCKET)) LOCAL_UID=$$(id -u) LOCAL_GID=$$(id -g) SALABRET_PORT=$(DEV_PORT) SALABRET_DATA_MOUNT=/data $(COMPOSE) -p salabret-dev -f docker-compose.yml -f compose.dev-window.yaml
+DEV_PORT ?= 8011
+DEV_COLOR_SCHEME ?= $(subst ',,$(shell gsettings get org.gnome.desktop.interface color-scheme 2>/dev/null))
+
+## Open the current checkout in a containerized Tauri window (Ubuntu Wayland).
+dev:
+	@test -d $(call quote,$(DATA_ROOT)) || { printf '%s\n' 'No es troba la carpeta DATA_ROOT de Pantena.' >&2; exit 1; }
+	@test -S $(call quote,$(DEV_WAYLAND_SOCKET)) || { printf '%s\n' 'Cal una sessió gràfica Wayland.' >&2; exit 1; }
+	$(MAKE) native-window
+	@mkdir -p $(call quote,$(DEV_STATE_DIR))
+	SALABRET_COLOR_SCHEME=$(call quote,$(DEV_COLOR_SCHEME)) SALABRET_GTK_THEME=$(if $(filter prefer-dark,$(DEV_COLOR_SCHEME)),Adwaita:dark,Adwaita) $(DEV_COMPOSE) up --build --detach --force-recreate web window
+
+## Stop the development window and its backend.
+dev-stop:
+	$(DEV_COMPOSE) down
+
+deb: native-window
+	python3 scripts/build_deb.py
+
+## Open Salabret with a separate user projects directory.
+desktop:
+	python3 scripts/desktop.py
+
 ## Build the segmentation runtime.
 ##: [SERVICE=...]
 ##> Usage: make build [SERVICE=segmentation-cpu]. Use SERVICE=segmentation for the GPU runtime.
@@ -160,6 +260,11 @@ require-workspace:
 	@test -f "$(REVIEW_WORKSPACE)" || { echo 'Review workspace not found: $(REVIEW_WORKSPACE). Set PROJECT, TEST_RUN_ID or REVIEW_WORKSPACE.' >&2; exit 2; }
 
 ##@ Projects and missions [projects]
+## Create another production plan within the project, without copying imagery or results.
+##: PROJECT=<slug> CALADA=<new-id> [CALADA_NAME=...] [FROM_CALADA=inicial]
+calada-new: require-project
+	$(COMPOSE) run --rm --no-deps "$(SERVICE)" python -m salabret project new-calada $(call quote,$(PROJECT)) $(call quote,$(CALADA)) --name $(call quote,$(CALADA_NAME)) --from-calada $(call quote,$(FROM_CALADA))
+
 ## List persistent projects.
 ##> Usage: make missions.
 missions:
@@ -174,9 +279,9 @@ mission-init: require-project
 		"$(PROJECT)" --imagery-source "$(IMAGERY_SOURCE)"
 
 ## Run segmentation for a persistent project.
-##: PROJECT=<slug>
-##> Usage: make mission PROJECT=my-project [DATA_ROOT=/path/to/data].
-##> Outputs: projects/<slug>/dist/. Seeds guide the search; they are not ground-truth labels.
+##: PROJECT=<slug> [CALADA=inicial]
+##> Usage: make mission PROJECT=my-project [CALADA=inicial] [DATA_ROOT=/path/to/data].
+##> Outputs: projects/<slug>/dist/ (initial) or dist/calades/<id>/ (named run).
 mission: project
 ## Run a configured project test in its sandbox.
 ##: PROJECT=<slug>
@@ -196,9 +301,9 @@ mission-export: review-export
 
 ##@ Project portability [portability]
 ## Package project data, caches, results and review decisions.
-##: PROJECT=<slug>
-##> Usage: make export PROJECT=my-project [ARCHIVE=dist/transfers/my-project.salabret.zip].
-##> Outputs: a portable project archive including local VRT dependencies. This is a complete project transfer, distinct from reviewed-geometry export.
+##: PROJECT=<slug> [PACKAGE_MODE=reference|full|linked|area] [ESTIMATE_ONLY=1]
+##> Usage: make export PROJECT=my-project [ARCHIVE=dist/transfers/my-project.salabret.zip]. Use DATA_ROOT=/path/to/disk for /data inputs.
+##> Outputs: .salabret archive; ESTIMATE_ONLY=1 reports the uncompressed budget without writing it. Reference and linked archives require the named input roots at restore.
 export: project-export
 ## Restore a portable project archive.
 ##: ARCHIVE=<path.zip>
@@ -211,21 +316,27 @@ import: project-import
 ##: PROJECT=<slug>
 ##> Usage: make project-export PROJECT=my-project.
 project-export: require-project
-	$(COMPOSE) run --rm --no-deps "$(SERVICE)" python -m salabret project export \
-		"$(PROJECT)" --output "$(ARCHIVE)"
+	SALABRET_DATA_MOUNT=/data $(COMPOSE) run --rm --no-deps "$(SERVICE)" python -m salabret project export \
+		"$(PROJECT)" --output "$(ARCHIVE)" --mode $(call quote,$(PACKAGE_MODE)) --web-config "$(WEB_CONFIG)" $(if $(filter 1,$(ESTIMATE_ONLY)),--estimate) $(if $(strip $(EXPORTED_BY)),--exported-by $(call quote,$(EXPORTED_BY)))
 
 ##! Alias for import.
 ##: ARCHIVE=<path.zip>
 ##> Usage: make project-import ARCHIVE=project.salabret.zip.
 project-import:
 	@test -f "$(ARCHIVE)" || { echo 'Set ARCHIVE=path.zip to an existing project archive.' >&2; exit 2; }
-	$(COMPOSE) run --rm --no-deps "$(SERVICE)" python -m salabret project import "$(ARCHIVE)"
+	SALABRET_DATA_MOUNT=/data $(COMPOSE) run --rm --no-deps "$(SERVICE)" python -m salabret project import "$(ARCHIVE)" --web-config "$(WEB_CONFIG)"
 
 ##@ Model catalog [models]
 ## List configured models, provenance and availability.
 ##> Usage: make models. Model definitions contain weights, download information and metadata.
 models:
 	$(COMPOSE) run --rm --no-deps "$(SERVICE)" python -m salabret models list
+
+## Inspect locally cached model weights and verify declared digests, without downloading.
+##: [MODEL_CACHE=<path>]
+##> Defaults: sandbox/models. Only declared checkpoint bytes in the selected cache are inspected.
+model-weights:
+	$(COMPOSE) run --rm --no-deps "$(SERVICE)" python -m salabret models weights --cache-dir $(call quote,$(MODEL_CACHE)) --verify
 
 ## Show one model definition and resource requirements.
 ##: MODEL=<id>
@@ -247,7 +358,7 @@ compare-models: require-project
 ##: PROJECT=<slug>
 ##> Usage: make project PROJECT=my-project.
 project: require-project
-	$(COMPOSE) run --rm --no-deps "$(SERVICE)" python -m salabret project run "$(PROJECT)"
+	$(COMPOSE) run --rm --no-deps "$(SERVICE)" python -m salabret project run "$(PROJECT)" --calada $(call quote,$(CALADA))
 
 ##! Run the project test engine; alias used by mission-test.
 ##: PROJECT=<slug>
@@ -260,6 +371,14 @@ require-vila-seca:
 	@case "$(SAMPLES)" in 5|25) ;; *) echo 'SAMPLES must be 5 or 25.' >&2; exit 2;; esac
 
 ##@ Reproducible examples [examples]
+## Produce native SolarSeg masks for three fixed seeds on the local Tarragona VRT.
+##: DATA_ROOT=<Pantena disk> [DEVICE=cpu|cuda] [SERVICE=segmentation] [OFFLINE=1]
+##> Outputs: sandbox/repository-tests/tarragona-mask-smoke/ or TEST_RUN_ID. Requires downloaded imagery. OFFLINE=1 uses cached HF weights.
+tarragona-mask-smoke:
+	@mkdir -p sandbox/models sandbox/repository-tests
+	SALABRET_DATA_MOUNT=/data $(COMPOSE) $(if $(filter 1,$(OFFLINE)),-f docker-compose.yml -f compose.offline.yaml) run --rm --no-deps $(if $(filter 1,$(OFFLINE)),-e HF_HUB_OFFLINE=1) "$(SERVICE)" \
+		python -m salabret test run tests/repository/tarragona-mask-smoke/test.yaml --require-masks --device $(call quote,$(DEVICE)) $(TEST_RUN_OPTIONS)
+
 ## Run the explicit Vila-seca project test.
 ##: [SAMPLES=5|25]
 ##> Usage: make vila-seca-test SAMPLES=5. Requires the configured Tarragona project and example inputs.
@@ -305,6 +424,12 @@ repository-review:
 ##> Usage: make test [PYTEST_PATHS=tests/pipeline/test_vrt.py] [PYTEST_ARGS="-q"]. Uses the checks runtime and frontend test images.
 test: test-python test-frontend
 
+## Exercise first-visit workflows in a real browser inside disposable containers.
+test-gui: build
+	@mkdir -p "$(CAPTURE_DIR)/calada"
+	@set -e; export LOCAL_UID=$$(id -u) LOCAL_GID=$$(id -g) CALADA_CAPTURES="$(abspath $(CAPTURE_DIR))/calada"; trap '$(COMPOSE) -p salabret-gui-tests -f tests/browser/compose.yaml down' EXIT; \
+	$(COMPOSE) -p salabret-gui-tests -f tests/browser/compose.yaml up --build --abort-on-container-exit --exit-code-from browser
+
 ##! Run only the Python test suite.
 ##: [PYTEST_PATHS=...]
 ##> Usage: make test-python [PYTEST_PATHS=tests/pipeline/test_vrt.py].
@@ -314,6 +439,7 @@ test-python:
 ##! Run the frontend logic tests.
 ##> Usage: make test-frontend.
 test-frontend:
+	$(DOCKER) run --rm -v "$(CURDIR):/app:ro" -w /app $(NODE_IMAGE) node --test tests/salabret_web/frontend/panels.test.mjs tests/salabret_review/frontend/evidence.test.mjs
 	$(DOCKER) run --rm -v "$(CURDIR):/app:ro" -w /app $(NODE_IMAGE) node \
 		tests/salabret_web/frontend/segment_logic.test.js
 	$(DOCKER) run --rm -v "$(CURDIR):/app:ro" -w /app $(NODE_IMAGE) node \
@@ -359,7 +485,7 @@ review: require-workspace
 review-export: require-workspace
 	$(COMPOSE) run --rm --no-deps "$(SERVICE)" python -m salabret review export \
 		--workspace "$(REVIEW_WORKSPACE)" --output "$(DELIVERABLE)" --reviewed-only \
-		$(if $(strip $(COLLECTION)),--collection-id "$(COLLECTION)")
+		$(if $(strip $(COLLECTION)),--collection-id "$(COLLECTION)") $(if $(strip $(EXPORTED_BY)),--exported-by $(call quote,$(EXPORTED_BY)))
 
 require-acquisition:
 	@test -f $(call quote,$(ACQUISITION_DIR)/Makefile) || { printf 'Acquisition checkout not found: %s. Clone git@github.com:benizar/pantena.git next to Salabret or set ACQUISITION_DIR=/path/to/checkout.\n' $(call quote,$(ACQUISITION_DIR)) >&2; exit 2; }

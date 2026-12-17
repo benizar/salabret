@@ -112,7 +112,7 @@
     const changedDuringRefresh = currentSelection !== selectionAtStart;
     const preferred = requestedSelection
       || (changedDuringRefresh ? currentSelection : selectionAtStart);
-    return projectSlugs.includes(preferred) ? preferred : projectSlugs[0] || null;
+    return projectSlugs.includes(preferred) ? preferred : null;
   }
 
   function completedJobTransition(previousJobs, currentJobs) {
@@ -182,7 +182,7 @@
         tone: "unavailable",
         title: "Durada total no disponible",
         value: "Sense historial comparable",
-        detail: "No hi ha execucions comparables per projectar el temps total. Calibra aquesta configuració primer amb 5 llavors i després amb 25.",
+        detail: "No hi ha execucions comparables per projectar el temps total d’aquesta selecció.",
       };
 
     const pacing = estimate.remote_pacing || {};
@@ -253,6 +253,15 @@
   const compactNumber = (value) => Number(value).toLocaleString("ca-ES", {
     maximumFractionDigits: 2,
   });
+
+  // Same minimum as preparation.effective_context_size, before adaptive parcel extents.
+  function contextFootprint(minimum, resolution, profiles) {
+    minimum = Number(minimum); resolution = Number(resolution);
+    if (![minimum, resolution].every(v => Number.isFinite(v) && v > 0)) return null;
+    const metres = Math.max(minimum, ...profiles.filter(p => p?.strategy === 'regular_grid').map(p => Number(p.size_m)));
+    const pixels = roundHalfEven(metres / resolution);
+    return Number.isSafeInteger(pixels) && pixels > 0 ? {metres, pixels, rgbBytes: pixels ** 2 * 3} : null;
+  }
 
   function resizeDescription(nativeMin, nativeMax, target) {
     if (nativeMin === nativeMax && nativeMin === target) return "sense reescalat (×1)";
@@ -357,6 +366,8 @@
 
   return {
     byteSize,
+    roundHalfEven,
+    contextFootprint,
     completedJobTransition,
     contextControlVisible,
     executionEstimatePresentation,

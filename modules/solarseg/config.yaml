@@ -78,6 +78,7 @@ project_model:
 model_name: finloop/yolov8s-seg-solar-panels
 model_revision: c94c55ff22debf46cdcffb4bbc23a9c464ba83fd
 weights_file: best.pt
+weights_sha256: 9379f467a6e97a72bbda1ff81096e56f8f87831660b29436fc5783a043e0b94b
 score_threshold: 0.25
 image_size_px: 640
 max_detections: 100

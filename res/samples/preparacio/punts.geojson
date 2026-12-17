@@ -1,0 +1,4 @@
+{"type":"FeatureCollection","name":"punts","crs":{"type":"name","properties":{"name":"EPSG:25831"}},"features":[
+  {"type":"Feature","properties":{"mostra":"A"},"geometry":{"type":"Point","coordinates":[349978,4550012]}},
+  {"type":"Feature","properties":{"mostra":"B"},"geometry":{"type":"Point","coordinates":[350029,4549987]}}
+]}

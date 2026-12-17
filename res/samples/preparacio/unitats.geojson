@@ -1,0 +1,4 @@
+{"type":"FeatureCollection","name":"unitats","crs":{"type":"name","properties":{"name":"EPSG:25831"}},"features":[
+  {"type":"Feature","properties":{"unitat":"A"},"geometry":{"type":"Polygon","coordinates":[[[349950,4549990],[350000,4549990],[350000,4550040],[349950,4550040],[349950,4549990]]]}},
+  {"type":"Feature","properties":{"unitat":"B"},"geometry":{"type":"Polygon","coordinates":[[[350005,4549965],[350055,4549965],[350055,4550010],[350005,4550010],[350005,4549965]]]}}
+]}

@@ -141,6 +141,10 @@ class JobStore:
             connection.execute("PRAGMA foreign_keys = ON")
             connection.execute("PRAGMA journal_mode = WAL")
             connection.execute("BEGIN IMMEDIATE")
+            connection.execute('''CREATE TABLE IF NOT EXISTS analysed_workspaces (
+                workspace_id TEXT PRIMARY KEY, revision TEXT NOT NULL)''')
+            connection.execute('''CREATE TABLE IF NOT EXISTS package_authors (
+                project_slug TEXT NOT NULL, name TEXT NOT NULL, PRIMARY KEY(project_slug, name))''')
             connection.execute(
                 """
                 CREATE TABLE IF NOT EXISTS jobs (
@@ -459,6 +463,32 @@ class JobStore:
                 (project_slug,),
             ).fetchone()
         return row is not None
+
+    def remember_package_author(self, slug: str, name: str) -> None:
+        """Index a published package's author without reopening large ZIP files."""
+        with self._connection(write=True) as db:
+            db.execute('INSERT OR IGNORE INTO package_authors VALUES (?, ?)', (slug, name))
+
+    def package_authors(self) -> list[tuple[str, str]]:
+        """Return known names from successful local package exports."""
+        with self._connection() as db:
+            return [(row[0], row[1]) for row in db.execute('SELECT project_slug, name FROM package_authors')]
+
+    def forget_package_authors(self, slug: str) -> None:
+        """A later project reusing a deleted draft's slug has its own participants."""
+        with self._connection(write=True) as db:
+            db.execute('DELETE FROM package_authors WHERE project_slug=?', (slug,))
+
+    def analysis_current(self, workspace_id: str, revision: str) -> bool:
+        """Whether analysis was calculated for this exact review revision."""
+        with self._connection() as db:
+            return db.execute('SELECT 1 FROM analysed_workspaces WHERE workspace_id=? AND revision=?',
+                              (workspace_id, revision)).fetchone() is not None
+
+    def record_analysis(self, workspace_id: str, revision: str) -> None:
+        """Unlock dataset export only after statistics complete successfully."""
+        with self._connection(write=True) as db:
+            db.execute('INSERT OR REPLACE INTO analysed_workspaces VALUES (?,?)', (workspace_id, revision))
 
     def get_job(self, job_id: str) -> JobRecord:
         """Return one job or raise ``KeyError`` when it does not exist."""

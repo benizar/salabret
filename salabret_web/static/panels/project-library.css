@@ -1,0 +1,28 @@
+#project-picker {width:min(86rem,96vw);padding:1rem;}
+#project-picker .dialog-heading,#package-dialog .dialog-heading {display:flex;align-items:center;justify-content:space-between;padding:0;gap:1rem;}
+.library-search {margin:.75rem 0;}
+.library-scroll {overflow:auto;max-height:62dvh;}
+.library-table {width:100%;border-collapse:separate;border-spacing:0;font: .94rem/1.35 system-ui,sans-serif;table-layout:fixed;}
+.library-table :is(th,td) {text-align:start;vertical-align:top;padding:.65rem;overflow-wrap:anywhere;border-bottom:1px solid var(--desk-line);}
+.library-table th {position:sticky;top:0;background:var(--desk-bg);color:var(--desk-fg);}
+.library-table [data-source] {border-inline-start:3px solid var(--source-colour);}
+.library-table [data-source] b,.library-table th[data-source] {color:var(--source-ink);}
+.library-table tbody tr {cursor:pointer;background:var(--panel);}
+.library-table tbody tr:is(:hover,:focus-within) {background:var(--desk-active);}
+.library-table tr.current-project td:first-child {border-inline-start:3px solid var(--ortho);}
+.library-table :is(b,small,code) {display:block;margin:.2rem 0;}
+.library-table small,.library-table code {color:var(--muted);font-size:.84rem;}
+.library-name,.library-table a {padding:0;text-align:start;border:0;background:none;color:var(--blue);font:650 .96rem/1.3 system-ui,sans-serif;text-decoration:underline;}
+.library-name:focus-visible {outline:2px solid Highlight;}
+#external-library {margin-top:.85rem;}
+#package-dialog {width:min(38rem,95vw);padding:1rem;}
+.backup-location {display:block;overflow-wrap:anywhere;margin-top:.7rem;}
+@media(max-width:850px){
+  .library-table,.library-table tbody {display:block;}
+  .library-table thead {position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden;}
+  .library-table tr {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr));border:1px solid var(--desk-line);margin-bottom:.75rem;}
+  .library-table td:first-child,.library-table td:last-child {grid-column:1/-1;}
+  .library-table td {padding:.4rem .6rem;}
+  .library-table td::before {content:attr(data-label);display:block;margin-bottom:.2rem;font-size:.82rem;color:var(--muted);}
+  .library-table td:first-child::before {content:none;}
+}
