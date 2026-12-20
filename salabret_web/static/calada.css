@@ -97,6 +97,7 @@
 #project-message {flex:1 1 20rem;margin:0;font-size:.96rem;line-height:1.38;overflow-wrap:anywhere;max-height:5.5em;overflow-y:auto;}
 .calada-column button[aria-invalid=true] {border-color:var(--red);}
 #execute-hint {font-size:.83rem;color:var(--muted);}
+#support-segmenter:empty {display:none;}
 
 /* Dialogs share a bounded reading width. Paths, service messages and form
    rows wrap inside the viewport; details are accessible with Esc or Close. */
@@ -126,6 +127,9 @@ li[data-status=warning] .check-status {color:#88560c;}
 .run-record { margin:0; }
 .run-record > div { display:grid; grid-template-columns:minmax(7rem,.4fr) minmax(0,1fr); gap:.5rem; border-bottom:1px solid var(--line); padding:.5rem 0; }
 .run-record dt { font-weight:650; } .run-record dd { margin:0; }
+.recorded-calada { max-width:72rem; }
+.recorded-calada .page-intro { display:block; overflow-wrap:anywhere; }
+.recorded-calada .run-record dd { overflow-wrap:anywhere; }
 .report-body .execution-model-grid {grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),1fr));}
 .report-body .model-result-card header {flex-wrap:wrap;gap:.45rem;align-items:center;}
 .report-body .model-result-card .job-state {white-space:nowrap;}
@@ -188,3 +192,7 @@ html[data-editor=plan] #project-form {grid-template-columns:repeat(2,minmax(0,1f
 .plan-blocks .inference-section {grid-area:crops;} .plan-blocks .specialized-model-section {grid-area:models;}
 .plan-blocks .zero-shot-section {grid-area:evidence;} .calada-column[aria-labelledby=run-heading] {grid-area:run;}
 @container plan (max-width:48rem){html[data-editor=plan] #project-form{grid-template-columns:minmax(0,1fr);grid-template-areas:'title' 'sample' 'crops' 'models' 'evidence' 'run';}}
+@container plan (max-width:28rem) {
+  .calada-column > .form-section {padding:.65rem;}
+  .segment-page .vocabulary-panel .form-grid {grid-template-columns:minmax(0,1fr);}
+}

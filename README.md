@@ -194,13 +194,9 @@ el vocabulari i l’execució sobre les fonts desades. **Nova calada…** obri u
 esborrany. **Desa pla** registra només la configuració; una calada executada queda
 de consulta. El selector **Pla** recupera cada configuració i el seu resultat. Només es pot executar
 una calada alhora per projecte, tant des de la web com del CLI.
-La finestra d’Ubuntu és Tauri/GTK; els controls interiors són HTML/CSS de WebKitGTK,
-no widgets GTK d’Inkscape. **Quant a** mostra la icona i permet
-triar **Del sistema**, **Fosca** o **Clara**. Per defecte tota la interfície segueix
-l’esquema de l’escriptori (en navegador, `prefers-color-scheme`; en la finestra de
-desenvolupament s’hi passa la preferència de GNOME en obrir-la). Canviar-la a **Quant a**
-només afecta Salabret i es conserva si el navegador permet desar preferències.
-L’ortofoto conserva els colors originals. Al peu es veuen el projecte, la calada i els canvis pendents (`*`).
+La finestra d’Ubuntu és Tauri/GTK i els controls interiors són HTML/CSS de WebKitGTK.
+La interfície té una aparença fosca fixa; l’ortofoto conserva els colors originals.
+Al peu es veuen el projecte, la calada i els canvis pendents (`*`).
 Les vistes són **Projecte i dades → Calada → Revisió → Anàlisi → Exportació**.
 La navegació és a l’esquerra i **Ajuda** a la dreta. Projecte, Calada, Anàlisi i Exportació tenen
 una cinta d’eines a l’esquerra, els paràmetres al centre i una guia contextual a la dreta.
@@ -215,10 +211,10 @@ només mostra la seua ajuda quan la demanes.
 El número entre parèntesis de **Revisió** compta les màscares pendents de
 decisió final al resultat seleccionat, independentment dels filtres del mapa.
 La inferència ha d’acabar correctament per obrir Revisió; preparar només imatges no l’habilita.
-Anàlisi s’obri quan totes les màscares tenen decisió final i no queden canvis geomètrics pendents.
-Si una inferència vàlida produeix zero màscares, no hi ha res pendent de revisar.
-Cal calcular l’anàlisi de la revisió vigent abans d’exportar el dataset. Una nova decisió invalida
-l’anàlisi anterior. Per traslladar un projecte en qualsevol fase, usa **Projecte i dades → Crea un paquet…**.
+**Anàlisi** i **Exportació** s’obrin quan hi ha almenys una màscara acceptada per defecte
+(`review.minimum_accepted_masks` a `salabret-web.yaml`). Anàlisi indica el grau de revisió.
+El GeoJSON només inclou les màscares acceptades i bloqueja els solapaments actius.
+Per traslladar un projecte en qualsevol fase, usa **Projecte i dades → Crea un paquet…**.
 L’esborrany pendent queda a la sessió de la pestanya; recuperar-lo no valida ni executa la calada.
 En Exportació pots desar una instantània `.salabret` (ZIP) a la carpeta de
 projectes, o descarregar les màscares acceptades d'una col·lecció en GeoJSON.
@@ -355,11 +351,19 @@ còpies SVG i PNG (32–256 px; requereix Inkscape per construir). El llançador
 d'Ubuntu i la finestra Tauri usen el mateix PNG de 128 px.
 
 **Model de treball de `.salabret`.** La unitat que s'entrega al company és el projecte:
-GeoPackages, calades identificades i retalls d'imatge utilitzats. Cada
+GeoPackages, calades identificades i la procedència dels retalls d’imatge. Cada
 calada (execució) ha de fixar la configuració efectiva, selecció de llavors, procedència
 de les imatges, versions dels pesos, resultats i estat d'execució. Cada decisió
 humana ha d'identificar l'execució i la màscara, sense canviar la inferència
 original. `sandbox/tests` és per a proves. Obri els paquets amb **Importa**.
+
+Per passar la revisió a un segon PC amb una rèplica del disc de Pantena, crea un paquet
+**Referències · disc de dades i empremtes** i copia’l al disc. Al segon PC, arranca Salabret
+amb eixe disc com a arrel de dades i importa el paquet a la carpeta local de projectes.
+La importació comprova les fonts referenciades i restaura les calades, les màscares i les
+decisions. Pots continuar **Revisió** i **Anàlisi** sense descarregar els pesos ni tornar
+a executar els models. Les decisions noves es desen en la còpia local; un paquet és una
+instantània, sense fusió automàtica entre còpies de treball.
 
 Les operacions habituals es fan amb **Make**. Docker queda encapsulat darrere
 dels objectius; cal tenir Make i Docker amb Compose disponibles.

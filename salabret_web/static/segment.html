@@ -30,7 +30,7 @@
         <button id="import-project" type="button" title="Restaura un fitxer .salabret a la carpeta de projectes"><span>Importa paquet…</span></button>
         <button id="save-project" type="submit" form="project-form" class="primary" title="Desa projecte i continua a Calada" disabled><svg class="ui-icon" aria-hidden="true"><use href="/static/workbench.svg#save"></use></svg><span>Desa projecte</span></button>
         <button id="duplicate-project" type="button" title="Clona sense calades" hidden><span>Clona sense calades…</span></button>
-        <button id="package-project" type="button" data-icon="upload" aria-controls="package-dialog" aria-haspopup="dialog" hidden><span>Crea un paquet…</span></button>
+        <button id="package-project" type="button" data-icon="upload" title="Crea un paquet del projecte" aria-controls="package-dialog" aria-haspopup="dialog" hidden><span>Crea un paquet…</span></button>
       </div>
       <div data-screen="plan" class="ribbon-group">
         <button id="new-calada" type="button" disabled><svg class="ui-icon" aria-hidden="true"><use href="/static/workbench.svg#add"></use></svg><span>Nova calada…</span></button>
@@ -88,7 +88,7 @@
             <section class="calada-column plan-blocks" data-screen="plan" aria-labelledby="models-heading">
               <h2 id="models-heading">Pla d’inferència</h2>
               <section class="form-section sample-block" id="plan-selection"><h3 class="heading-with-icon">1. Mostra i regió</h3>
-                <p id="plan-inputs"></p><label id="draft-plan-name-field" hidden class="field">Nom del pla nou<input name="draft_plan_name" maxlength="120" value="Calada 1"></label>
+                 <label id="draft-plan-name-field" hidden class="field">Nom del pla nou<input name="draft_plan_name" maxlength="120" value="Calada 1"></label>
                 <div class="seed-selection-strip">
                   <div id="seed-selection-summary" class="seed-selection-summary" aria-live="polite"></div>
                   <button id="configure-seed-selection" class="button compact button-with-icon" type="button" aria-haspopup="dialog" aria-controls="seed-selection-dialog" data-view-control><svg class="ui-icon" aria-hidden="true"><use href="/static/workbench.svg#tune"></use></svg><span>Regió i mostra…</span></button>
@@ -97,8 +97,7 @@
               </section>
               <section class="form-section inference-section">
                 <h3 class="heading-with-icon">2. Retalls d’inferència</h3>
-                <p class="context-hint">El context ha de cobrir almenys un xip de cada model de proposta.</p>
-                <output id="context-footprint" aria-live="polite"></output>
+                 <output id="context-footprint" aria-live="polite"></output>
                 <div class="form-grid three">
                   <label class="field inference-context"><span>Context mínim (m)</span><input name="context_size_m" type="number" min="1" value="128"></label>
                   <label class="field inference-max-width"><span>Amplada màxima context (px)</span><input name="max_context_width_px" type="number" min="1" value="4096"></label>
@@ -109,12 +108,12 @@
                 <h3 class="heading-with-icon">3. Models de proposta</h3>
                 <div id="specialized-models" class="model-config-grid specialized-model-grid"></div>
               </section>
-              <section class="form-section zero-shot-section">
-                <h3 class="heading-with-icon">4. Comparació zero-shot</h3>
+               <section class="form-section zero-shot-section">
+                 <h3 class="heading-with-icon" title="Els models zero-shot contrasten les propostes; no generen màscares.">4. Comparació zero-shot</h3>
                 <p id="zero-shot-model-summary">Carregant models…</p>
                 <div id="zero-shot-models" class="model-config-grid zero-shot-model-grid"></div>
                 <div class="model-family vocabulary-family">
-                  <div class="subsection-heading"><b>Vocabulari compartit</b><span>Un concepte per línia, tal com el rebrà el model.</span></div>
+                  <div class="subsection-heading"><b>Vocabulari compartit</b><span>Un concepte per línia.</span></div>
                   <button type="button" id="merge-pv-vocabulary" class="button compact">Afegeix el vocabulari FV</button>
                   <div class="vocabulary-panel">
                     <div class="form-grid two">
@@ -123,7 +122,6 @@
                     </div>
                   </div>
                 </div>
-                <p>Els zero-shot contrasten objectes i confusors en cada proposta; no generen màscares.</p>
                 <p id="support-segmenter" class="field-note"></p>
                 <details class="secondary-settings"><summary>Models pendents d’integració</summary><div id="planned-models"></div></details>
               </section>
@@ -270,7 +268,7 @@
     <div class="spatial-browser-layout">
       <div id="spatial-entries" class="spatial-entries"></div>
       <section id="spatial-inspection" class="spatial-inspection" hidden>
-        <p class="step-label">Dataset seleccionat</p>
+        <p class="step-label">Conjunt de dades seleccionat</p>
         <h3 id="spatial-dataset-name"></h3>
         <label class="field"><span>Capa</span><select id="spatial-layer"></select></label>
         <div id="spatial-layer-summary" class="dataset-summary"></div>

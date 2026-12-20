@@ -82,6 +82,17 @@ def sample_layers(samples: list[PreparedSample], source_lineage: SourceLineage,
         for sample in samples
         for context_feature in sample.spatial_context
     ]
+    roi_features = [
+        {
+            "type": "Feature",
+            "geometry": mapping(sample.context_geometry),
+            "properties": {
+                "sample_id": sample.sample_id,
+                **source_lineage(sample.sample_id),
+            },
+        }
+        for sample in samples
+    ]
     chip_features = [
         {
             "type": "Feature",
@@ -109,4 +120,5 @@ def sample_layers(samples: list[PreparedSample], source_lineage: SourceLineage,
         for chip in sample.chips
     ]
     return {"origins": origin_features, "cadastral_parcels": parcel_features,
-            "candidate_buildings": building_features, "spatial_context": context_features, "chip_bounds": chip_features}
+            "candidate_buildings": building_features, "spatial_context": context_features,
+            "roi_bounds": roi_features, "chip_bounds": chip_features}

@@ -59,6 +59,10 @@ def test_confirmed_phase_actions_only_and_real_actor(tmp_path: Path, sample_conf
         assert c.patch(base+'/sessions/current',headers=h,json={'actor':'Ada'}).json()['actor'] == 'Ada'
         wid = c.get('/api/control/workflow?project=study').json()['workspace_id']
         work = f'/api/workspaces/{wid}/collections/m'; stats = f'/api/control/workspaces/{wid}/statistics'
+        feature, = c.get(work+'/items').json()['features']
+        assert c.post(work+'/geometry-preview', headers=h, json={
+            'geometry': feature['geometry'], 'operation': 'rectangle',
+        }).status_code == 200
         assert c.post(stats,headers=h).status_code == 409
         assert c.post(work+'/items/p/accept',json={'version':1},headers={'X-Salabret-Session':'0'*64}).status_code == 409
         assert c.post(work+'/items/p/accept',json={'version':1},headers=h).status_code == 200

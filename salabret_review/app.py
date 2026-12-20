@@ -10,6 +10,7 @@ from typing import Any, AsyncIterator, Iterable
 from shapely.geometry import shape
 
 from .catalog import WorkspaceCatalog
+from .export import ExportTopologyError
 from .models import ImportItem
 from .repository import (
     GeoPackageReviewRepository,
@@ -18,7 +19,7 @@ from .repository import (
     VersionConflictError,
 )
 from .service import ReviewService
-from .workspace import evidence_feature_collection, list_evidence_layers
+from .workspace import evidence_coverage, evidence_feature_collection, list_evidence_layers
 
 try:
     from fastapi import Body, FastAPI, Query, Request
@@ -125,7 +126,7 @@ def _create_application(
     def request_reviewer_id(request: Request) -> str:
         reviewer_id = request.headers.get("X-Reviewer-ID", "").strip()
         if not reviewer_id:
-            raise ValueError("Select a reviewer before loading assigned work")
+            raise ValueError("Selecciona un revisor per carregar les tasques assignades.")
         if request.method != 'GET' and hasattr(request.state, 'session_actor'):
             request.state.activity_actor = current_handle().repository.get_reviewer(reviewer_id).display_name
         return reviewer_id
@@ -207,6 +208,19 @@ def _create_application(
     ) -> JSONResponse:
         return JSONResponse(status_code=422, content={"detail": str(error)})
 
+    @app.exception_handler(ExportTopologyError)
+    async def topology_error_handler(
+        request: Request,
+        error: ExportTopologyError,
+    ) -> JSONResponse:
+        pairs = ", ".join(
+            f"{overlap.first_item_id}/{overlap.second_item_id} ({overlap.intersection_area:.9g})"
+            for overlap in error.report.overlaps[:5]
+        )
+        return JSONResponse(status_code=422, content={
+            "detail": f"Hi ha màscares solapades a l’exportació. Corregeix-les en Revisió: {pairs}.",
+        })
+
     @app.exception_handler(ReviewRepositoryError)
     async def repository_error_handler(
         request: Request,
@@ -250,6 +264,10 @@ def _create_application(
     def evidence_layers() -> list[str]:
         return list_evidence_layers(repository.path)
 
+    @app.get("/api/evidence/coverage")
+    def coverage() -> dict[str, object]:
+        return evidence_coverage(repository.path)
+
     @app.get("/api/evidence/{layer}")
     def evidence_layer(
         layer: str,
@@ -258,6 +276,7 @@ def _create_application(
         maxx: float | None = Query(default=None),
         maxy: float | None = Query(default=None),
         sample_id: list[str] = Query(default=[]),
+        limit: int | None = Query(default=None, ge=1, le=25_000),
     ) -> dict[str, object]:
         values = (minx, miny, maxx, maxy)
         if any(value is None for value in values) and any(
@@ -274,6 +293,7 @@ def _create_application(
             layer,
             bbox_wgs84=bbox,  # type: ignore[arg-type]
             sample_ids=set(sample_id) or None,
+            limit=limit,
         )
 
     @app.post("/api/collections", status_code=201)
@@ -432,6 +452,16 @@ def _create_application(
     def get_item(collection_id: str, item_id: str) -> dict[str, Any]:
         item = repository.get_item(collection_id, item_id)
         return service.feature_collection(collection_id, [item])["features"][0]
+
+    @app.post("/api/collections/{collection_id}/geometry-preview")
+    def preview_geometry(
+        collection_id: str, payload: dict[str, Any] = Body(...)
+    ) -> dict[str, Any]:
+        """Preview a simpler contour without editing the collection."""
+        return service.preview_geometry(
+            collection_id, _geometry(payload), operation=str(payload.get("operation", "")),
+            maximum_vertices=payload.get("maximum_vertices"),
+        )
 
     @app.put("/api/collections/{collection_id}/items/batch/geometry")
     def edit_geometries(
@@ -659,12 +689,13 @@ def _create_application(
     @app.get("/api/collections/{collection_id}/export.geojson")
     def export_geojson(
         collection_id: str,
+        request: Request,
         reviewed_only: bool = Query(default=False),
         overlap_area_tolerance: float = Query(default=0.0, ge=0.0),
     ) -> dict[str, Any]:
         return service.export_feature_collection(
             collection_id,
-            reviewed_only=reviewed_only,
+            reviewed_only=reviewed_only or getattr(request.state, "reviewed_exports_only", False),
             overlap_area_tolerance=overlap_area_tolerance,
         )
 

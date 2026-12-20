@@ -47,12 +47,14 @@ def test_stages_follow_selected_run_and_latest_review(tmp_path: Path) -> None:
     out = sibling.configured_path('output_dir'); out.mkdir(parents=True)
     review = ReviewService(GeoPackageReviewRepository(out / 'review.gpkg'))
     review.create_collection('Masks', collection_id='m', working_crs='EPSG:25831')
-    review.import_items('m', [ImportItem('p', box(0,0,1,1))], source_crs='EPSG:25831')
+    review.import_items('m', [ImportItem('p', box(0,0,1,1)), ImportItem('q', box(0,0,1,1)),
+                              ImportItem('r', box(2,2,3,3))], source_crs='EPSG:25831')
     data = {'run':{'completed_at':'2026-12-01T10:00:00Z','prepare_only':False, 'models_requested':['solarseg'],
                    'project_config_sha256':sibling.config_sha256}, 'models':{'solarseg':{'status':'ok'}}, 'segmenter':{'status':'ok'}}
     (out / 'run.yaml').write_text(yaml.safe_dump(data))
     config = WebConfig(host='127.0.0.1', port=8000, projects_root=projects, review_roots=(projects,),
-                       jobs_database=tmp_path/'jobs.sqlite', logs_dir=tmp_path/'logs', max_parallel_runs=1)
+                       jobs_database=tmp_path/'jobs.sqlite', logs_dir=tmp_path/'logs', max_parallel_runs=1,
+                       minimum_accepted_masks=2)
     with TestClient(create_web_app(config)) as client:
         query = '?project=pilot&calada=segona'
         def state() -> dict:
@@ -66,10 +68,19 @@ def test_stages_follow_selected_run_and_latest_review(tmp_path: Path) -> None:
         stats = f'/api/control/workspaces/{wid}/statistics'; export = f'/api/workspaces/{wid}/collections/m/export.geojson'
         assert client.post(stats).status_code == 409 and client.get(export).status_code == 409
         review.accept('m','p',expected_version=1)
-        assert state()['analysis'] and not state()['export']
-        assert client.post(stats).status_code == 200 and state()['export']
-        assert client.post(export, json={'exported_by':'Ada'}).status_code == 200 and state()['export']
-        review.create_manual('m',box(2,2,3,3),geometry_crs='EPSG:25831')
+        assert state()['accepted'] == 1 and not state()['analysis'] and not state()['export']
+        review.accept('m','r',expected_version=1)
+        assert state()['accepted'] == 2 and state()['pending'] == 1 and not state()['review_complete']
+        assert state()['analysis'] and state()['export']
+        assert client.get('/export'+query, follow_redirects=False).status_code == 200
+        # The pending mask overlaps an accepted one; neither export includes it.
+        for result in (client.get(export), client.post(export, json={'exported_by':'Ada'})):
+            assert result.status_code == 200
+            assert {feature['id'] for feature in result.json()['features']} == {'p', 'r'}
+        assert client.post(stats).json()['summary']['pending'] == 1
+        review.remove('m','q',reason='model_omitted',expected_version=1)
+        assert state()['review_complete']
+        review.remove('m','p',reason='duplicate',expected_version=2)
         assert not state()['analysis'] and not state()['export']
         for prepare, status in [(True, 'ok'), (False, 'failed'), (False, 'partial')]:
             data['run']['prepare_only'] = prepare; data['models']['solarseg']['status'] = status

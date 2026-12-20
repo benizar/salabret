@@ -4,8 +4,9 @@ import {durationProjectionPanel} from './statistics/duration.js';
 import {renderWorkflow} from './statistics/review-workflow.js';
 import {renderConsensus} from './statistics/consensus.js';
 import {renderComparison} from './statistics/comparison.js';
-import {renderConfidence, clearConfidence} from './statistics/confidence.js';
+import {renderReviewCharts, clearReviewCharts} from './statistics/review-charts.js';
 import {byId, replaceOptions} from './panels/dom.js';
+import {removalReasonLabel} from '/static/review-status.mjs';
 (() => {
   "use strict";
 
@@ -53,7 +54,7 @@ import {byId, replaceOptions} from './panels/dom.js';
     interpretationNotice.className = `analysis-notice ${reviewed < 100 ? "warning" : "ok"}`;
     interpretationNotice.textContent = reviewed < 100
       ? `Només s’ha revisat el ${number(reviewed, 1)}% del resultat. Les distribucions són descriptives i encara no permeten concloure quin model funciona millor.`
-      : "Revisió completa. Les diferències descriuen aquest cohort; no són precisió ni recall sense veritat terreny independent.";
+      : "S’han revisat totes les màscares. Les diferències descriuen aquesta mostra; per mesurar la precisió o la sensibilitat cal una referència independent.";
   }
 
   function render(data) {
@@ -68,14 +69,14 @@ import {byId, replaceOptions} from './panels/dom.js';
       metric("Manuals", number(summary.manual), "creades per l'usuari", "blue"),
       metric("Dubtes", number(summary.follow_up), "seguiment", "amber"),
       metric(
-        "Àrea activa",
-        number(summary.active_area_m2, 1),
-        `m² · àrea coneguda en ${summary.area_known_count}/${summary.total}`,
+        "Àrea acceptada",
+        number(summary.accepted_area_m2, 1),
+        `m² · àrea coneguda en ${summary.accepted_area_known_count}/${summary.accepted}`,
       ),
     );
     renderInterpretation(data);
     renderConsensus(data.model_consensus);
-    renderConfidence(data.confidence_distributions);
+    renderReviewCharts(data);
     renderProvenance(data.provenance);
     renderGrades(data.automatic_grades);
     renderModels(data.performance);
@@ -91,12 +92,17 @@ import {byId, replaceOptions} from './panels/dom.js';
       last_event: data.audit.last_event_at,
       ...data.audit.action_counts,
     });
-    dataList(reasons, data.removal_reasons, "Encara no hi ha descarts");
+    const removalCounts = new Map();
+    for (const [reason, count] of Object.entries(data.removal_reasons || {})) {
+      const label = removalReasonLabel(reason);
+      removalCounts.set(label, (removalCounts.get(label) || 0) + count);
+    }
+    dataList(reasons, Object.fromEntries(removalCounts), "Encara no hi ha descarts");
   }
 
   function clearAnalysis(text) {
     metrics.replaceChildren();
-    clearConfidence();
+    clearReviewCharts();
     clearEvidenceTables();
     renderConsensus(null);
     renderWorkflow(null);
@@ -160,7 +166,7 @@ import {byId, replaceOptions} from './panels/dom.js';
   compareWorkspaceSelect.addEventListener("change", loadStatistics);
 
   window.SalabretFlow.open().then(async state => {
-    if (!state?.analysis) { clearAnalysis('Cal completar la revisió.'); return; }
+    if (!state?.analysis) { clearAnalysis(state?.reasons?.analysis || 'No s’ha pogut obrir l’anàlisi.'); return; }
     const options = await request('/api/control/analysis-options');
     activeWorkspace = {workspace_id:state.workspace_id};
     projectSelect.replaceChildren(new Option(state.project_name,state.project));

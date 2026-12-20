@@ -30,18 +30,51 @@ body:has(.map-shell) {grid-template-rows:auto minmax(0,1fr) auto;}
 .window-tools {display:flex;gap:.35rem;align-self:start;order:20;margin-inline-start:auto;}
 .window-tools button {font:550 .94rem/1.2 system-ui,sans-serif;padding:.37rem .65rem;color:var(--desk-fg);background:var(--desk-control);border:1px solid var(--desk-line);border-radius:5px;cursor:pointer;}
 .window-tools button {display:flex;align-items:center;gap:.4rem;min-height:2.7rem;}
+.window-tools button[hidden] {display:none;}
 .window-tools button[aria-expanded=true] {background:var(--desk-active);}
 .phase-number {font-variant-numeric:tabular-nums;}
-@media(max-width:800px){body .suite-header nav.tool-navigation {flex:1 1 0;}}
-@media(max-width:600px){body .suite-header,body.workbench-window .suite-header {gap:.2rem;padding:.25rem;}body .suite-header nav.tool-navigation a,.window-tools button {padding:.25rem .35rem;gap:.18rem;font-size:.84rem;min-height:2.5rem;} .window-tools {flex-direction:column;} .desk-status #phase-message:empty {display:none;}}
-@media(max-width:420px){
-  body .suite-header nav.tool-navigation {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-content:start;}
-  body .suite-header nav.tool-navigation a {justify-content:start;padding:.22rem;gap:.12rem;font-size:.78rem;white-space:normal;}
-  body .suite-header nav.tool-navigation a:first-child {grid-column:1/-1;}
-  body .suite-header nav.tool-navigation .feather-action {width:1rem;height:1rem;}
-  .window-tools button {flex-direction:column;justify-content:center;min-width:3.3rem;}
+/* These labels remain in the accessibility tree in icon-only toolbars. */
+@media(max-width:62rem), (max-height:34rem) {
+  body .suite-header, body.workbench-window .suite-header {gap:.25rem .45rem;padding:.28rem .45rem;}
+  body .suite-header nav.tool-navigation a, .window-tools button {
+    min-width:2.5rem;min-height:2.5rem;justify-content:center;padding:.3rem;gap:.15rem;
+  }
+  .suite-header :is(.phase-label,.phase-number,.window-tools button > span) {
+    position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;
+  }
+  .review-count {font-size:.72rem;}
+}
+body:has(.map-shell) .suite-header :is(nav.tool-navigation a,.window-tools button) {
+  min-width:2.35rem;min-height:2.35rem;padding:.3rem;gap:.15rem;
+}
+body:has(.map-shell) .suite-header :is(.phase-label,.phase-number,.window-tools button > span) {
+  position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;
+}
+body:has(.map-shell) .window-tools {order:1;}
+@media(max-width:30rem) {
+  .window-tools {gap:.2rem;}
+  body .suite-header nav.tool-navigation {gap:.12rem;}
+  body .suite-header nav.tool-navigation a, .window-tools button {min-width:2.15rem;}
+  .desk-status #phase-message:empty {display:none;}
 }
 #about-dialog {box-sizing:border-box;width:min(28rem,94vw);max-height:92dvh;overflow:auto;padding:1.35rem;border:1px solid var(--line);border-radius:8px;color:var(--ink);background:var(--panel);font:1rem/1.5 system-ui,sans-serif;}
 #about-dialog img {display:block;width:7rem;height:7rem;margin:0 auto .65rem;} #about-dialog h2 {text-align:center;margin:0;font:650 1.35rem/1.4 system-ui,sans-serif;}
 #about-dialog label {display:flex;justify-content:space-between;align-items:center;gap:.5rem;} #about-dialog select {min-width:0;width:auto;padding:.32rem;}
 #about-dialog::backdrop {background:#08090b88;}
+.action-tooltip {
+  position:fixed;z-index:10000;max-width:min(23rem,calc(100vw - 8px));padding:.35rem .55rem;
+  border:1px solid var(--desk-line);border-radius:4px;background:var(--desk-control);
+  color:var(--desk-fg);font:500 .82rem/1.4 system-ui,sans-serif;pointer-events:none;
+  box-shadow:0 3px 12px #0004;overflow-wrap:anywhere;
+}
+.action-tooltip[hidden] {display:none;}
+#map-resources {
+  box-sizing:border-box;width:min(34rem,calc(100vw - 16px));max-height:calc(100dvh - 16px);overflow:auto;
+  border:1px solid var(--line);border-radius:6px;padding:1rem;background:var(--panel);color:var(--ink);
+}
+#map-resources::backdrop {background:#08090b88;}
+#map-resources form {float:inline-end;}
+#map-resources h2 {margin:.3rem 0;}
+#map-resources fieldset {margin:0 0 .5rem;min-width:0;border:1px solid var(--line);}
+#map-resources fieldset label {display:flex;gap:.45rem;align-items:baseline;padding:.45rem .2rem;}
+#map-resources fieldset small {display:block;color:var(--muted);}

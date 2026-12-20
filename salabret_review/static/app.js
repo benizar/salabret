@@ -1,8 +1,11 @@
 import {metadata, itemId, reviewModelLabel, detectionSummary, reviewModelLineage, enrichReviewModelEvidence} from './model-evidence.mjs';
-import {automaticReviewGrade, selectionColor, humanReviewColors, gradeColor, humanReviewStatus, humanReviewLabel, automaticGradeLabel, normalizeLegacyAutomaticGrade} from './review-status.mjs';
-import {reviewMaskPopup, renderMaskSummary, renderMetadataDetails} from './mask-details.js';
-import {createReviewMap, layerLabel} from './map-layers.js';
-import {chipColors, evidenceStyle, chipLabel, evidenceLabel, evidencePopup} from './evidence-layers.js';
+import {automaticReviewGrade, selectionColor, gradeColor, humanReviewStatus, humanReviewLabel, automaticGradeLabel, normalizeLegacyAutomaticGrade} from './review-status.mjs';
+import {renderMaskInfo, renderMaskEvidence, renderMaskSummary, renderMetadataDetails} from './mask-details.js';
+import {createReviewMap, viewportLayers} from './map-layers.js';
+import {evidenceStyle, evidenceLabel, evidencePopup} from './evidence-layers.js';
+import {reviewImagery} from './review-imagery.js';
+import {mapCoverage} from './map-coverage.js';
+import {splitter} from './split-pane.js';
 
 (() => {
   "use strict";
@@ -13,30 +16,39 @@ import {chipColors, evidenceStyle, chipLabel, evidenceLabel, evidencePopup} from
   }
 
   const {map, overviewMap, originIcon, reviewStatusLayer, reviewDisplayGroup, geometryProposalLayer,
-    sampleScopedEvidence, evidenceGroups, overviewOriginsGroup, layerControl} = createReviewMap(L);
+    sampleScopedEvidence, evidenceGroups, overviewCoverage, layerControl} = createReviewMap(L);
+  map.pm?.setLang("ca", { tooltips: {
+    firstVertex: "Fes clic per posar el primer vèrtex",
+    continueLine: "Fes clic per continuar dibuixant",
+    finishPoly: "Fes clic al primer vèrtex per tancar el polígon",
+  } }, "en");
 
   const ui = Object.fromEntries([
     "project", "project-field", "project-label",
     "collection", "collection-field", "imagery", "counter",
-    "reviewer", "reviewer-field", "reviewer-form", "reviewer-name",
+    "reviewer", "reviewer-menu", "reviewer-form", "reviewer-name",
     "reviewer-add", "reviewer-open", "reviewer-remove", "reviewer-dialog",
-    "reviewer-cancel", "reviewer-error",
+    "reviewer-cancel", "reviewer-error", "reviewer-round-note",
     "workbench-navigation", "execution-link", "review-link", "analysis-link",
     "state", "automatic-state",
     "details", "imagery-details",
     "message", "previous", "next", "accept", "remove", "undo", "edit",
     "draw", "edit-label", "draw-label", "work-tab", "metadata-tab",
     "work-panel", "metadata-panel", "status-filter", "model-filter", "grade-filter",
-    "current-id", "fit-current", "fit-chips", "box-zoom",
-    "split-view", "overview-scale",
+    "current-id", "fit-current", "fit-roi", "fit-coverage", "coverage-counts", "coverage-status", "box-zoom",
+    "split-view", "comparison-mode", "overview-scale", "overview-scale-field", "temporal-basemap-field",
     "previous-view", "busy", "goto-form", "goto-input", "goto-submit",
     "busy-label", "doubt", "doubt-dialog", "doubt-note", "doubt-description",
     "multi-select", "box-select", "selection-count",
     "edit-pencil-icon", "edit-save-icon",
     "remove-dialog", "remove-form", "remove-title", "remove-other-toggle",
     "remove-other-text", "remove-error", "remove-cancel",
+    "omit-model", "omit-model-dialog", "omit-model-description",
+    "geometry-tools", "simplify-target", "vertex-limit", "simplify-geometry",
+    "rectangle-geometry", "cancel-geometry", "geometry-feedback",
     "proposal-section", "proposal-mode", "proposal-list",
     "toggle-mask-summary", "active-mask-summary", "active-mask-data",
+    "mask-info", "mask-info-data", "close-mask-info", "open-mask-metadata", "mask-evidence",
   ].map((id) => [id, document.getElementById(id)]));
   if (window.location.pathname === "/review") {
     document.body.classList.add("workbench");
@@ -55,25 +67,23 @@ import {chipColors, evidenceStyle, chipLabel, evidenceLabel, evidencePopup} from
   let itemLayer = null;
   let collectionLayer = null;
   let overviewCollectionLayer = null;
-  let wmsLayer = null;
-  let overviewWmsLayer = null;
   let splitViewEnabled = false;
   let overviewZoomOffset = Math.log2(Number(ui["overview-scale"].value));
-  let synchronizingViews = false;
+  let resizingSplit = false;
   let mode = null;
   let busy = false;
   let busyTimer = null;
-  let evidenceLayers = null;
+  let evidenceLayers = [];
+  let coverageBounds;
   let evidenceRequest = 0;
   let consensusGradeById = null;
-  let currentChipBounds = null;
+  let currentRoiBounds = null;
   let viewHistory = [];
   let viewBeforeMove = null;
   let viewPreset = null;
   let applyingViewPreset = false;
   let restoringView = false;
   let historyReady = false;
-  let chipColorById = new Map();
   let selectedItemIds = new Set();
   let multiSelectMode = false;
   let boxSelectButtonMode = false;
@@ -86,7 +96,7 @@ import {chipColors, evidenceStyle, chipLabel, evidenceLabel, evidencePopup} from
   let boxSelectionLayer = null;
   let suppressSelectionClick = false;
   let editingLayers = [];
-  let originalGeometryById = new Map();
+  const originalGeometryById = new Map();
 
   const tokens = getComputedStyle(document.documentElement);
   const maskFill = tokens.getPropertyValue('--fish').trim();
@@ -163,6 +173,17 @@ import {chipColors, evidenceStyle, chipLabel, evidenceLabel, evidencePopup} from
     !managedReview()
     || metadata(feature)._review_assignment_state === "assigned"
   );
+  const isPending = (feature) => managedReview()
+    ? metadata(feature)._review_assignment_state === "assigned"
+    : metadata(feature)._review_state === "pending";
+  function pendingForModel() {
+    const model = ui["model-filter"].value;
+    return allItems.filter((item) => {
+      if (!isPending(item)) return false;
+      const lineage = reviewModelLineage(metadata(item));
+      return lineage.length === 1 && lineage[0] === model;
+    });
+  }
   const resetSelection = () => {
     selectedItemIds = new Set(current() ? [itemId(current())] : []);
   };
@@ -358,6 +379,7 @@ import {chipColors, evidenceStyle, chipLabel, evidenceLabel, evidencePopup} from
             if (index >= 0) {
               selectItem(index);
               map.panTo(layer.getBounds().getCenter(), { animate: false });
+              showMaskInfo();
             }
           });
         },
@@ -382,17 +404,10 @@ import {chipColors, evidenceStyle, chipLabel, evidenceLabel, evidencePopup} from
               (item) => metadata(item)._review_item_id === metadata(feature)._review_item_id,
             );
             if (selected >= 0 && mode === null) {
-              selectItem(selected, {
-                additive: multiSelectMode
-                  || event.originalEvent.ctrlKey
-                  || event.originalEvent.metaKey,
-              });
+              const additive = multiSelectMode || event.originalEvent.ctrlKey || event.originalEvent.metaKey;
+              selectItem(selected, { additive });
+              if (!additive) showMaskInfo();
             }
-          });
-          layer.bindPopup(() => reviewMaskPopup(feature), {
-            className: "review-mask-popup-shell",
-            maxWidth: 480,
-            minWidth: 320,
           });
         },
       },
@@ -529,7 +544,7 @@ import {chipColors, evidenceStyle, chipLabel, evidenceLabel, evidencePopup} from
     activeReviewer = reviewers.find(
       (reviewer) => reviewer.reviewer_id === ui.reviewer.value,
     ) || null;
-    ui["reviewer-field"].hidden = false;
+    ui["reviewer-menu"].hidden = false;
     ui["reviewer-remove"].disabled = !activeReviewer;
   }
 
@@ -627,6 +642,7 @@ import {chipColors, evidenceStyle, chipLabel, evidenceLabel, evidencePopup} from
 
   function setMessage(value = "") {
     ui.message.textContent = value;
+    if (ui["reviewer-dialog"].open) ui["reviewer-error"].textContent = value;
   }
 
   function setBusy(active, label = "Desant al GeoPackage…") {
@@ -686,55 +702,25 @@ import {chipColors, evidenceStyle, chipLabel, evidenceLabel, evidencePopup} from
     viewBeforeMove = null;
   });
 
-  function syncOverviewFromDetail() {
-    if (!splitViewEnabled || synchronizingViews) return;
-    synchronizingViews = true;
+  function syncComparisonFromDetail() {
+    if (!splitViewEnabled || resizingSplit) return;
+    const offset = ui["comparison-mode"].value === "temporal" ? 0 : overviewZoomOffset;
     overviewMap.setView(
-      map.getCenter(),
-      Math.max(overviewMap.getMinZoom(), map.getZoom() - overviewZoomOffset),
-      { animate: false },
+      map.getCenter(), Math.max(overviewMap.getMinZoom(), map.getZoom() - offset), { animate: false },
     );
-    synchronizingViews = false;
   }
 
-  map.on("moveend", syncOverviewFromDetail);
-  overviewMap.on("moveend", () => {
-    if (!splitViewEnabled || synchronizingViews) return;
-    synchronizingViews = true;
-    map.setView(
-      overviewMap.getCenter(),
-      Math.min(map.getMaxZoom(), overviewMap.getZoom() + overviewZoomOffset),
-      { animate: false },
-    );
-    synchronizingViews = false;
-  });
+  map.on("moveend", syncComparisonFromDetail);
 
-  function configureWms() {
-    if (wmsLayer) {
-      layerControl.removeLayer(wmsLayer);
-      map.removeLayer(wmsLayer);
-    }
-    if (overviewWmsLayer) overviewMap.removeLayer(overviewWmsLayer);
-    wmsLayer = null;
-    overviewWmsLayer = null;
-    const selected = currentCollection();
-    const descriptor = selected?.wms;
-    const url = descriptor?.url || descriptor?.service_url;
+  function describeImagery(descriptor) {
     const layers = descriptor?.layers || descriptor?.layer;
-    const provider = descriptor?.provider || "";
-    const dateOrEdition = descriptor?.date || descriptor?.year
-      || descriptor?.edition || "No indicada";
-    const product = descriptor?.product || layers || "Imatgeria de referència";
-    ui.imagery.textContent = url && layers
-      ? [provider, product, dateOrEdition].filter(Boolean).join(" · ")
-      : "Imatgeria de referència no configurada";
-    ui.imagery.title = url || "";
+    ui.imagery.textContent = descriptor?.label || "Sense ortofoto";
     const imageryValues = {
-      Proveïdor: provider || "No indicat",
-      Producte: product,
-      "Data / edició": dateOrEdition,
+      Proveïdor: descriptor?.provider || "No indicat",
+      Producte: ui.imagery.textContent,
+      "Data / edició": descriptor?.date || descriptor?.year || descriptor?.edition || "No indicada",
       Capa: layers || "No configurada",
-      Servei: url || "No configurat",
+      Font: descriptor?.value ? "Raster local" : descriptor?.url || "No configurada",
       Atribució: descriptor?.attribution || "No indicada",
       Llicència: descriptor?.license || "No indicada",
     };
@@ -746,41 +732,78 @@ import {chipColors, evidenceStyle, chipLabel, evidenceLabel, evidencePopup} from
       description.textContent = String(value);
       ui["imagery-details"].append(term, description);
     });
-    if (url && layers) {
-      const options = {
-        layers,
-        format: descriptor.format || "image/jpeg",
-        transparent: descriptor.transparent === true,
-        version: descriptor.version || "1.1.1",
-        attribution: descriptor.attribution || "",
-        maxZoom: Number(descriptor.maxZoom || 24),
-        updateWhenIdle: true,
-        updateWhenZooming: false,
-        updateInterval: 1000,
-        keepBuffer: 0,
-        ...(descriptor.options || {}),
-      };
-      wmsLayer = L.tileLayer.wms(url, options).addTo(map);
-      overviewWmsLayer = L.tileLayer.wms(url, options);
-      if (splitViewEnabled) overviewWmsLayer.addTo(overviewMap);
-      wmsLayer.setZIndex(0);
-      wmsLayer.bringToBack();
-      layerControl.addOverlay(
-        wmsLayer,
-        layerLabel("key-imagery", `Imatgeria de referència · ${dateOrEdition}`),
-      );
+  }
+
+  const imagery = reviewImagery(L, map, overviewMap, describeImagery);
+  const coverageMessages = {detail: '', context: ''};
+  function removeEvidence(name) {
+    const group = evidenceGroups[name];
+    layerControl.removeLayer(group);
+    map.removeLayer(group);
+    if (overviewCoverage[name]) overviewMap.removeLayer(overviewCoverage[name]);
+  }
+  const coverage = mapCoverage(L, map, overviewMap, evidenceGroups, overviewCoverage, originIcon,
+    ({unavailable, message, overview}) => {
+      if (unavailable) {
+        removeEvidence(unavailable);
+        return;
+      }
+      coverageMessages[overview ? 'context' : 'detail'] = message;
+      ui["coverage-status"].textContent = coverageMessages.detail || coverageMessages.context;
+    });
+
+  async function configureCoverage(unified) {
+    const {layers, bounds, counts} = await request(workspaceApi("/evidence/coverage"));
+    evidenceLayers = layers;
+    const paths = Object.fromEntries(viewportLayers.filter(name => layers.includes(name))
+      .map(name => [name, workspaceApi(`/evidence/${name}`)]));
+    if (unified) paths.source_seeds = `/api/control/review-source-seeds/${encodeURIComponent(workspaceId())}`;
+    for (const name of Object.keys(evidenceGroups)) {
+      if (!layers.includes(name) && !paths[name]) removeEvidence(name);
     }
+    if (bounds) {
+      const [west, south, east, north] = bounds;
+      coverageBounds = L.latLngBounds([south, west], [north, east]);
+      ui["coverage-counts"].textContent = [
+        counts.roi_bounds && `${counts.roi_bounds.toLocaleString('ca')} ROI`,
+        `${(counts.origins || 0).toLocaleString('ca')} llavors preparades`,
+        `${(counts.chip_bounds || 0).toLocaleString('ca')} xips`,
+      ].filter(Boolean).join(" · ");
+    }
+    coverage.setSources(paths);
+  }
+
+  function fitCoverage() {
+    if (!coverageBounds?.isValid()) return;
+    map.fitBounds(coverageBounds.pad(0.1), {maxZoom: 19, animate: false});
+    historyReady = true;
+  }
+
+  let availableImagery;
+  async function configureImagery() {
+    availableImagery ??= location.pathname === '/review'
+      ? request(`/api/control/review-imagery/${encodeURIComponent(workspaceId())}`).catch(() => ({}))
+      : {};
+    const {
+      local, reference_maps: referenceMaps = [], matching_reference: matchingReference,
+      reference_map_warning: warning,
+    } = await availableImagery;
+    const descriptor = currentCollection()?.wms;
+    const url = descriptor?.url || descriptor?.service_url;
+    const layers = descriptor?.layers || descriptor?.layer;
+    const reference = referenceMaps.find(entry => entry.url === url && entry.layer === layers);
+    const configured = url && layers && {
+      ...descriptor, url, layers,
+      provider: descriptor.provider || reference?.provider,
+      product: descriptor.product || reference?.product,
+      year: descriptor.year || reference?.year,
+      label: reference?.label || [descriptor.provider, descriptor.year || descriptor.edition || descriptor.date,
+        "WMS", descriptor.product || layers].filter(Boolean).join(" · "),
+    };
+    imagery.setSources(local, configured, referenceMaps, matchingReference, warning);
   }
 
   map.on("overlayadd", (event) => {
-    if (
-      splitViewEnabled
-      && event.layer === wmsLayer
-      && overviewWmsLayer
-      && !overviewMap.hasLayer(overviewWmsLayer)
-    ) {
-      overviewWmsLayer.addTo(overviewMap);
-    }
     if (
       event.layer === reviewDisplayGroup
       && overviewCollectionLayer
@@ -788,42 +811,20 @@ import {chipColors, evidenceStyle, chipLabel, evidenceLabel, evidencePopup} from
     ) {
       overviewCollectionLayer.addTo(overviewMap);
     }
-    if (
-      splitViewEnabled
-      && event.layer === evidenceGroups.origins
-      && !overviewMap.hasLayer(overviewOriginsGroup)
-    ) {
-      overviewOriginsGroup.addTo(overviewMap);
-    }
   });
   map.on("overlayremove", (event) => {
-    if (event.layer === wmsLayer && overviewWmsLayer) {
-      overviewMap.removeLayer(overviewWmsLayer);
-    }
     if (event.layer === reviewDisplayGroup && overviewCollectionLayer) {
       overviewMap.removeLayer(overviewCollectionLayer);
     }
-    if (event.layer === evidenceGroups.origins) {
-      overviewMap.removeLayer(overviewOriginsGroup);
-    }
   });
 
-  async function loadEvidence(item, { fitChips = false } = {}) {
+  async function loadEvidence(item, { fitRoi = false } = {}) {
     const requestId = ++evidenceRequest;
-    currentChipBounds = null;
-    chipColorById = new Map();
-    Object.values(evidenceGroups).forEach((group) => group.clearLayers());
-    overviewOriginsGroup.clearLayers();
-    if (!item) return;
-    if (evidenceLayers === null) {
-      evidenceLayers = await request(workspaceApi("/evidence/layers"));
-      const availableLayers = new Set(evidenceLayers);
-      Object.entries(evidenceGroups).forEach(([layer, group]) => {
-        if (availableLayers.has(layer)) return;
-        layerControl.removeLayer(group);
-        map.removeLayer(group);
-      });
+    currentRoiBounds = null;
+    for (const [layer, group] of Object.entries(evidenceGroups)) {
+      if (!viewportLayers.includes(layer)) group.clearLayers();
     }
+    if (!item) return;
     const itemBounds = L.geoJSON(item).getBounds();
     const bounds = itemBounds.pad(1.2);
     const query = new URLSearchParams({
@@ -834,7 +835,10 @@ import {chipColors, evidenceStyle, chipLabel, evidenceLabel, evidencePopup} from
     const sampleQuery = new URLSearchParams(
       sampleIds.map((sampleId) => ["sample_id", sampleId]),
     );
-    const documents = await Promise.all(evidenceLayers.map(async (layer) => [
+    const itemLayers = evidenceLayers.filter(layer => (
+      layer !== "origins" && layer !== "chip_bounds" && (layer !== "roi_bounds" || sampleIds.length)
+    ));
+    const documents = await Promise.all(itemLayers.map(async (layer) => [
       layer,
       await request(
         sampleScopedEvidence.has(layer) && sampleIds.length
@@ -855,89 +859,48 @@ import {chipColors, evidenceStyle, chipLabel, evidenceLabel, evidencePopup} from
     collectionLayer?.eachLayer((layer) => {
       if (itemId(layer.feature) === itemId(item)) {
         layer.setStyle?.(reviewItemStyle(layer.feature));
-        if (layer.isPopupOpen?.()) {
-          layer.setPopupContent(reviewMaskPopup(layer.feature));
-        }
       }
     });
     if (itemId(current()) === itemId(item)) {
       updateAutomaticState(metadata(item));
       renderMaskSummary(ui["active-mask-data"], current());
       renderMetadataDetails(ui.details, metadata(item));
+      if (!ui["mask-info"].hidden) renderMaskInfo(ui["mask-info-data"], item);
+      if (!ui["metadata-panel"].hidden) renderMaskEvidence(ui["mask-evidence"], item);
     }
-    const chipDocument = documents.find(([layer]) => layer === "chip_bounds")?.[1];
-    chipColorById = new Map(
-      [...new Set((chipDocument?.features || []).map(
-        (feature) => feature.properties?.chip_id,
-      ).filter(Boolean))]
-        .sort()
-        .map((chipId, index) => [chipId, index]),
-    );
-    let chipBounds = null;
+    const roiDocument = documents.find(([layer]) => layer === "roi_bounds")?.[1];
+    const roiBounds = roiDocument ? L.geoJSON(roiDocument).getBounds() : null;
     documents.forEach(([layer, document]) => {
+      if (viewportLayers.includes(layer)) return;
       (document.features || []).forEach(normalizeLegacyAutomaticGrade);
-      const vectors = L.geoJSON(document, {
-        style: (feature) => evidenceStyle(layer, feature, chipColorById, {maskFill, contextLine}),
-        pointToLayer: (feature, latlng) => layer === "origins"
-          ? L.marker(latlng, { icon: originIcon, pane: "originalSeeds" })
-          : L.circleMarker(latlng, {
-            radius: 6, color: "#171c19", weight: 2,
-            fillColor: layer === 'spatial_context' ? contextLine : seedFill, fillOpacity: 0.95,
-          }),
+      L.geoJSON(document, {
+        style: (feature) => evidenceStyle(layer, feature, {maskFill, contextLine}),
+        pointToLayer: (_, latlng) => L.circleMarker(latlng, {
+          radius: 6, color: "#171c19", weight: 2,
+          fillColor: layer === 'spatial_context' ? contextLine : seedFill, fillOpacity: 0.95,
+        }),
         onEachFeature: (feature, vectorLayer) => {
           const label = evidenceLabel(layer, feature);
-          if (layer === "chip_bounds") {
-            const colorIndex = (
-              chipColorById.get(feature.properties?.chip_id) || 0
-            ) % chipColors.length;
-            vectorLayer.bindTooltip(chipLabel(feature), {
-              permanent: true,
-              direction: "center",
-              className: `chip-map-label chip-map-label-${colorIndex}`,
-              opacity: 1,
-            });
-          } else if (label) {
+          if (label) {
             vectorLayer.bindTooltip(label, { className: "evidence-hover-label" });
           }
-          vectorLayer.bindPopup(evidencePopup(feature), { maxWidth: 420 });
+          vectorLayer.bindPopup(evidencePopup(feature), { maxWidth: 250, maxHeight: 180 });
         },
       }).addTo(evidenceGroups[layer]);
-      if (layer === "origins") {
-        L.geoJSON(document, {
-          pointToLayer: (_feature, latlng) => L.marker(latlng, {
-            icon: originIcon,
-            pane: "originalSeeds",
-          }),
-        }).addTo(overviewOriginsGroup);
-      }
-      if (layer === "chip_bounds" && vectors.getLayers().length) {
-        chipBounds = vectors.getBounds();
-      }
     });
-    if (splitViewEnabled && map.hasLayer(evidenceGroups.origins)) {
-      overviewOriginsGroup.addTo(overviewMap);
-    }
     focusCurrentLayer();
-    if (chipBounds?.isValid()) {
-      currentChipBounds = chipBounds;
-      if (fitChips) {
-        map.fitBounds(chipBounds.pad(0.06), { maxZoom: 22, animate: false });
-        historyReady = true;
-      }
-    } else if (fitChips && itemBounds.isValid()) {
-      map.fitBounds(itemBounds.pad(2.5), { maxZoom: 22, animate: false });
+    if (roiBounds?.isValid()) currentRoiBounds = roiBounds;
+    if (fitRoi && itemBounds.isValid()) {
+      map.fitBounds(currentRoiBounds?.pad(0.06) || itemBounds.pad(2.5), { maxZoom: 22, animate: false });
       historyReady = true;
     }
+    updateButtons();
   }
 
-  function render({ moveMap = false, fitChips = false } = {}) {
+  function render({ moveMap = false, fitRoi = false } = {}) {
     const item = current();
     renderMaskSummary(ui["active-mask-data"], current());
-    const pending = items.filter(
-      (entry) => managedReview()
-        ? metadata(entry)._review_assignment_state === "assigned"
-        : metadata(entry)._review_state === "pending",
-    ).length;
+    const pending = items.filter(isPending).length;
     ui["selection-count"].textContent = selectionLabel();
     ui.counter.textContent = item
       ? `${position + 1} / ${items.length} · ${pending} pendents`
@@ -956,6 +919,8 @@ import {chipColors, evidenceStyle, chipLabel, evidenceLabel, evidencePopup} from
       ui["current-id"].textContent = "Cap màscara seleccionada";
       ui["selection-count"].textContent = "0 seleccionades";
       ui.details.replaceChildren();
+      hideMaskInfo();
+      renderMaskEvidence(ui["mask-evidence"], null);
       focusCurrentLayer();
       updateButtons();
       loadEvidence(null);
@@ -987,11 +952,13 @@ import {chipColors, evidenceStyle, chipLabel, evidenceLabel, evidencePopup} from
     }`;
     updateAutomaticState(properties);
     renderMetadataDetails(ui.details, properties);
+    if (!ui["mask-info"].hidden) renderMaskInfo(ui["mask-info-data"], item);
+    if (!ui["metadata-panel"].hidden) renderMaskEvidence(ui["mask-evidence"], item);
     const bounds = L.geoJSON(item).getBounds();
     if (moveMap && bounds.isValid()) {
       map.panTo(bounds.getCenter(), { animate: false });
     }
-    loadEvidence(item, { fitChips }).catch((error) => setMessage(error.message));
+    loadEvidence(item, { fitRoi }).catch((error) => setMessage(error.message));
     updateButtons();
   }
 
@@ -1017,13 +984,21 @@ import {chipColors, evidenceStyle, chipLabel, evidenceLabel, evidencePopup} from
     );
     ui.edit.disabled = busy
       || proposalTriage
+      || !map.pm
       || (managedReview() && !activeReviewer)
       || !item
       || selectedCount === 0
       || mode === "draw";
     ui.draw.disabled = busy || proposalTriage
       || (managedReview() && !activeReviewer)
-      || !collectionId() || mode === "edit";
+      || !map.pm || !collectionId() || mode === "edit";
+    ui["geometry-tools"].hidden = mode !== "edit";
+    const singleGeometry = editingLayers.length === 1;
+    ui["simplify-target"].hidden = ui["simplify-geometry"].hidden =
+      ui["rectangle-geometry"].hidden = !singleGeometry;
+    ui["vertex-limit"].disabled = ui["simplify-geometry"].disabled =
+      ui["rectangle-geometry"].disabled = busy || !singleGeometry;
+    ui["cancel-geometry"].disabled = busy;
     ui["multi-select"].disabled = busy || mode !== null;
     ui["box-select"].disabled = busy || mode !== null;
     ui["box-zoom"].disabled = busy || mode !== null;
@@ -1033,22 +1008,27 @@ import {chipColors, evidenceStyle, chipLabel, evidenceLabel, evidencePopup} from
     ui["multi-select"].setAttribute("aria-pressed", String(multiSelectMode));
     ui["box-select"].setAttribute("aria-pressed", String(boxSelectionEnabled()));
     ui["fit-current"].disabled = busy || !item || mode !== null;
-    ui["fit-chips"].disabled = busy || !item || mode !== null;
+    ui["fit-roi"].disabled = busy || !item || !currentRoiBounds || mode !== null;
+    ui["fit-coverage"].disabled = busy || !coverageBounds?.isValid() || mode !== null;
     ui["fit-current"].setAttribute("aria-pressed", String(viewPreset === "current"));
-    ui["fit-chips"].setAttribute("aria-pressed", String(viewPreset === "chips"));
+    ui["fit-roi"].setAttribute("aria-pressed", String(viewPreset === "roi"));
     ui["box-zoom"].setAttribute("aria-pressed", String(boxZoomMode));
     ui["split-view"].setAttribute("aria-pressed", String(splitViewEnabled));
     ui["previous-view"].disabled = busy || viewHistory.length === 0 || mode !== null;
     ui.project.disabled = busy || mode !== null;
     ui.collection.disabled = busy || mode !== null;
-    ui.reviewer.disabled = busy || mode !== null;
-    ui["reviewer-name"].disabled = busy || mode !== null;
-    ui["reviewer-add"].disabled = busy || mode !== null;
-    ui["reviewer-open"].disabled = busy || mode !== null;
-    ui["reviewer-remove"].disabled = busy || mode !== null
-      || !activeReviewer;
+    ui.reviewer.disabled = busy;
+    ui["reviewer-menu"].disabled = busy;
+    const reviewerLabel = activeReviewer ? `Revisor: ${activeReviewer.display_name}` : "Revisor";
+    ui["reviewer-menu"].setAttribute("aria-label", reviewerLabel);
+    ui["reviewer-menu"].title = `${reviewerLabel} · Tria o afig un revisor`;
+    ui["reviewer-name"].disabled = ui["reviewer-add"].disabled =
+      ui["reviewer-open"].disabled = busy;
+    ui["reviewer-remove"].disabled = busy || !activeReviewer;
     ui["status-filter"].disabled = busy || mode !== null;
     ui["model-filter"].disabled = busy || mode !== null;
+    ui["omit-model"].hidden = proposalTriage || ["all", "none"].includes(ui["model-filter"].value);
+    ui["omit-model"].disabled = busy || mode !== null || !pendingForModel().length;
     ui["grade-filter"].disabled = busy || mode !== null;
     [ui["work-tab"], ui["metadata-tab"]].forEach((tab) => {
       tab.disabled = busy || mode !== null;
@@ -1056,17 +1036,19 @@ import {chipColors, evidenceStyle, chipLabel, evidenceLabel, evidencePopup} from
     ui["edit-label"].textContent = mode === "edit"
       ? managedReview() ? "Envia proposta" : "Desa canvis"
       : managedReview() ? "Proposa edició" : "Edita";
+    ui.edit.title = ui["edit-label"].textContent;
     ui["edit-pencil-icon"].hidden = mode === "edit";
     ui["edit-save-icon"].hidden = mode !== "edit";
     ui["draw-label"].textContent = mode === "draw"
       ? "Cancel·la"
       : managedReview() ? "Proposa nova" : "Crea nova";
+    ui.draw.title = ui["draw-label"].textContent;
     syncSelectionToolState();
   }
 
   async function loadItems(
     preferredItemId = null,
-    { fitChips = preferredItemId === null, resetHistory = preferredItemId === null } = {},
+    { fitRoi = preferredItemId === null, resetHistory = preferredItemId === null } = {},
   ) {
     setMessage();
     if (managedReview() && !activeReviewer) {
@@ -1101,9 +1083,8 @@ import {chipColors, evidenceStyle, chipLabel, evidenceLabel, evidencePopup} from
       viewHistory = [];
       historyReady = false;
     }
-    configureWms();
     rebuildCollectionLayer();
-    render({ fitChips });
+    render({ fitRoi });
   }
 
   function move(offset) {
@@ -1159,8 +1140,7 @@ import {chipColors, evidenceStyle, chipLabel, evidenceLabel, evidencePopup} from
     render({ moveMap: true });
   }
 
-  async function mutate(action, payload = {}) {
-    const targets = selectedItems();
+  async function mutate(action, payload = {}, targets = selectedItems()) {
     if (!targets.length) return;
     if (managedReview()) {
       const activeId = itemId(current());
@@ -1199,7 +1179,7 @@ import {chipColors, evidenceStyle, chipLabel, evidenceLabel, evidencePopup} from
       return;
     }
     const activeId = itemId(current());
-    const activeRemainsVisible = matchesFilters(current());
+    const activeRemainsVisible = current() && matchesFilters(current());
     const document = await request(
       workspaceApi(
         `/collections/${encodeURIComponent(collectionId())}/items/batch/${encodeURIComponent(action)}`,
@@ -1226,6 +1206,7 @@ import {chipColors, evidenceStyle, chipLabel, evidenceLabel, evidencePopup} from
       fallbackPosition: remainsVisible ? position + 1 : position,
       moveMap: true,
     });
+    if (location.pathname === "/review") window.SalabretFlow.refresh();
   }
 
   async function guarded(operation, busyLabel = null) {
@@ -1236,13 +1217,12 @@ import {chipColors, evidenceStyle, chipLabel, evidenceLabel, evidencePopup} from
       if (busyLabel) setBusy(false);
     } catch (error) {
       if (busyLabel) hideBusy();
-      setMessage(error.message);
       if (/version conflict/i.test(error.message)) {
-        editingLayers.forEach((layer) => layer.pm.disable());
-        editingLayers = [];
-        originalGeometryById = new Map();
-        mode = null;
+        stopGeometryEdit();
         await loadItems();
+        setMessage("Una de les màscares ha canviat. S’ha recarregat la revisió; torna a comprovar la selecció.");
+      } else {
+        setMessage(error.message);
       }
     }
   }
@@ -1316,16 +1296,18 @@ import {chipColors, evidenceStyle, chipLabel, evidenceLabel, evidencePopup} from
   }
 
   map.on("mousedown", (event) => {
-    if (!boxInteractionEnabled() || mode !== null || busy) return;
+    const mouse = event.originalEvent;
+    const selecting = boxSelectionEnabled() || mouse.shiftKey;
+    if (mouse.button !== 0 || (!selecting && !boxZoomMode) || mode !== null || busy) return;
     boxSelecting = true;
-    boxOperation = boxSelectionEnabled() ? "select" : "zoom";
+    boxOperation = selecting ? "select" : "zoom";
     boxStart = event.latlng;
     boxStartPoint = map.mouseEventToContainerPoint(event.originalEvent);
     boxSelectionLayer = L.rectangle([boxStart, boxStart], {
-      color: boxOperation === "zoom" ? humanReviewColors.accepted : selectionColor,
+      color: boxOperation === "zoom" ? "#525d66" : selectionColor,
       weight: 1.5,
       dashArray: "5 4",
-      fillColor: boxOperation === "zoom" ? humanReviewColors.accepted : selectionColor,
+      fillColor: boxOperation === "zoom" ? "#525d66" : selectionColor,
       fillOpacity: 0.18,
       interactive: false,
       className: "selection-box",
@@ -1358,38 +1340,78 @@ import {chipColors, evidenceStyle, chipLabel, evidenceLabel, evidencePopup} from
     if (boxZoomMode) boxSelectButtonMode = false;
     updateButtons();
   });
+  const mapShell = document.querySelector(".map-shell");
+  const contextPanel = document.getElementById("review-context");
+  const availableMapWidth = () => mapShell.clientWidth - mapSplit.bar.offsetWidth;
+  const mapSplit = splitter({
+    panel: contextPanel,
+    label: "Ajusta l’amplada dels mapes de context i detall",
+    side: 1,
+    key: "salabret:review-context-width",
+    preferred: () => availableMapWidth() * 0.45,
+    limits: () => {
+      const available = availableMapWidth();
+      const minimum = Math.min(260, Math.floor(available / 3));
+      return [minimum, available - minimum];
+    },
+    apply: width => mapShell.style.setProperty("--context-width", `${width}px`),
+  });
+  mapSplit.bar.id = "review-map-splitter";
+  contextPanel.after(mapSplit.bar);
+  function layoutMapSplit() {
+    if (mapSplit.bar.offsetWidth) mapSplit.layout();
+  }
+
+  const mapSizes = new ResizeObserver(entries => {
+    if (entries.some(({target}) => target === mapShell)) layoutMapSplit();
+    map.invalidateSize({ debounceMoveend: true });
+    if (splitViewEnabled) overviewMap.invalidateSize({ debounceMoveend: true });
+  });
+  mapSizes.observe(mapShell);
+  mapSizes.observe(map.getContainer());
+  mapSizes.observe(overviewMap.getContainer());
+
+  const mapActions = document.querySelector(".map-actions");
+  new ResizeObserver(() => mapActions.parentElement.style.setProperty(
+    "--map-actions-height", `${mapActions.offsetHeight}px`,
+  )).observe(mapActions);
+
+  function applyComparisonMode() {
+    const comparison = ui["comparison-mode"].value;
+    const temporal = comparison === "temporal";
+    ui["overview-scale-field"].hidden = temporal;
+    ui["temporal-basemap-field"].hidden = !temporal;
+    syncComparisonFromDetail();
+    imagery.setLayout(splitViewEnabled ? comparison : "detail");
+  }
+
   ui["split-view"].addEventListener("click", () => {
+    const {lat, lng, zoom} = viewSnapshot();
     splitViewEnabled = !splitViewEnabled;
-    const mapShell = document.querySelector(".map-shell");
     mapShell.classList.toggle("split-view", splitViewEnabled);
-    document.getElementById("overview-map").hidden = !splitViewEnabled;
-    ui["overview-scale"].parentElement.hidden = !splitViewEnabled;
-    if (
-      splitViewEnabled
-      && wmsLayer
-      && map.hasLayer(wmsLayer)
-      && overviewWmsLayer
-      && !overviewMap.hasLayer(overviewWmsLayer)
-    ) {
-      overviewWmsLayer.addTo(overviewMap);
-    } else if (!splitViewEnabled && overviewWmsLayer) {
-      overviewMap.removeLayer(overviewWmsLayer);
-    }
-    if (splitViewEnabled && map.hasLayer(evidenceGroups.origins)) {
-      overviewOriginsGroup.addTo(overviewMap);
-    } else {
-      overviewMap.removeLayer(overviewOriginsGroup);
-    }
+    contextPanel.hidden = !splitViewEnabled;
+    layoutMapSplit();
     window.requestAnimationFrame(() => {
-      map.invalidateSize({ pan: false });
-      overviewMap.invalidateSize({ pan: false });
-      syncOverviewFromDetail();
+      const keepHistory = historyReady;
+      historyReady = false;
+      applyingViewPreset = resizingSplit = true;
+      try {
+        map.invalidateSize({ pan: false });
+        if (splitViewEnabled) overviewMap.invalidateSize({ pan: false });
+        map.setView([lat, lng], zoom, { animate: false });
+      } finally {
+        historyReady = keepHistory;
+        applyingViewPreset = resizingSplit = false;
+      }
+      applyComparisonMode();
+      coverage.setSplit(splitViewEnabled);
     });
     updateButtons();
   });
+  ui["comparison-mode"].addEventListener("change", applyComparisonMode);
   ui["overview-scale"].addEventListener("change", () => {
     overviewZoomOffset = Math.log2(Number(ui["overview-scale"].value));
-    syncOverviewFromDetail();
+    syncComparisonFromDetail();
   });
 
   ui.previous.addEventListener("click", () => move(-1));
@@ -1432,7 +1454,7 @@ import {chipColors, evidenceStyle, chipLabel, evidenceLabel, evidencePopup} from
     }
     const otherReason = ui["remove-other-text"].value.trim();
     if (reasons.includes("other") && !otherReason) {
-      ui["remove-error"].textContent = "Descriu el motiu Other en anglès.";
+      ui["remove-error"].textContent = "Descriu l’altre motiu.";
       ui["remove-other-text"].focus();
       return;
     }
@@ -1443,6 +1465,21 @@ import {chipColors, evidenceStyle, chipLabel, evidenceLabel, evidencePopup} from
     guarded(
       () => mutate("remove", { reason: storedReasons.join("; ") }),
       "Desant el descart al GeoPackage…",
+    );
+  });
+  ui["omit-model"].addEventListener("click", () => {
+    const count = pendingForModel().length;
+    if (!count) return;
+    const model = reviewModelLabel(ui["model-filter"].value);
+    ui["omit-model-description"].textContent = `Es descartaran ${count} màscares pendents generades només per ${model}, també si queden fora dels filtres de revisió o confiança. Les decisions ja preses es mantenen.`;
+    ui["omit-model-dialog"].returnValue = "";
+    ui["omit-model-dialog"].showModal();
+  });
+  ui["omit-model-dialog"].addEventListener("close", () => {
+    if (ui["omit-model-dialog"].returnValue !== "omit") return;
+    guarded(
+      () => mutate("remove", { reason: "model_omitted" }, pendingForModel()),
+      "Desant els descarts del model…",
     );
   });
   ui.doubt.addEventListener("click", () => {
@@ -1465,19 +1502,78 @@ import {chipColors, evidenceStyle, chipLabel, evidenceLabel, evidencePopup} from
     );
   });
 
+  function stopGeometryEdit() {
+    editingLayers.forEach((layer) => layer.pm.disable());
+    editingLayers = [];
+    originalGeometryById.clear();
+    mode = null;
+  }
+
+  function cancelGeometry() {
+    if (mode === "draw") {
+      map.pm.disableDraw("Polygon");
+      mode = null;
+      updateButtons();
+    } else if (mode === "edit") {
+      stopGeometryEdit();
+      rebuildCollectionLayer();
+      render();
+    }
+  }
+
+  async function previewGeometry(operation) {
+    if (busy || mode !== "edit" || editingLayers.length !== 1) return;
+    const [layer] = editingLayers;
+    const before = layer.toGeoJSON(false).geometry;
+    ui["geometry-feedback"].textContent = "";
+    setBusy(true, "Calculant el contorn…");
+    layer.pm.disable();
+    try {
+      const {geometry, vertices} = await request(
+        workspaceApi(`/collections/${encodeURIComponent(collectionId())}/geometry-preview`),
+        {
+          method: "POST",
+          body: JSON.stringify({
+            geometry: before, operation, maximum_vertices: ui["vertex-limit"].valueAsNumber,
+          }),
+        },
+      );
+      if (JSON.stringify(geometry) !== JSON.stringify(before)) {
+        const depth = geometry.type === "MultiPolygon" ? 2 : 1;
+        layer.setLatLngs(L.GeoJSON.coordsToLatLngs(geometry.coordinates, depth));
+      }
+      ui["geometry-feedback"].textContent = `${vertices} vèrtexs · previsualització sense desar`;
+    } catch (error) {
+      ui["geometry-feedback"].textContent = error.message;
+    } finally {
+      layer.pm.enable({ allowSelfIntersection: false });
+      hideBusy();
+    }
+  }
+
+  ui["geometry-tools"].addEventListener("submit", (event) => {
+    event.preventDefault();
+    previewGeometry("simplify");
+  });
+  ui["rectangle-geometry"].addEventListener("click", () => previewGeometry("rectangle"));
+  ui["cancel-geometry"].addEventListener("click", () => {
+    cancelGeometry();
+    ui.edit.focus();
+  });
   ui.edit.addEventListener("click", () => {
     if (mode !== "edit") {
       if (!map.hasLayer(reviewDisplayGroup)) reviewDisplayGroup.addTo(map);
       mode = "edit";
       editingLayers = [];
-      originalGeometryById = new Map();
+      originalGeometryById.clear();
+      ui["geometry-feedback"].textContent = "";
       collectionLayer.eachLayer((layer) => {
         const layerItemId = itemId(layer.feature);
         if (!selectedItemIds.has(layerItemId)) return;
         editingLayers.push(layer);
         originalGeometryById.set(
           layerItemId,
-          JSON.stringify(layer.toGeoJSON().geometry),
+          JSON.stringify(layer.toGeoJSON(false).geometry),
         );
         layer.pm.enable({ allowSelfIntersection: false });
       });
@@ -1487,7 +1583,7 @@ import {chipColors, evidenceStyle, chipLabel, evidenceLabel, evidencePopup} from
     guarded(async () => {
       const edits = editingLayers.flatMap((layer) => {
         const layerItemId = itemId(layer.feature);
-        const geometry = layer.toGeoJSON().geometry;
+        const geometry = layer.toGeoJSON(false).geometry;
         if (JSON.stringify(geometry) === originalGeometryById.get(layerItemId)) {
           return [];
         }
@@ -1498,14 +1594,12 @@ import {chipColors, evidenceStyle, chipLabel, evidenceLabel, evidencePopup} from
           geometry,
         }];
       });
-      editingLayers.forEach((layer) => layer.pm.disable());
       if (!edits.length) {
-        editingLayers = [];
-        originalGeometryById = new Map();
-        mode = null;
+        stopGeometryEdit();
         render();
         return;
       }
+      editingLayers.forEach((layer) => layer.pm.disable());
       let document;
       try {
         document = await request(
@@ -1524,12 +1618,10 @@ import {chipColors, evidenceStyle, chipLabel, evidenceLabel, evidencePopup} from
         throw error;
       }
       const activeId = itemId(current());
-      editingLayers = [];
-      originalGeometryById = new Map();
-      mode = null;
+      stopGeometryEdit();
       if (managedReview()) {
         await loadGeometryProposals();
-        await loadItems(activeId, { fitChips: false, resetHistory: false });
+        await loadItems(activeId, { fitRoi: false, resetHistory: false });
         setMessage("Proposta d’edició desada sense modificar la geometria compartida.");
       } else {
         (document.features || []).forEach(replaceItem);
@@ -1542,8 +1634,7 @@ import {chipColors, evidenceStyle, chipLabel, evidenceLabel, evidencePopup} from
 
   ui.draw.addEventListener("click", () => {
     if (mode === "draw") {
-      map.pm.disableDraw("Polygon");
-      mode = null;
+      cancelGeometry();
     } else {
       mode = "draw";
       map.pm.enableDraw("Polygon", { allowSelfIntersection: false });
@@ -1553,6 +1644,7 @@ import {chipColors, evidenceStyle, chipLabel, evidenceLabel, evidencePopup} from
 
   map.on("pm:create", (event) => guarded(async () => {
     map.pm.disableDraw("Polygon");
+    mode = null;
     const geometry = event.layer.toGeoJSON().geometry;
     map.removeLayer(event.layer);
     const reference = metadata(current());
@@ -1572,12 +1664,11 @@ import {chipColors, evidenceStyle, chipLabel, evidenceLabel, evidencePopup} from
         },
       }),
     });
-    mode = null;
     await loadItems(
       managedReview()
         ? reference._review_item_id
         : metadata(created)._review_item_id,
-      { fitChips: false, resetHistory: false },
+      { fitRoi: false, resetHistory: false },
     );
     if (managedReview()) {
       await loadGeometryProposals();
@@ -1587,23 +1678,18 @@ import {chipColors, evidenceStyle, chipLabel, evidenceLabel, evidencePopup} from
     ? "Desant la proposta de màscara nova…"
     : "Creant la nova geometria al GeoPackage…"));
 
-  ui["fit-chips"].addEventListener("click", () => guarded(async () => {
-    const item = current();
-    if (!item) return;
-    viewPreset = "chips";
+  ui["fit-roi"].addEventListener("click", () => {
+    if (!currentRoiBounds) return;
+    viewPreset = "roi";
     updateButtons();
-    if (!currentChipBounds?.isValid()) await loadEvidence(item);
-    if (viewPreset !== "chips" || itemId(current()) !== itemId(item)) return;
-    const bounds = currentChipBounds?.isValid()
-      ? currentChipBounds.pad(0.06)
-      : L.geoJSON(item).getBounds().pad(2.5);
     applyingViewPreset = true;
     try {
-      map.fitBounds(bounds, { maxZoom: 22, animate: false });
+      map.fitBounds(currentRoiBounds.pad(0.06), { maxZoom: 22, animate: false });
     } finally {
       applyingViewPreset = false;
     }
-  }));
+  });
+  ui["fit-coverage"].addEventListener("click", fitCoverage);
 
   ui["fit-current"].addEventListener("click", () => {
     const item = current();
@@ -1644,12 +1730,29 @@ import {chipColors, evidenceStyle, chipLabel, evidenceLabel, evidencePopup} from
     event.preventDefault();
     goToItem(ui["goto-input"].value);
   });
+  function showReviewerForm(visible) {
+    ui["reviewer-form"].hidden = !visible;
+    ui["reviewer-open"].setAttribute("aria-expanded", String(visible));
+  }
+
+  ui["reviewer-menu"].addEventListener("click", () => {
+    showReviewerForm(false);
+    ui["reviewer-error"].textContent = "";
+    ui["reviewer-dialog"].showModal();
+  });
+  function confirmReviewerChange() {
+    if (mode === null) return true;
+    if (!window.confirm("Vols canviar de revisor i eixir de l’edició sense desar?")) return false;
+    cancelGeometry();
+    return true;
+  }
   ui["reviewer-open"].addEventListener("click", () => {
     ui["reviewer-form"].reset();
+    ui["reviewer-round-note"].hidden = !managedReview();
     const session = location.pathname === '/review' && window.SalabretSession?.current;
     if (session) ui['reviewer-name'].value = session.actor === 'Furtiu' ? `Furtiu · ${session.id.slice(0,8)}` : session.actor;
     ui["reviewer-error"].textContent = "";
-    ui["reviewer-dialog"].showModal();
+    showReviewerForm(true);
     ui["reviewer-name"].focus();
     if (location.pathname === '/review') {
       window.SalabretFlow.people(ui.project.value).then(({names}) => {
@@ -1674,16 +1777,19 @@ import {chipColors, evidenceStyle, chipLabel, evidenceLabel, evidencePopup} from
   L.DomEvent.disableClickPropagation(inspectionControls);
   L.DomEvent.disableScrollPropagation(inspectionControls);
   ui["reviewer-cancel"].addEventListener("click", () => {
-    ui["reviewer-dialog"].close();
+    showReviewerForm(false);
+    ui["reviewer-error"].textContent = "";
+    ui["reviewer-open"].focus();
   });
-  ui["reviewer-form"].addEventListener("submit", (event) => {
+  ui["reviewer-form"].addEventListener("submit", async (event) => {
     event.preventDefault();
     const displayName = ui["reviewer-name"].value.trim();
     if (!displayName) {
       ui["reviewer-error"].textContent = "Escriu el nom del nou revisor.";
       return;
     }
-    guarded(async () => {
+    if (!confirmReviewerChange()) return;
+    await guarded(async () => {
       const created = await request(workspaceApi("/reviewers"), {
         method: "POST",
         body: JSON.stringify({ display_name: displayName }),
@@ -1692,11 +1798,16 @@ import {chipColors, evidenceStyle, chipLabel, evidenceLabel, evidencePopup} from
       await loadReviewers(created.reviewer_id);
       reviewerStore().setItem(reviewerStorageKey(), created.reviewer_id);
       await loadWorkflowSummary();
-      ui["reviewer-dialog"].close();
+      showReviewerForm(false);
       await loadItems();
     }, "Registrant el revisor al GeoPackage…");
+    if (ui["reviewer-dialog"].open && ui["reviewer-form"].hidden) ui.reviewer.focus();
   });
   ui.reviewer.addEventListener("change", () => guarded(async () => {
+    if (!confirmReviewerChange()) {
+      ui.reviewer.value = activeReviewer?.reviewer_id || "";
+      return;
+    }
     activeReviewer = reviewers.find(
       (reviewer) => reviewer.reviewer_id === ui.reviewer.value,
     ) || null;
@@ -1710,9 +1821,9 @@ import {chipColors, evidenceStyle, chipLabel, evidenceLabel, evidencePopup} from
     }
     await loadGeometryProposals();
     await loadItems();
-  }));
+  }, "Carregant la revisió…"));
   ui["reviewer-remove"].addEventListener("click", () => guarded(async () => {
-    if (!activeReviewer) return;
+    if (!activeReviewer || !confirmReviewerChange()) return;
     const reviewerId = activeReviewer.reviewer_id;
     await request(workspaceApi(`/reviewers/${encodeURIComponent(reviewerId)}`), {
       method: "DELETE",
@@ -1743,14 +1854,8 @@ import {chipColors, evidenceStyle, chipLabel, evidenceLabel, evidencePopup} from
     window.location.assign(url);
   });
 
-  function invalidateMapSizes() {
-    window.requestAnimationFrame(() => {
-      map.invalidateSize({ pan: false });
-      overviewMap.invalidateSize({ pan: false });
-    });
-  }
-
   ui.collection.addEventListener("change", () => guarded(async () => {
+    await configureImagery();
     await loadWorkflowSummary();
     await loadItems();
   }));
@@ -1768,23 +1873,54 @@ import {chipColors, evidenceStyle, chipLabel, evidenceLabel, evidencePopup} from
         candidate.setAttribute("aria-selected", String(selected));
         ui[candidate.getAttribute("aria-controls")].hidden = !selected;
       });
+      if (tab === ui["metadata-tab"]) renderMaskEvidence(ui["mask-evidence"], current());
     });
   });
+
+  function showMaskInfo() {
+    map.closePopup();
+    renderMaskInfo(ui["mask-info-data"], current());
+    ui["mask-info"].hidden = false;
+  }
+
+  function hideMaskInfo() {
+    if (ui["mask-info"].contains(document.activeElement)) map.getContainer().focus({ preventScroll: true });
+    ui["mask-info"].hidden = true;
+  }
+
+  map.on("click popupopen", hideMaskInfo);
+  ui["close-mask-info"].addEventListener("click", hideMaskInfo);
+  ui["open-mask-metadata"].addEventListener("click", () => {
+    ui["metadata-tab"].click();
+    ui["mask-evidence"].focus();
+    hideMaskInfo();
+  });
+
   document.addEventListener("keydown", (event) => {
     if (document.querySelector('dialog[open], .guide-drawer:popover-open')) return;
+    if (event.key === "Escape" && mode !== null && !busy) {
+      event.preventDefault();
+      cancelGeometry();
+      return;
+    }
     const target = event.target;
-    const typing = target.matches("input, textarea, select") || target.isContentEditable;
+    const typing = target.matches("input, textarea, select, [role=separator]") || target.isContentEditable;
     if (event.key === "Shift" && !typing && mode === null && !busy) {
       shiftPressed = true;
       updateButtons();
       return;
     }
     if (typing || mode !== null || busy) return;
+    if (event.key === "Enter" && target.closest("a, button, summary")) return;
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z") {
       event.preventDefault();
       if (!ui.undo.disabled) ui.undo.click();
     } else if (event.key === "Escape") {
       event.preventDefault();
+      if (!ui["mask-info"].hidden) {
+        hideMaskInfo();
+        return;
+      }
       boxSelectButtonMode = false;
       boxZoomMode = false;
       multiSelectMode = false;
@@ -1833,7 +1969,6 @@ import {chipColors, evidenceStyle, chipLabel, evidenceLabel, evidencePopup} from
       ui["project-label"].textContent = "Paquet de revisió";
     }
     ui["project-field"].hidden = unified;
-    invalidateMapSizes();
     ui.project.replaceChildren(...workspaceGroups.map((group) => {
       const option = document.createElement("option");
       option.value = group.key;
@@ -1872,8 +2007,9 @@ import {chipColors, evidenceStyle, chipLabel, evidenceLabel, evidencePopup} from
       return option;
     }));
     ui["collection-field"].hidden = collections.length <= 1;
-    invalidateMapSizes();
+    await configureCoverage(unified);
     if (collections.length) {
+      await configureImagery();
       await loadWorkflowSummary();
       await loadItems();
     }
@@ -1881,5 +2017,6 @@ import {chipColors, evidenceStyle, chipLabel, evidenceLabel, evidencePopup} from
       setMessage("Aquest paquet no conté cap col·lecció de màscares.");
       render();
     }
+    if (!current()) fitCoverage();
   });
 })();

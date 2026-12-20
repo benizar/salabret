@@ -19,6 +19,12 @@ from .statistics.evidence import (
     _is_follow_up_action,
     _model_consensus_statistics,
 )
+from .statistics.model_review import (
+    model_review_group,
+    model_review_outcome,
+    model_review_statistics,
+    recorded_duplicate_policy,
+)
 from .statistics.performance import _duration_projection, _performance
 from .statistics.rounds import _review_workflow_statistics
 from .statistics.values import (
@@ -101,11 +107,13 @@ def _statistics(connection: sqlite3.Connection) -> dict[str, Any]:
     if missing_tables:
         missing = ", ".join(sorted(missing_tables))
         raise ValueError(f"Invalid review GeoPackage: missing tables: {missing}")
+    table_columns = {}
     for table, required in _REQUIRED_COLUMNS.items():
         columns = {
             str(row[1])
             for row in connection.execute(f"PRAGMA table_info({table})")
         }
+        table_columns[table] = columns
         missing_columns = required - columns
         if missing_columns:
             missing = ", ".join(sorted(missing_columns))
@@ -129,13 +137,13 @@ def _statistics(connection: sqlite3.Connection) -> dict[str, Any]:
                    SELECT 1 FROM gr_item_versions AS edited
                    WHERE edited.collection_id = i.collection_id
                      AND edited.item_id = i.item_id
-                     AND edited.action = 'geometry_edited'
+                      AND edited.action IN ('geometry_edited', 'geometry_proposal_materialized')
                ) AS edited,
                EXISTS (
                    SELECT 1 FROM gr_item_versions AS manual
                    WHERE manual.collection_id = i.collection_id
                      AND manual.item_id = i.item_id
-                     AND manual.action = 'manual_created'
+                      AND manual.action IN ('manual_created', 'new_proposal_materialized')
                ) AS manual,
                (
                    SELECT audit.action FROM gr_audit_events AS audit
@@ -163,6 +171,7 @@ def _statistics(connection: sqlite3.Connection) -> dict[str, Any]:
     }
     removal_reasons: Counter[str] = Counter()
     active_areas: list[float] = []
+    accepted_areas: list[float] = []
     reviewed_areas: list[float] = []
     known_area_count = 0
     pending = 0
@@ -180,6 +189,8 @@ def _statistics(connection: sqlite3.Connection) -> dict[str, Any]:
     }
     evidence_scores = _evidence_scores(connection, tables)
     confidence_values: dict[tuple[str, str, str], dict[str, Any]] = {}
+    model_counts: dict[tuple[str, str], Counter[str]] = {}
+    accepted_edits: dict[tuple[str, str], tuple[str, str]] = {}
 
     for row in rows:
         properties = _json_mapping(row["properties_json"])
@@ -215,6 +226,11 @@ def _statistics(connection: sqlite3.Connection) -> dict[str, Any]:
             provenance = "edited"
         provenance_counts[provenance] += 1
         provenance_matrix[provenance][human_decision] += 1
+        group = model_review_group(properties, provenance)
+        outcome = model_review_outcome(human_decision, provenance, row["removal_reason"])
+        model_counts.setdefault(group, Counter())[outcome] += 1
+        if outcome == "accepted_edited":
+            accepted_edits[row["collection_id"], row["item_id"]] = group
 
         area = _area(properties)
         if area is not None:
@@ -222,6 +238,8 @@ def _statistics(connection: sqlite3.Connection) -> dict[str, Any]:
             provenance_areas[provenance].append(area)
             if not is_removed:
                 active_areas.append(area)
+                if not is_pending:
+                    accepted_areas.append(area)
             if not is_pending:
                 reviewed_areas.append(area)
 
@@ -362,6 +380,8 @@ def _statistics(connection: sqlite3.Connection) -> dict[str, Any]:
                 round(100.0 * (accepted + removed) / total, 2) if total else 0.0
             ),
             "active_area_m2": _sum_area(active_areas),
+            "accepted_area_m2": _sum_area(accepted_areas),
+            "accepted_area_known_count": len(accepted_areas),
             "reviewed_area_m2": _sum_area(reviewed_areas),
             "area_known_count": known_area_count,
             "area_missing_count": total - known_area_count,
@@ -379,6 +399,10 @@ def _statistics(connection: sqlite3.Connection) -> dict[str, Any]:
             },
         },
         "confidence_distributions": {"series": confidence_distributions},
+        "duplicate_policy": recorded_duplicate_policy(metadata.get("consolidation")),
+        "model_review": model_review_statistics(
+            connection, table_columns, model_counts, accepted_edits,
+        ),
         "removal_reasons": dict(sorted(removal_reasons.items())),
         "audit": {
             "event_count": len(audit_rows),

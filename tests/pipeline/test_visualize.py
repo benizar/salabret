@@ -229,24 +229,22 @@ def test_renderer_creates_editable_svg_preview_and_gallery(
     assert 'id="zoom-width"' in content
     assert 'id="zoom-fit"' in content
     assert 'class="viewer-stage" id="viewer-stage"' in content
-    assert 'aria-label="Fit whole case to viewport"' in content
+    assert 'aria-label="Ajusta la mostra completa al visor"' in content
     assert "viewerImage.style.width" in content
     assert "viewerImage.naturalHeight" in content
     assert "metrics.usableHeight" in content
     assert "@media (max-width: 760px)" in content
-    assert '<html lang="en">' in content
-    assert "ICGC · Territorial Orthophoto of Catalonia · 2024" in content
-    assert "Photovoltaic case gallery" in content
+    assert '<html lang="ca">' in content
+    assert f"ICGC · {imagery['product']} · 2024" in content
+    assert "Galeria de mostres" in content
     assert '<details class="card-details">' in content
-    assert "<summary><span>Case 01 · FID 1</span><span>Details</span>" in content
+    assert "<summary><span>Mostra 01 · FID 1</span><span>Detalls</span>" in content
     assert content.count('data-open-case="0"') == 1
-    assert "Full composition" in content
-    assert "1 green · 0 orange · 0 red" in content
-    assert "1 proposal mask" in content
-    assert "1 installation candidate" in content
-    assert "<strong>1</strong><span>case available</span>" in content
-    assert "Ortofoto analitzada" not in content
-    assert "Ampliar cas" not in content
+    assert "Composició completa" in content
+    assert "1 alta · 0 mitjana · 0 baixa" in content
+    assert "1 màscara de proposta" in content
+    assert "1 instal·lació candidata" in content
+    assert "<strong>1</strong><span>mostra disponible</span>" in content
     assert (tmp_path / "qa" / "cases" / "seed-000001" / "summary.svg").exists()
     assert (tmp_path / "qa" / "cases" / "seed-000001" / "summary.png").exists()
     assert (tmp_path / "qa" / "cases" / "seed-000001" / "final.svg").exists()

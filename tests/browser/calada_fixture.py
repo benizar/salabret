@@ -15,9 +15,11 @@ import yaml
 from fastapi import Request, Response
 from PIL import Image
 from salabret_pipeline.calades import new_calada
-from salabret_review import GeoPackageReviewRepository, ReviewService
+from salabret_pipeline.gis_outputs.metadata import write_run_metadata
+from salabret_review import GeoPackageReviewRepository, ImportItem, ReviewService
 from rasterio.shutil import copy as raster_copy
 from rasterio.transform import from_origin
+from shapely.geometry import box
 
 from salabret_web.app import create_web_app
 from salabret_web.config import DraftPreset, InputRoot, ReferenceMap, WebConfig
@@ -61,15 +63,55 @@ def fixture(root: Path) -> WebConfig:
     complete.config['run']['prepare_only'] = False
     complete.layout.config_path.write_text(yaml.safe_dump(complete.config))
     out = complete.configured_path('output_dir')
-    ReviewService(GeoPackageReviewRepository(out/'review.gpkg')).create_collection('Màscares', collection_id='masks', working_crs='EPSG:25831')
-    (out/'run.yaml').write_text(yaml.safe_dump({'run':{'completed_at':'2026-12-01T10:00:00Z','prepare_only':False,
+    review = ReviewService(GeoPackageReviewRepository(out/'review.gpkg'))
+    review.create_collection('Màscares', collection_id='masks', working_crs='EPSG:25831')
+    review.import_items('masks', [ImportItem('accepted', box(350058, 4550030, 350070, 4550040),
+        properties={'sample_id': 'prepared', 'representative_prompt_model': 'deeppvmapper'})],
+        source_crs='EPSG:25831')
+    review.accept('masks', 'accepted', expected_version=1)
+    workspace = out / 'review.gpkg'
+    with fiona.open(workspace, 'w', driver='GPKG', layer='origins', crs='EPSG:25831',
+                    schema={'geometry': 'Point', 'properties': {'sample_id': 'str'}}) as dst:
+        dst.write({'geometry': {'type': 'Point', 'coordinates': (350000, 4550000)},
+                   'properties': {'sample_id': 'prepared'}})
+    with fiona.open(workspace, 'w', driver='GPKG', layer='chip_bounds', crs='EPSG:25831',
+                    schema={'geometry': 'Polygon', 'properties': {'chip_id': 'str'}}) as dst:
+        for x in (349950, 350050):
+            ring = [(x,4550000),(x+50,4550000),(x+50,4550050),(x,4550050),(x,4550000)]
+            dst.write({'geometry': {'type': 'Polygon', 'coordinates': [ring]},
+                       'properties': {'chip_id': f'chip-{x}'}})
+    write_run_metadata(workspace, out/'run.yaml', {'run':{'completed_at':'2026-12-01T10:00:00Z','prepare_only':False,
         'models_requested':['solarseg'], 'project_config_sha256':complete.config_sha256}, 'models':{'solarseg':{'status':'ok'}},
-        'segmenter':{'status':'skipped','reason':'no detector candidates'}}))
-    return WebConfig(host='0.0.0.0', port=8000, projects_root=projects, review_roots=(projects,),
+        'segmenter':{'status':'skipped','reason':'no detector candidates'},
+        'source':{'path':str(seeds),'layer':'punts'}, 'imagery':complete.pipeline_config['imagery'],
+        'outputs': {'crs': 'EPSG:25831'},
+        'samples': [{'sample_id': 'prepared', 'context_bounds': [349910, 4549960, 350130, 4550090]}]})
+    imagery = complete.pipeline_config['imagery']
+    maps = initial.root / 'resources' / 'reference-maps.yaml'
+    maps.parent.mkdir()
+    maps.write_text(yaml.safe_dump({'reference_maps': [
+        {'label': label, 'url': 'http://web:8000/reference-wms', 'layer': layer,
+         'attribution': 'Prova', 'provider': imagery['provider'], 'product': imagery['product'],
+         'year': imagery['year'] + offset}
+        for label, layer, offset in (('WMS d’un any anterior', 'earlier', -1),
+                                     ('WMS d’un any posterior', 'later', 1))
+    ]}), encoding='utf-8')
+    portable = root / 'portable' / 'review.gpkg'
+    ReviewService(GeoPackageReviewRepository(portable)).create_collection(
+        'Màscares', collection_id='masks', working_crs='EPSG:25831',
+    )
+    write_run_metadata(portable, portable.with_name('run.yaml'), {
+        'run': {'run_id': 'calada-portatil', 'completed_at': '2026-12-01T10:00:00Z',
+                'prepare_only': False, 'models_requested': ['solarseg'], 'operators': ['Operadora del pilot']},
+        'models': {'solarseg': {'status': 'ok'}}, 'segmenter': {'status': 'skipped'},
+        'imagery': imagery, 'source': {'selected_seed_count': 1},
+    })
+    return WebConfig(host='0.0.0.0', port=8000, projects_root=projects, review_roots=(projects, portable.parent),
                      jobs_database=root / 'jobs.sqlite', logs_dir=root / 'logs', max_parallel_runs=1,
                      input_roots=(InputRoot('pilot', 'Dades del pilot', data),),
-                     reference_maps=(ReferenceMap('WMS de prova', 'http://web:8000/reference-wms', 'ok', 'Cartografia de prova'),
-                                     ReferenceMap('WMS no disponible', 'http://web:8000/reference-wms', 'absent', 'Prova')),
+                      reference_maps=(ReferenceMap('WMS de prova', 'http://web:8000/reference-wms', 'ok', 'Cartografia de prova',
+                                                    provider=imagery['provider'], product=imagery['product'], year=imagery['year']),
+                                      ReferenceMap('WMS no disponible', 'http://web:8000/reference-wms', 'absent', 'Prova')),
                      startup_drafts=(DraftPreset.from_mapping({
                          'root_id': 'pilot', 'name': 'Pilot precarregat', 'slug': 'calada-local',
                          'description': 'Una llavor i una imatge local per provar la calada.',
@@ -90,13 +132,13 @@ if __name__ == '__main__':
         @app.get('/reference-wms')
         def reference_wms(request: Request) -> Response:
             """Use a deterministic GetMap response without contacting any external service."""
-            q = request.query_params
-            if not (q.get('REQUEST') == 'GetMap' and q.get('VERSION') == '1.1.1' and q.get('LAYERS') == 'ok'
-                    and q.get('WIDTH') == '768' and q.get('HEIGHT') == '384'
-                    and q.get('SRS') == 'EPSG:25831' and len(q.get('BBOX', '').split(',')) == 4):
+            q = {key.upper(): value for key, value in request.query_params.items()}
+            if not (q.get('REQUEST') == 'GetMap' and q.get('VERSION') == '1.1.1'
+                    and q.get('LAYERS') in {'ok', 'earlier', 'later'}
+                    and q.get('SRS') in ('EPSG:25831', 'EPSG:3857') and len(q.get('BBOX', '').split(',')) == 4):
                 return Response(status_code=400)
             buffer = BytesIO()
-            Image.new('RGB', (768, 384), (87, 136, 91)).save(buffer, format='PNG')
+            Image.new('RGB', (int(q['WIDTH']), int(q['HEIGHT'])), (87, 136, 91)).save(buffer, format='PNG')
             return Response(buffer.getvalue(), media_type='image/png')
 
         uvicorn.run(app, host=config.host, port=config.port)

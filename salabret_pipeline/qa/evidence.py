@@ -135,13 +135,12 @@ def _count_label(count: int, singular: str, plural: str) -> str:
 
 
 def _imagery_label(imagery_config: dict[str, Any] | None) -> str:
-    """Format configured orthophoto provenance for figures and case cards."""
+    """Format the orthophoto provenance shown in the Catalan gallery."""
     if not imagery_config:
-        return "orthophoto source not specified"
-    provider = str(imagery_config.get("provider", "unknown provider"))
-    configured_product = str(imagery_config.get("product", "orthophoto"))
-    product = FIGURE_PRODUCT_LABELS.get(configured_product, configured_product)
-    year = imagery_config.get("year", "year unknown")
+        return "Font d’ortofoto no indicada"
+    provider = str(imagery_config.get("provider") or "Proveïdor desconegut")
+    product = str(imagery_config.get("product") or "Ortofoto")
+    year = imagery_config.get("year") or imagery_config.get("edition") or "edició desconeguda"
     return f"{provider} · {product} · {year}"
 
 

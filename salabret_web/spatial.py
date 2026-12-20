@@ -96,6 +96,27 @@ class SpatialBrowser:
             for name, extensions in grouped.items()
         ]
 
+    def preview_raster(self, value: str, *, validate: bool = True) -> Path:
+        """Resolve an explicit raster and restrict its VRT sources to input roots."""
+        _, path = self._locate_value(value)
+        if path.suffix.lower() not in {".vrt", ".tif", ".tiff"}:
+            raise ValueError("La vista prèvia necessita un VRT o un GeoTIFF.")
+        if validate:
+            raster_dependencies(path, allowed_roots=tuple(root.path for root in self._roots.values()))
+        return path
+
+    def preview_vector(self, value: str) -> Path:
+        """Locate a declared vector source inside an approved input root."""
+        _, path = self._locate_value(value)
+        if path.suffix.lower() not in _FORMATS:
+            raise ValueError("Format de llavors no admés.")
+        return path
+
+    def pantena_metadata(self, path: Path) -> dict[str, Any] | None:
+        """Find the Pantena manifest for a product within the approved input roots."""
+        root, resolved = self._locate_value(str(path))
+        return _pantena_metadata(resolved, root.path)
+
     def list_entries(
         self,
         root_id: str,

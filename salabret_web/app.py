@@ -3,19 +3,25 @@
 from __future__ import annotations
 
 from dataclasses import asdict
+from html import escape
+import math
 from pathlib import Path
 import tempfile
 import shutil
 import sqlite3
 from contextlib import closing
+from string import Template
 from threading import Lock
 from typing import Any, Mapping
+
+from rasterio.errors import RasterioError
+from fiona.errors import FionaError
 
 try:
     from starlette.background import BackgroundTask
     from starlette.concurrency import run_in_threadpool
     from starlette.requests import Request
-    from starlette.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
+    from starlette.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 except ImportError:  # pragma: no cover - dependency-light CLI installations
     pass
 
@@ -25,12 +31,14 @@ from salabret_pipeline.transfer import export_project, import_project, plan_proj
 from salabret_pipeline.config import load_task_defaults, model_config_paths
 from salabret_pipeline.model_catalog import list_model_manifests
 from salabret_review import create_catalog_app
+from salabret_review.workspace import source_seed_view
 
 from .analysis import workspace_statistics
 from .local_inputs import require_local_inputs, require_local_project
 from .startup import initial_draft
-from .config import WebConfig
+from .config import ReferenceMap, WebConfig, load_project_reference_maps
 from .device import cuda_available
+from .map_preview import preview_bounds, render_raster_preview, workspace_metadata
 from .jobs import JobStore
 from .projects import (
     clone_project,
@@ -50,7 +58,7 @@ from .spatial import SpatialBrowser
 from .selection import eligible_count
 from salabret_pipeline.activity import ProjectActivity
 from .people import people_directory
-from .workflow import stage_permissions
+from .workflow import recorded_calada_fields, stage_permissions
 from urllib.parse import urlencode
 
 
@@ -188,14 +196,33 @@ def create_web_app(config: WebConfig) -> Any:
                             .replace('@plan-current@', '' if project_view else 'aria-current="page"'), headers={'Cache-Control':'no-store'})
 
     @app.get("/segment", include_in_schema=False)
-    def segment_page(project: str = '') -> Any:
+    def segment_page(project: str = '', calada: str = '', workspace: str = '') -> Any:
+        if project.startswith('external:'):
+            flow = flow_state(project, calada, workspace)
+            workspace_id = flow['workspace_id']
+            if flow['project'] != project or not workspace_id or (workspace and workspace != workspace_id):
+                raise KeyError('No s’ha trobat la calada registrada.')
+            fields = recorded_calada_fields(app.state.catalog.workspace_path(workspace_id))
+            summary = (
+                '<dl class="run-record">' + ''.join(
+                    f'<div><dt>{escape(label)}</dt><dd>{escape(value)}</dd></div>'
+                    for label, value in fields
+                ) + '</dl>' if fields else '<p>El paquet no inclou les metadades de la calada.</p>'
+            )
+            page = Template((assets / 'recorded-calada.html').read_text(encoding='utf-8'))
+            return HTMLResponse(page.substitute(
+                project_name=escape(flow['project_name']),
+                calada_name=escape(flow['calada_name']),
+                summary=summary,
+            ), headers={'Cache-Control': 'no-store'})
         if not project:
             return RedirectResponse('/projects', status_code=303)
         return editor_page(False)
 
     @app.get("/analysis", include_in_schema=False)
     def analysis_page() -> FileResponse:
-        return FileResponse(assets / "analysis.html")
+        """Serve the current analysis markup alongside its chart modules."""
+        return FileResponse(assets / "analysis.html", headers={"Cache-Control": "no-store"})
 
     @app.get("/export", include_in_schema=False)
     def export_page() -> FileResponse:
@@ -227,13 +254,27 @@ def create_web_app(config: WebConfig) -> Any:
     def model_manifests() -> list[dict[str, Any]]:
         return list(list_model_manifests())
 
+    def reference_maps_for(project_root: Path | None) -> tuple[tuple[ReferenceMap, ...], str | None]:
+        if project_root is None:
+            return config.reference_maps, None
+        try:
+            project_maps = load_project_reference_maps(project_root)
+        except ValueError as error:
+            return config.reference_maps, str(error)
+        if not project_maps:
+            return config.reference_maps, None
+        maps = {(entry.url, entry.layer): entry for entry in (*config.reference_maps, *project_maps)}
+        return tuple(maps.values()), None
+
     @app.get("/api/control/spatial/roots")
-    def spatial_roots() -> dict[str, object]:
+    def spatial_roots(project: str = "") -> dict[str, object]:
+        maps, warning = reference_maps_for(load_plan(project).root if project else None)
         return {
             "roots": spatial_browser.roots(),
             "formats": spatial_browser.formats(),
             "raster_formats": spatial_browser.formats("raster"),
-            "reference_maps": config.reference_maps,
+            "reference_maps": maps,
+            "reference_map_warning": warning,
         }
 
     @app.get("/api/control/spatial/entries")
@@ -254,6 +295,121 @@ def create_web_app(config: WebConfig) -> Any:
             relative_path=str(payload["path"]) if payload.get("path") else None,
             value=value,
         )
+
+    @app.get("/api/control/spatial/raster-preview")
+    def raster_preview(
+        value: str, crs: str, bbox: str, width: int, height: int, project: str = "",
+    ) -> Response:
+        try:
+            bounds = preview_bounds(crs, bbox, width, height)
+            if project and not (value.startswith("repository://") or Path(value).is_absolute()):
+                value = str(load_plan(project).resolve_path(value))
+            path = spatial_browser.preview_raster(value)
+            content = render_raster_preview(path, crs, bounds, width, height)
+        except ValueError as error:
+            return JSONResponse({"detail": str(error)}, status_code=422)
+        except (OSError, RasterioError):
+            return JSONResponse({"detail": "No s’ha pogut llegir l’ortofoto local."}, status_code=422)
+        if content is None:
+            return Response(status_code=204)
+        return Response(content, media_type="image/png", headers={"Cache-Control": "no-store"})
+
+    @app.get("/api/control/review-imagery/{workspace_id}")
+    def review_imagery(workspace_id: str) -> dict[str, Any]:
+        workspace = app.state.catalog.workspace_path(workspace_id)
+        descriptor = app.state.catalog.get_descriptor(workspace_id)
+        imagery = workspace_metadata(workspace, "imagery")
+        sources = imagery.get("sources") or []
+        local = None
+        for source in sources if isinstance(sources, list) else ():
+            if not isinstance(source, dict) or (
+                source.get("name"), source.get("type")
+            ) != (imagery.get("source"), "geotiff_collection"):
+                continue
+            folders = source.get("folders")
+            if not isinstance(folders, list) or len(folders) != 1 or not isinstance(folders[0], str):
+                break
+            value = folders[0]
+            try:
+                if descriptor.project_slug and not (
+                    value.startswith("repository://") or Path(value).is_absolute()
+                ):
+                    value = str(load_plan(descriptor.project_slug).resolve_path(value))
+                path = spatial_browser.preview_raster(value, validate=False)
+                pantena = spatial_browser.pantena_metadata(path)
+            except (KeyError, OSError, ValueError):
+                break
+            provider = imagery.get("provider") or (pantena or {}).get("provider")
+            edition = (
+                imagery.get("year") or imagery.get("edition") or imagery.get("date")
+                or (pantena or {}).get("year")
+            )
+            product = imagery.get("product") or "Ortofoto"
+            local = {
+                "value": str(path),
+                "label": " · ".join(str(part) for part in (
+                    provider, edition, "Local (Pantena)" if pantena else "Local", product,
+                ) if part),
+                "provider": provider,
+                "product": product,
+                "year": edition,
+                "attribution": imagery.get("attribution") or "",
+                "license": imagery.get("license"),
+            }
+            break
+        projects_root = config.projects_root.resolve()
+        project_root = None
+        if workspace.is_relative_to(projects_root):
+            relative = workspace.relative_to(projects_root)
+            if len(relative.parts) > 1:
+                root = projects_root / relative.parts[0]
+                if (root / "project.yaml").is_file():
+                    project_root = root
+        maps, warning = reference_maps_for(project_root)
+        matches = [
+            reference for reference in maps
+            if all(
+                (recorded := imagery.get(key)) is not None
+                and (declared := getattr(reference, key)) is not None
+                and str(recorded).strip().casefold() == str(declared).casefold()
+                for key in ("provider", "product", "year")
+            )
+        ]
+        return {
+            "local": local, "reference_maps": maps, "reference_map_warning": warning,
+            "matching_reference": matches[0] if len(matches) == 1 else None,
+        }
+
+    @app.get("/api/control/review-source-seeds/{workspace_id}", response_model=None)
+    def review_source_seeds(
+        workspace_id: str, minx: float, miny: float, maxx: float, maxy: float,
+    ) -> dict[str, object] | JSONResponse:
+        bounds = (minx, miny, maxx, maxy)
+        if not all(math.isfinite(value) for value in bounds) or not (
+            -180 <= minx < maxx <= 180 and -90 <= miny < maxy <= 90
+        ):
+            return JSONResponse({"detail": "Rectangle de cerca no vàlid."}, status_code=422)
+        workspace = app.state.catalog.workspace_path(workspace_id)
+        source = workspace_metadata(workspace, "source")
+        value, layer = source.get("path"), source.get("layer")
+        if not isinstance(value, str) or not isinstance(layer, str) or not layer:
+            raise KeyError("Aquest resultat no referencia una font de llavors.")
+        candidates = [value]
+        if not Path(value).is_absolute() and not value.startswith("repository://"):
+            candidates = [f"repository://{value}"]
+            slug = app.state.catalog.get_descriptor(workspace_id).project_slug
+            if slug:
+                try:
+                    candidates.insert(0, str(load_plan(slug).resolve_path(value)))
+                except (KeyError, ValueError):
+                    pass
+        for candidate in candidates:
+            try:
+                path = spatial_browser.preview_vector(candidate)
+                return source_seed_view(path, layer, bounds)
+            except (FionaError, KeyError, ValueError, OSError):
+                continue
+        raise KeyError("La font de llavors registrada no està disponible.")
 
     @app.post("/api/control/projects", status_code=201)
     def new_project(payload: dict[str, Any] = Body(...)) -> dict[str, Any]:
@@ -610,11 +766,14 @@ def create_web_app(config: WebConfig) -> Any:
                 reason = 'Obri el projecte i selecciona un pla desat.'
         if workspace and wid != workspace:
             reason = 'El resultat no correspon a la calada seleccionada.'
-        phases = stage_permissions(wid, app.state.catalog.workspace_path(wid) if wid else None, reason, store, external=bool(external))
+        phases = stage_permissions(
+            wid, app.state.catalog.workspace_path(wid) if wid else None, reason,
+            minimum_accepted=config.minimum_accepted_masks, external=bool(external),
+        )
         query = urlencode({**({'project':key} if key else {}), **({'calada':run_id} if run_id else {})})
         project_url = '/projects?' + query if key and not external else '/projects?action=projects'
         return {**phases, 'project':key, 'project_name':name, 'calada':run_id, 'calada_name':run_name,
-                'params':query, 'segment_url': '/segment?' + query if chosen else project_url,
+                 'params':query, 'segment_url': '/segment?' + query if chosen or external else None,
                 'project_url':project_url}
 
     @app.get('/api/control/workflow')
@@ -630,7 +789,7 @@ def create_web_app(config: WebConfig) -> Any:
             flow = await run_in_threadpool(flow_state, *(params.get(k, '') for k in ('project','calada','workspace')))
             stage = path[1:]
             if not flow[stage]:
-                target = flow['segment_url']
+                target = flow['segment_url'] or flow['project_url']
                 if flow['review'] and stage != 'review':
                     target = ('/analysis?' if stage == 'export' and flow['analysis'] else '/review?') + flow['params']
                 return RedirectResponse(target + '&blocked=' + stage, status_code=303)
@@ -649,6 +808,7 @@ def create_web_app(config: WebConfig) -> Any:
                 stage = 'export' if path.endswith('/export.geojson') else 'review'
                 if not flow[stage]:
                     return JSONResponse({'detail':flow['reasons'][stage]}, status_code=409)
+                request.state.reviewed_exports_only = stage == 'export'
                 action = workspace_action(path,request.method)
                 if action and flow['project'] and not flow['project'].startswith('external:'):
                     log = ProjectActivity(load_plan(flow['project']).root)
@@ -666,7 +826,7 @@ def create_web_app(config: WebConfig) -> Any:
 
     @app.get('/api/control/analysis-options')
     def analysis_options() -> list[dict[str, str]]:
-        """Compare only resolved results, including siblings of the current calada."""
+        """Compare results with enough accepted masks, including sibling calades."""
         catalog = control_catalog()
         candidates = [p['execution']['workspace_id'] for parent in catalog['projects'] for p in parent['calades']
                       if p['execution'] and p['execution'].get('workspace_id') and p['execution']['reviewable']]

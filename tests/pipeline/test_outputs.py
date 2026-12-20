@@ -498,6 +498,7 @@ def test_outputs_retain_multiple_masks_without_seed_priority(
         "origins",
         "cadastral_parcels",
         "spatial_context",
+        "roi_bounds",
         "detections",
         "proposal_masks",
         "consensus",
@@ -507,6 +508,9 @@ def test_outputs_retain_multiple_masks_without_seed_priority(
         "review_history",
         "run_metadata",
     }.issubset(fiona.listlayers(geopackage_path))
+    with fiona.open(geopackage_path, layer="roi_bounds") as regions:
+        assert len(regions) == 1
+        assert regions.bounds == sample.context_geometry.bounds
     parcel_collection = json.loads(
         (tmp_path / "run" / "parcels.geojson").read_text(encoding="utf-8")
     )

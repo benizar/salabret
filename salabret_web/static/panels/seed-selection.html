@@ -6,9 +6,9 @@
       <label class="check-field"><input name="region_enabled" type="checkbox" aria-controls="region-fields"> Limita la selecció a un rectangle</label>
       <div id="region-fields" hidden>
         <label class="field">Rectangle (BBOX)<input name="region_extent" spellcheck="false" autocomplete="off" placeholder="BBOX=xmin,ymin,xmax,ymax&amp;SRS=EPSG:codi" aria-describedby="bbox-format"></label>
-        <p id="bbox-format">Enganxa els paràmetres BBOX i SRS d’un WMS 1.1.1, o només els quatre nombres separats per comes en el CRS de les llavors: <strong id="region-native-crs"></strong>. Els punts del límit hi entren.</p>
+        <p id="bbox-format">Quatre coordenades en <strong id="region-native-crs"></strong> o un BBOX amb SRS de WMS 1.1.1.</p>
         <div class="region-map-tools">
-          <label class="field">Fons de referència<select id="region-basemap" data-transient data-view-control><option value="">Sense WMS · fora de línia</option></select></label>
+          <label class="field">Ortofoto<select id="region-basemap" data-transient data-view-control><option value="">Sense ortofoto</option></select></label>
           <div class="region-buttons" role="group" aria-label="Eines del mapa">
             <button class="button" id="region-zoom-in" type="button" title="Acosta el mapa (+)" aria-label="Acosta el mapa" data-view-control><svg class="ui-icon" aria-hidden="true"><use href="/static/workbench.svg#zoom-in"/></svg></button>
             <button class="button" id="region-zoom-out" type="button" title="Allunya el mapa (−)" aria-label="Allunya el mapa" data-view-control><svg class="ui-icon" aria-hidden="true"><use href="/static/workbench.svg#zoom-out"/></svg></button>
@@ -17,7 +17,7 @@
             <button class="button" id="region-draw" type="button" title="Dibuixa un rectangle (Maj + arrossega)" aria-label="Dibuixa un rectangle" aria-pressed="false"><svg class="ui-icon" aria-hidden="true"><use href="/static/workbench.svg#draw-rectangle"/></svg></button>
           </div>
         </div>
-        <p id="region-gestures">Arrossega per moure el mapa i usa la roda per acostar o allunyar. Per marcar la regió, activa «Dibuixa un rectangle» o mantín Maj mentre arrossegues.</p>
+        <p id="region-gestures">Arrossega per moure · roda per fer zoom · Maj + arrossega per dibuixar.</p>
         <div id="region-map" role="group" tabindex="0" aria-label="Mapa de la regió. Fletxes per moure la vista; més i menys per canviar el zoom." aria-describedby="region-gestures">
           <div class="region-surface"><div id="region-background"></div><span id="region-outline" hidden></span></div>
         </div>

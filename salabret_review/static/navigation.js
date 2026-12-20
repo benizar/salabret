@@ -1,5 +1,7 @@
 import {mountGuide} from './workspace-docs.js';
 import {loadMessages} from './i18n.mjs';
+import {mountReferenceMaps} from './reference-maps.js';
+import {mountTooltips} from './tooltips.js';
 
 // Number the workflow itself; section numbers inside a view start anew.
 (async () => {
@@ -19,9 +21,15 @@ import {loadMessages} from './i18n.mjs';
       const svg = document.createElementNS(ns,'svg'), use = document.createElementNS(ns,'use');
       svg.setAttribute('class','feather-action'); svg.setAttribute('aria-hidden','true');
        use.setAttribute('href',`/static/feather.svg#${name}`); svg.append(use); el.prepend(svg);
-       if (el.closest('.tool-navigation')) {
-         const number = document.createElement('span'); number.className = 'phase-number';
-         number.textContent = `${[...el.parentElement.querySelectorAll('a')].indexOf(el)+1}.`; el.prepend(number);
+         if (el.closest('.tool-navigation')) {
+           const label = document.createElement('span'); label.className = 'phase-label';
+           for (const node of [...el.childNodes]) {
+             if (node !== svg && !node.classList?.contains('review-count')) label.append(node);
+           }
+           el.insertBefore(label, el.querySelector('.review-count'));
+           el.title ||= label.textContent.trim();
+           const number = document.createElement('span'); number.className = 'phase-number';
+           number.textContent = `${[...el.parentElement.querySelectorAll('a')].indexOf(el)+1}.`; el.prepend(number);
        }
     }
   }
@@ -41,10 +49,19 @@ import {loadMessages} from './i18n.mjs';
   const about = template.content.querySelector('#about-dialog');
   const drawer = template.content.querySelector('#workspace-guide');
   const tools = template.content.querySelector('.window-tools');
+  for (const button of tools.querySelectorAll('button')) button.title = button.textContent.trim();
+  const reviewer = bar.querySelector('#reviewer-menu');
+  if (reviewer) tools.prepend(reviewer);
   bar.append(tools); document.body.append(about,drawer);
-  const scheme = about.querySelector('select');
-  scheme.onchange = () => window.salabretAppearance(scheme.value);
-  tools.querySelector('.about-trigger').onclick = () => { scheme.value = document.documentElement.dataset.appearance || 'system'; about.showModal(); };
+  const resources = tools.querySelector('#open-map-resources');
+  if (['/projects','/segment','/analysis','/export'].includes(location.pathname)) {
+    const dialog = template.content.querySelector('#map-resources');
+    document.body.append(dialog);
+    resources.hidden = false;
+    mountReferenceMaps(resources, dialog);
+  }
+  mountTooltips();
+  tools.querySelector('.about-trigger').onclick = () => about.showModal();
   // WebKit versions without dialog.closedBy still get native Escape/focus
   // handling. Only a press and release on the backdrop is an outside click.
   if (!('closedBy' in about)) {

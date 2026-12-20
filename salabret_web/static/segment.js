@@ -263,6 +263,7 @@ const messages = await loadMessages(new URL('./locales/',import.meta.url));
     Object.entries(values).forEach(([key, value]) => fieldValue(key, value));
     inspectionTokens.imagery++;
     inputMetadata.imagery_sources = rasterMetadata(payload);
+    regionPicker.setRaster(dataset.value, selectedSlug, edition.attribution);
     updateChipDimensions();
   }
 
@@ -523,6 +524,9 @@ const messages = await loadMessages(new URL('./locales/',import.meta.url));
     fieldValue("context_size_m", project.imagery.context_size_m);
     fieldValue("minimum_coverage", project.imagery.minimum_coverage);
     fieldValue("imagery_folders", (project.imagery.folders || []).join("\n"));
+    const [previewRaster, ...otherRasters] = project.imagery.folders || [];
+    regionPicker.setRaster(!otherRasters.length && /\.(vrt|tiff?)$/i.test(previewRaster || '') ? previewRaster : null,
+      project.slug, project.imagery.attribution);
 
     const spatialContext = project.spatial_context || {};
     const contextSource = spatialContext.source || {};
@@ -663,6 +667,7 @@ const messages = await loadMessages(new URL('./locales/',import.meta.url));
     setContextFieldOptions([], { preserve: false });
     ui.form.reset();
     for (const [input, initial] of initialHiddenFields) input.value = initial;
+    regionPicker.setRaster(null);
     regionPicker.set(null, '');
     team.load([]);
     refreshPeople();
@@ -978,7 +983,6 @@ const messages = await loadMessages(new URL('./locales/',import.meta.url));
     select.disabled = runOptions.length < 2 || savingPlan;
     byId('new-calada').disabled = !project || freshPlan || projectBusy() || dirty || savingPlan;
     byId('draft-plan-name-field').hidden = !freshPlan;
-    if (owner && !projectPage) byId('plan-inputs').textContent = `Fonts de «${owner.name}»: ${project?.source.layer || '—'} · ${project?.imagery.product || '—'} · ${project?.imagery.year || ''}.`;
     byId('new-calada').title = dirty || !project ? 'Desa la configuració abans de crear una altra calada.' : 'Una execució nova dins del projecte obert';
     const editing = Boolean(project) || editorMode === 'create';
     ui.empty.hidden = editing;

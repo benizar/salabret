@@ -3,7 +3,7 @@
 import json
 import tempfile
 from pathlib import Path
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 from urllib.parse import parse_qs, urlsplit
 
 from selenium import webdriver
@@ -37,8 +37,9 @@ def exercise(browser: webdriver.Chrome) -> None:
     help_button = browser.find_element(By.CLASS_NAME, 'about-trigger'); help_button.click()
     about = by_id('about-dialog'); assert about.is_displayed() and about.find_element(By.TAG_NAME,'img').size['width'] >= 96
     assert not browser.find_elements(By.CSS_SELECTOR,'.suite-header img')
-    Select(about.find_element(By.TAG_NAME,'select')).select_by_value('light'); wait.until(lambda _: lightness(field('vocabulary_negative_labels')) > 180)
-    Select(about.find_element(By.TAG_NAME,'select')).select_by_value('system'); assert dark_chrome()
+    assert not about.find_elements(By.TAG_NAME,'select')
+    browser.execute_cdp_cmd('Emulation.setEmulatedMedia', {'features':[{'name':'prefers-color-scheme','value':'light'}]})
+    assert dark_chrome()
     by_id('about-title').click(); assert about.is_displayed()
     ActionChains(browser).move_to_element_with_offset(about,-int(about.size['width']/2)-5,0).click().perform()
     wait.until(lambda _: not about.is_displayed()); assert browser.switch_to.active_element == help_button
@@ -57,6 +58,11 @@ def exercise(browser: webdriver.Chrome) -> None:
         browser.switch_to.active_element.send_keys(Keys.ESCAPE)
         wait.until(lambda _: not by_id(dialog).is_displayed())
 
+    by_id('open-map-resources').click()
+    wait.until(lambda _: 'WMS d’un any anterior' in by_id('map-resources').text)
+    assert 'WMS de prova' in by_id('map-resources').text
+    close_dialog('map-resources')
+
     def guide_drawer(view: str) -> None:
         browser.set_window_size(820,768); by_id('open-guide').click()
         assert view in by_id('workspace-guide').get_attribute('aria-label')
@@ -64,6 +70,34 @@ def exercise(browser: webdriver.Chrome) -> None:
         wait.until(lambda _: not by_id('workspace-guide').is_displayed() and by_id('open-guide').get_attribute('aria-expanded') == 'false')
         assert browser.switch_to.active_element == by_id('open-guide')
         browser.set_window_size(1366,768)
+
+    def responsive_actions() -> None:
+        for width, height in ((3840, 2160), (2560, 1440), (1920, 1080), (1366, 768),
+                              (1024, 600), (820, 768), (390, 844), (320, 740)):
+            browser.set_window_size(width, height)
+            problems = js('''
+                const controls = [...document.querySelectorAll(
+                  '.suite-header :is(nav a, select, button), .tool-ribbon button, .map-actions button'
+                )].filter(e => e.getClientRects().length);
+                const rects = controls.map(e => e.getBoundingClientRect());
+                const problems = [];
+                if (document.documentElement.scrollWidth > innerWidth + 1) {
+                    problems.push(`page ${document.documentElement.scrollWidth}/${innerWidth}`);
+                }
+                rects.forEach((a, i) => {
+                    const name = controls[i].id || controls[i].textContent.trim();
+                    if (a.left < -1 || a.right > innerWidth + 1) problems.push(`${name}: ${a.left}–${a.right}`);
+                    rects.slice(i + 1).forEach((b, j) => {
+                        if (!(a.right <= b.left + 1 || b.right <= a.left + 1 ||
+                              a.bottom <= b.top + 1 || b.bottom <= a.top + 1)) {
+                            problems.push(`${name} / ${controls[i + j + 1].id}`);
+                        }
+                    });
+                });
+                return problems;
+            ''')
+            assert not problems, f'Controls overlap or overflow at {width}×{height}: {browser.current_url}: {problems}'
+        browser.set_window_size(1366, 768)
 
     # Validate a saved configuration at desktop, laptop, tablet and phone sizes.
     for width, height in ((1920, 1080), (1366, 768), (900, 800), (390, 844), (320, 740)):
@@ -128,12 +162,13 @@ def exercise(browser: webdriver.Chrome) -> None:
     assert by_id('seed-selection-dialog').is_displayed() and browser.switch_to.active_element == by_id('selection-mode')
     Select(by_id('selection-mode')).select_by_value('all')
     field('region_enabled').click()
-    assert not by_id('region-background').find_elements(By.TAG_NAME,'img')
+    assert Select(by_id('region-basemap')).first_selected_option.get_attribute('value') == 'local'
     assert by_id('region-native-crs').text == 'EPSG:25831'
     by_id('accept-seed-selection').click()
     assert 'quatre límits' in by_id('seed-selection-message').text
     wait.until(lambda _: by_id('region-fit-layer').is_enabled())
     by_id('region-fit-layer').click()
+    wait.until(lambda _: js("return document.querySelector('#region-background img')?.naturalWidth === 768"))
     Select(by_id('region-basemap')).select_by_visible_text('WMS de prova')
     wait.until(lambda _: 'Cartografia de prova' in by_id('region-map-status').text)
     area = by_id('region-map')
@@ -253,23 +288,139 @@ def exercise(browser: webdriver.Chrome) -> None:
     assert json.load(urlopen(base+'/api/control/projects/calada-local/execution')) == original
     Select(by_id('calada-select')).select_by_value('resultat-fixture')
     wait.until(lambda _: by_id('segment-open-analysis').get_attribute('href'))
-    assert by_id('flow-export').get_attribute('aria-disabled') == 'true'
+    assert by_id('flow-export').get_attribute('href')
     by_id('segment-open-review').click()
     wait.until(lambda _: by_id('execution-link').get_attribute('href') and 'calada=resultat-fixture' in by_id('execution-link').get_attribute('href'))
+    wait.until(lambda _: '1 ROI' in by_id('coverage-counts').text and '0 pendents' in by_id('counter').text)
+    assert '2 xips' in by_id('coverage-counts').text
+    assert not browser.find_elements(By.CSS_SELECTOR, '.grade-legend')
+    assert by_id('grade-filter').is_displayed()
+    wait.until(lambda _: js("return document.querySelector('#map canvas.leaflet-zoom-animated') !== null"))
+    wait.until(lambda _: js("return !!document.querySelector('#map .leaflet-surveyRois-pane canvas')"))
+    wait.until(lambda _: js("return document.querySelector('#map img.leaflet-image-layer')?.complete"))
+    ActionChains(browser).move_to_element(by_id('split-view')).move_to_element(by_id('fit-coverage')).perform()
+    wait.until(lambda _: 'tota la cobertura' in by_id('action-tooltip').text)
+    by_id('fit-coverage').click()
+    assert js("""
+        const bg = id => getComputedStyle(document.getElementById(id)).backgroundColor;
+        return bg('accept') === getComputedStyle(document.querySelector('.decision.accepted')).backgroundColor
+            && bg('edit') === bg('draw') && bg('edit') !== bg('accept');
+    """)
+    by_id('split-view').click()
+    wait.until(lambda _: js("return !!document.querySelector('#overview-map .leaflet-tile-loaded')"))
+    wait.until(lambda _: js("return document.querySelector('#map img.leaflet-image-layer')?.naturalWidth > 0"))
+    assert by_id('map').rect['x'] >= by_id('overview-map').rect['x'] + by_id('overview-map').rect['width']
+    assert Select(by_id('overview-scale')).first_selected_option.text == '4×'
+    Select(by_id('overview-scale')).select_by_value('6')
+    assert js("return !document.querySelector('#overview-map .leaflet-control-zoom')")
+    legend = browser.find_element(By.CLASS_NAME, 'leaflet-control-layers-toggle')
+    ActionChains(browser).move_to_element(legend).perform()
+    wait.until(lambda _: by_id('overview-basemap').is_displayed())
+    context = Select(by_id('overview-basemap'))
+    assert context.first_selected_option.text == 'Automàtic · WMS de prova'
+    context.select_by_visible_text('WMS de prova')
+    assert Select(by_id('review-basemap')).first_selected_option.get_attribute('value') == 'local'
+    divider = by_id('review-map-splitter')
+    overview = by_id('overview-map')
+    start_width = overview.rect['width']
+    ActionChains(browser).drag_and_drop_by_offset(divider, 64, 0).perform()
+    assert overview.rect['width'] == start_width + 64
+    wait.until(lambda _: js("""
+        const detail = document.getElementById('map');
+        const image = detail.querySelector('.leaflet-image-layer');
+        return image?.naturalWidth > 0 && Math.abs(image.getBoundingClientRect().width - detail.clientWidth) <= 2;
+    """))
+    divider.send_keys(Keys.ARROW_LEFT)
+    assert overview.rect['width'] == start_width + 48
+    by_id('split-view').click()
+    assert not divider.is_displayed()
+    by_id('split-view').click()
+    assert overview.rect['width'] == start_width + 48
+    ActionChains(browser).double_click(divider).perform()
+    assert overview.rect['width'] == start_width
+    responsive_actions()
+    ActionChains(browser).move_to_element(legend).perform()
+    wait.until(lambda _: by_id('review-basemap').is_displayed())
+    Select(by_id('review-basemap')).select_by_visible_text('WMS de prova')
+    comparison = Select(by_id('comparison-mode'))
+    comparison.select_by_visible_text('Temps')
+    assert by_id('split-view').get_attribute('aria-pressed') == 'true'
+    assert not by_id('overview-scale').is_displayed()
+    dates = Select(by_id('temporal-basemap'))
+    assert dates.first_selected_option.text == 'WMS d’un any anterior'
+    assert len(dates.options) == 2  # Neither the base year nor the undated WMS.
+    assert len(browser.find_elements(By.CSS_SELECTOR, '.map-shell .leaflet-container')) == 2
+
+    def matching_tiles(layer: str) -> bool:
+        return js("""
+            const tiles = (id, layer) => {
+                const container = document.getElementById(id);
+                const view = container.getBoundingClientRect();
+                return new Map([...container.querySelectorAll('.leaflet-tile-loaded')].flatMap(tile => {
+                    const params = new URL(tile.src).searchParams, image = tile.getBoundingClientRect();
+                    return params.get('layers') === layer ? [[params.get('bbox'), [
+                        image.left - view.left - view.width / 2, image.top - view.top - view.height / 2,
+                        image.width,
+                    ]]] : [];
+                }));
+            };
+            const base = tiles('map', 'ok'), dates = tiles('overview-map', arguments[0]);
+            return [...base].some(([bbox, rect]) =>
+                dates.has(bbox) && rect.every((value, i) => Math.abs(value - dates.get(bbox)[i]) <= 2));
+        """, layer)
+
+    wait.until(lambda _: matching_tiles('earlier'))
+    dates.select_by_visible_text('WMS d’un any posterior')
+    wait.until(lambda _: matching_tiles('later'))
+    responsive_actions()
+    by_id('split-view').click()
+    wait.until(lambda _: not by_id('detail-date-tag').is_displayed())
+    assert not overview.is_displayed()
+    by_id('split-view').click()
+    wait.until(lambda _: matching_tiles('later'))
+    comparison.select_by_visible_text('Escala')
+    assert Select(by_id('overview-scale')).first_selected_option.text == '6×'
+    assert not by_id('temporal-basemap').is_displayed()
+    by_id('split-view').click()
+    ActionChains(browser).move_to_element(legend).perform()
+    wait.until(lambda _: by_id('review-basemap').is_displayed())
+    Select(by_id('review-basemap')).select_by_value('local')
     assert not browser.find_elements(By.CSS_SELECTOR,'.guide-dock,.tool-ribbon')
     by_id('open-guide').click(); assert 'Revisió' in by_id('workspace-guide').get_attribute('aria-label'); close_dialog('workspace-guide')
     assert dark_chrome() and by_id('status-calada-name').text == 'Resultat sintètic'
     by_id('execution-link').click()
     wait.until(lambda _: by_id('calada-select').get_attribute('value') == 'resultat-fixture' and by_id('segment-open-analysis').get_attribute('href'))
     by_id('segment-open-analysis').click(); wait.until(lambda _: by_id('metrics').text.strip())
+    assert 'DeepPVMapper' in by_id('model-review-bars').text
+    assert 'no registra l’abast de la deduplicació' in by_id('model-review-scope').text
+    assert 'Encara no hi ha màscares editades i acceptades' in by_id('confidence-plots').text
+    Select(by_id('review-plot-metric')).select_by_value('scores')
+    assert 'no conserva puntuacions' in by_id('confidence-plots').text
+    assert browser.execute_async_script("""
+        const done = arguments[0];
+        import('/web-static/statistics/comparison.js').then(({comparisonCompatibility}) => {
+            const experiment = {
+                source_sha256: 'source', source_selection_sha256: 'seeds',
+                imagery_configuration_sha256: 'imagery',
+            };
+            const result = {experiment, duplicate_policy: {scope: 'global', iou_threshold: 0.5}};
+            const compare = duplicate_policy => comparisonCompatibility(result, {experiment, duplicate_policy});
+            done([compare(result.duplicate_policy).compatible, compare(null).issues[0],
+                compare({scope: 'proposal_model', iou_threshold: 0.5}).issues[0],
+                compare({scope: 'global', iou_threshold: 0.6}).issues[0]]);
+        }).catch(error => done(error.message));
+    """) == [True, 'falta la política de deduplicació',
+             'l’abast de la deduplicació és diferent', 'els llindars de deduplicació són diferents']
     wait.until(lambda _: by_id('flow-export').get_attribute('href'))
     assert dark_chrome() and by_id('status-calada-name').text == 'Resultat sintètic'
     assert browser.find_element(By.CLASS_NAME,'guide-dock').is_displayed()
+    responsive_actions()
     guide_drawer('Anàlisi')
     screenshot('analisi-calades'); by_id('flow-export').click()
     wait.until(lambda _: by_id('collection').get_attribute('value') == 'masks')
     assert by_id('export-actor').get_attribute('value') == 'Furtiu' and by_id('product').is_enabled()
     assert dark_chrome() and by_id('status-calada-name').text == 'Resultat sintètic'
+    responsive_actions()
     by_id('export-actor').clear(); by_id('export-actor').send_keys('Persona que exporta')
     guide_drawer('Exportació'); assert by_id('export-actor').get_attribute('value') == 'Persona que exporta'
     mode = Select(by_id('export-package-options').find_element(By.TAG_NAME,'select'))
@@ -284,7 +435,8 @@ def exercise(browser: webdriver.Chrome) -> None:
         download = Path(work) / 'calada-local-resultat-fixture-masks-reviewed.geojson'
         wait.until(lambda _: download.is_file())
         result = json.loads(download.read_bytes())
-        assert result['features'] == [] and result['salabret_export']['exported_by'] == 'Persona que exporta'
+        assert [feature['id'] for feature in result['features']] == ['accepted']
+        assert result['salabret_export']['exported_by'] == 'Persona que exporta'
     by_id('pack').click()
     wait.until(lambda _: '.salabret' in by_id('location').text and 'Persona que exporta' in by_id('location').text)
     activity = json.load(urlopen(base+'/api/control/projects/calada-local/activity?limit=100'))['events']
@@ -294,6 +446,7 @@ def exercise(browser: webdriver.Chrome) -> None:
     screenshot('exportacio-atribuida')
     browser.get(base + '/projects?project=calada-local')
     wait.until(lambda _: by_id('duplicate-project').is_displayed())
+    responsive_actions()
     wait.until(lambda _: 'Persona que exporta' in by_id('project-other-people').text and 'Segona execució' in by_id('project-other-people').text)
     by_id('activity-details').find_element(By.TAG_NAME,'summary').click()
     wait.until(lambda _: 'Paquet publicat' in by_id('activity-events').text and 'Anàlisi calculada' in by_id('activity-events').text)
@@ -328,6 +481,158 @@ def exercise(browser: webdriver.Chrome) -> None:
     print('OK: validació i correcció, desament, preparació local, calada immutable, clon i restauració')
 
 
+def exercise_mask_info(browser: webdriver.Chrome) -> None:
+    """Keep the mask summary clear of map controls and preserve detailed evidence."""
+    project_url = 'http://web:8000'
+    plan = 'project=calada-local&calada=resultat-fixture'
+    with urlopen(f'{project_url}/api/control/projects/calada-local/execution?calada=resultat-fixture') as response:
+        workspace = json.load(response)['workspace_id']
+    feature = {
+        'type': 'Feature',
+        'id': 'mask-with-evidence',
+        'geometry': {
+            'type': 'Polygon',
+            'coordinates': [[[350025, 4550030], [350029, 4550029], [350037, 4550029],
+                             [350040, 4550030], [350041, 4550035], [350040, 4550040],
+                             [350025, 4550040], [350025, 4550030]]],
+        },
+        'properties': {
+            'sample_id': 'prepared',
+            'source_chip_refs': ['prepared:chip-350050'],
+            'representative_prompt_model': 'solarseg',
+            'representative_prompt_score': 0.858,
+            'automatic_review_grade': 'orange',
+            'model_contributions': [
+                {'model': 'solarseg', 'roles': ['representative_geometry'], 'mask_ids': ['native-mask-id']},
+            ],
+        },
+    }
+    request = Request(
+        f'{project_url}/api/workspaces/{workspace}/collections/masks/items/import',
+        json.dumps({
+            'source_crs': 'EPSG:25831',
+            'geojson': {'type': 'FeatureCollection', 'features': [feature]},
+        }).encode(),
+        {'Content-Type': 'application/json'},
+    )
+    with urlopen(request) as response:
+        assert response.status == 201
+
+    browser.set_window_size(1024, 600)
+    browser.get(f'{project_url}/review?{plan}')
+    wait = WebDriverWait(browser, 30)
+    by_id = lambda name: browser.find_element(By.ID, name)
+    wait.until(lambda _: by_id('fit-roi').is_enabled())
+    Select(by_id('model-filter')).select_by_value('solarseg')
+    assert not by_id('reviewer').is_displayed()
+    assert browser.execute_script("""
+        const reviewer = document.getElementById('reviewer-menu');
+        const nav = document.getElementById('workbench-navigation');
+        return reviewer.parentElement.classList.contains('window-tools')
+            && reviewer.getBoundingClientRect().left >= nav.getBoundingClientRect().right;
+    """)
+    by_id('reviewer-menu').click()
+    assert by_id('reviewer').is_displayed()
+    by_id('reviewer-open').click()
+    by_id('reviewer-name').clear()
+    by_id('reviewer-name').send_keys('Revisora de prova')
+    by_id('reviewer-add').click()
+    wait.until(lambda _: not by_id('reviewer-form').is_displayed() and by_id('reviewer').is_enabled())
+    reviewer = Select(by_id('reviewer'))
+    assert reviewer.first_selected_option.text == 'Revisora de prova'
+    reviewer.select_by_value('')
+    wait.until(lambda _: by_id('reviewer').is_enabled()
+               and by_id('reviewer-menu').get_attribute('aria-label') == 'Revisor')
+    reviewer.select_by_visible_text('Revisora de prova')
+    wait.until(lambda _: by_id('reviewer').is_enabled()
+               and 'Revisora de prova' in by_id('reviewer-menu').get_attribute('aria-label'))
+    by_id('reviewer-dialog').find_element(By.CSS_SELECTOR, 'header button').click()
+    assert not by_id('reviewer-dialog').is_displayed()
+    by_id('remove').click()
+    assert 'Segmentació incorrecta' in by_id('remove-dialog').text
+    by_id('remove-cancel').click()
+    by_id('edit').click()
+    by_id('reviewer-menu').click()
+    assert by_id('reviewer-dialog').is_displayed()
+    by_id('reviewer-dialog').find_element(By.CSS_SELECTOR, 'header button').click()
+    limit = by_id('vertex-limit')
+    limit.send_keys(Keys.CONTROL, 'a')
+    limit.send_keys('5')
+    by_id('simplify-geometry').click()
+    wait.until(lambda _: 'previsualització sense desar' in by_id('geometry-feedback').text)
+    assert int(by_id('geometry-feedback').text.split()[0]) <= 5
+    by_id('rectangle-geometry').click()
+    wait.until(lambda _: by_id('geometry-feedback').text.startswith('4 vèrtexs'))
+    by_id('cancel-geometry').click()
+    assert not by_id('geometry-tools').is_displayed()
+    for action, gesture in (('multi-select', 'fes clic'), ('box-select', 'Maj premuda i arrossega')):
+        ActionChains(browser).move_to_element(by_id(action)).perform()
+        wait.until(lambda _: gesture in by_id('action-tooltip').text)
+    by_id('split-view').click()
+    assert browser.execute_script("return getComputedStyle(arguments[0], '::after').width",
+                                  by_id('review-map-splitter')) == '4px'
+    by_id('fit-current').click()
+    browser.find_element(By.CSS_SELECTOR, '#map path.review-mask-active').click()
+    wait.until(lambda _: by_id('mask-info').is_displayed())
+    assert 'Confiança mitjana' in by_id('mask-info-data').text
+    assert 'native-mask-id' not in by_id('mask-info-data').text
+    for width, height in ((1024, 600), (390, 844)):
+        browser.set_window_size(width, height)
+        assert browser.execute_script("""
+            const card = document.getElementById('mask-info').getBoundingClientRect();
+            return [...document.querySelectorAll('.map-view-controls, .leaflet-control-zoom, .map-actions nav')]
+                .filter(el => el.getClientRects().length)
+                .every(el => {
+                    const r = el.getBoundingClientRect();
+                    return card.right <= r.left || r.right <= card.left || card.bottom <= r.top || r.bottom <= card.top;
+                });
+        """), f'Mask summary overlaps the map controls at {width}×{height}'
+    by_id('open-mask-metadata').click()
+    assert by_id('metadata-tab').get_attribute('aria-selected') == 'true'
+    assert 'Confiança mitjana' in by_id('mask-facts').text
+    assert 'Xip d’origen' in by_id('mask-facts').text
+    assert 'prepared:chip-350050' in by_id('mask-facts').text
+    assert 'native-mask-id' not in by_id('mask-evidence').text
+    by_id('mask-model-details').find_element(By.XPATH, 'preceding-sibling::summary').click()
+    assert 'native-mask-id' in by_id('mask-model-details').text
+    assert not by_id('details').is_displayed()
+    assert not by_id('mask-info').is_displayed()
+    browser.set_window_size(1024, 600)
+    by_id('work-tab').click()
+    Select(by_id('status-filter')).select_by_value('accepted')
+    wait.until(lambda _: 'Sense elements' in by_id('counter').text)
+    by_id('omit-model').click()
+    dialog = by_id('omit-model-dialog')
+    assert 'SolarSeg' in dialog.text
+    dialog.find_element(By.CSS_SELECTOR, '[value=omit]').click()
+    wait.until(lambda _: by_id('review-complete').is_displayed())
+    with urlopen(f'{project_url}/api/workspaces/{workspace}/collections/masks/items') as response:
+        masks = {item['id']:item['properties'] for item in json.load(response)['features']}
+    assert masks['accepted']['_review_decision'] == 'include'
+    assert masks['mask-with-evidence']['_review_removal_reason'] == 'model_omitted'
+
+
+def exercise_portable_calada(browser: webdriver.Chrome) -> None:
+    """The review can open its recorded run without an editable project."""
+    project_url = 'http://web:8000'
+    with urlopen(f'{project_url}/api/control/catalog') as response:
+        catalog = json.load(response)
+    workspace = next(run['workspace_id'] for run in catalog['external_workspaces']
+                     if run['run_id'] == 'calada-portatil')
+    browser.get(f'{project_url}/review?workspace={workspace}')
+    wait = WebDriverWait(browser, 30)
+    execution = browser.find_element(By.ID, 'execution-link')
+    wait.until(lambda _: '/segment?' in (execution.get_attribute('href') or ''))
+    execution.click()
+    wait.until(lambda _: 'Només lectura' in browser.find_element(By.TAG_NAME, 'main').text)
+    assert 'Operadora del pilot' in browser.find_element(By.TAG_NAME, 'main').text
+    assert not browser.find_elements(By.ID, 'project-form')
+    review = browser.find_element(By.CSS_SELECTOR, 'a[data-stage=review]')
+    wait.until(lambda _: workspace in (review.get_attribute('href') or ''))
+    review.click()
+    wait.until(lambda _: '/review?' in browser.current_url)
+
+
 if __name__ == '__main__':
     options = webdriver.ChromeOptions()
     options.add_argument('--headless')
@@ -335,6 +640,8 @@ if __name__ == '__main__':
     with webdriver.Chrome(options=options) as driver:
         try:
             exercise(driver)
+            exercise_mask_info(driver)
+            exercise_portable_calada(driver)
         except Exception:
             driver.save_screenshot('/captures/error.png')
             raise

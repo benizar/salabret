@@ -10,6 +10,7 @@ pytest.importorskip("fastapi")
 pytest.importorskip("httpx")
 
 from fastapi.testclient import TestClient
+from shapely.geometry import Polygon, mapping, shape
 
 from salabret_review import create_app
 
@@ -23,6 +24,55 @@ def client(tmp_path: Path):
             yield test_client
     except TypeError as error:
         pytest.skip(f"Incompatible optional FastAPI/httpx versions: {error}")
+
+
+def test_legacy_roi_evidence_uses_recorded_context_bounds(tmp_path: Path) -> None:
+    """Prepared areas survive closing the run, including areas without chips."""
+    from salabret_pipeline.gis_outputs.metadata import write_run_metadata
+
+    workspace = tmp_path / "review.gpkg"
+    with TestClient(create_app(workspace)) as client:
+        write_run_metadata(workspace, tmp_path / "run.yaml", {
+            "outputs": {"crs": "EPSG:4326"},
+            "samples": [
+                {"sample_id": "west", "context_bounds": [1.0, 41.0, 1.1, 41.1]},
+                {"sample_id": "east", "context_bounds": [1.2, 41.0, 1.3, 41.1]},
+            ],
+        })
+        coverage = client.get("/api/evidence/coverage").json()
+        assert coverage["counts"]["roi_bounds"] == 2
+        assert coverage["bounds"] == [1.0, 41.0, 1.3, 41.1]
+        url = "/api/evidence/roi_bounds"
+        viewport = {"minx": 1.04, "miny": 41.04, "maxx": 1.06, "maxy": 41.06, "limit": 1}
+        visible = client.get(url, params=viewport).json()
+        assert [feature["id"] for feature in visible["features"]] == ["west"]
+        assert not visible["truncated"]
+        assert client.get(url, params={"limit": 1}).json()["truncated"]
+        selected = client.get(url, params={"sample_id": "east"}).json()
+        assert [feature["id"] for feature in selected["features"]] == ["east"]
+
+
+def test_geometry_preview_leaves_holes_and_does_not_save(client: TestClient) -> None:
+    """Preview simplification and an area-matched rectangle without editing."""
+    collection = "/api/collections/preview"
+    assert client.post("/api/collections", json={
+        "name": "Preview", "collection_id": "preview", "working_crs": "EPSG:4326",
+    }).status_code == 201
+    polygon = Polygon(
+        [(1, 41), (1.001, 41), (1.002, 41.002), (1, 41.002), (0.999, 41.001)],
+        [[(1, 41.001), (1.001, 41.001), (1.001, 41.0015), (1, 41.0015)]],
+    )
+    payload = {"geometry": mapping(polygon), "operation": "simplify"}
+    endpoint = collection + "/geometry-preview"
+    assert client.post(endpoint, json={**payload, "maximum_vertices": 3}).status_code == 422
+    preview = client.post(endpoint, json={**payload, "maximum_vertices": 8})
+    assert preview.status_code == 200
+    assert preview.json()["vertices"] <= 8
+    assert len(shape(preview.json()["geometry"]).interiors) == 1
+    preview = client.post(endpoint, json={**payload, "operation": "rectangle"}).json()
+    assert preview["vertices"] == 4
+    assert shape(preview["geometry"]).area == pytest.approx(polygon.area)
+    assert client.get(collection + "/items").json()["features"] == []
 
 
 def test_collection_import_and_review_endpoints(client: TestClient) -> None:
@@ -390,7 +440,7 @@ def test_remove_manual_create_export_and_static_ui(client: TestClient) -> None:
     assert 'id="work-tab"' in index.text
     assert 'id="project"' in index.text
     assert 'id="collection-field"' in index.text
-    assert 'id="reviewer-field"' in index.text
+    assert 'id="reviewer-menu"' in index.text
     assert 'id="reviewer-form"' in index.text
     assert 'id="reviewer-name"' in index.text
     assert 'id="reviewer-open"' in index.text
@@ -413,11 +463,14 @@ def test_remove_manual_create_export_and_static_ui(client: TestClient) -> None:
     assert 'id="automatic-state"' in index.text
     assert 'id="previous-view"' in index.text
     assert 'id="fit-current"' in index.text
-    assert 'id="fit-chips"' in index.text
+    assert 'id="fit-roi"' in index.text
     assert 'id="box-zoom"' in index.text
     assert 'id="split-view"' in index.text
     assert 'id="overview-map"' in index.text
     assert 'id="overview-scale"' in index.text
+    assert 'id="comparison-mode"' in index.text
+    assert '<option value="temporal">Temps</option>' in index.text
+    assert 'id="temporal-basemap"' in index.text
     assert '<option value="2">2×</option>' in index.text
     assert '<option value="4" selected>4×</option>' in index.text
     assert '<option value="6">6×</option>' in index.text
@@ -437,7 +490,7 @@ def test_remove_manual_create_export_and_static_ui(client: TestClient) -> None:
     assert 'id="selection-count"' in index.text
     assert 'id="edit-save-icon"' in index.text
     assert 'id="draw-manual-icon"' in index.text
-    assert 'id="edit-pencil-icon" class="review-badge review-status-accepted review-origin-edited"' in index.text
+    assert 'id="edit-pencil-icon" class="review-badge review-origin-edited"' in index.text
     assert 'id="goto-form"' in index.text
     assert 'id="goto-input"' in index.text
     assert index.text.index('id="goto-form"') < index.text.index('id="status-filter"')
@@ -490,14 +543,15 @@ def test_remove_manual_create_export_and_static_ui(client: TestClient) -> None:
     assert 'event.key.toLowerCase() === "z"' in script.text
     assert "target.matches" in script.text
     assert 'request("/api/workspaces")' in script.text
-    assert 'workspaceApi("/evidence/layers")' in script.text
+    assert 'workspaceApi("/evidence/coverage")' in script.text
     assert 'entry.purpose === "mask_output"' in script.text
     assert "Totes les màscares de proposta" in layers
     assert "tile.openstreetmap.org" not in script.text
-    assert "descriptor.transparent === true" in script.text
-    assert "layerControl.addOverlay" in script.text
+    assert 'id="review-basemap"' in layers and 'id="overview-basemap"' in layers
+    imagery = client.get("/static/review-imagery.js").text
+    assert "source.transparent === true" in imagery
+    assert "L.imageOverlay" in imagery and "L.tileLayer.wms" in imagery
     assert "layerControl.removeLayer" in script.text
-    assert "Imatgeria de referència · ${dateOrEdition}" in script.text
     assert "inferredYear" not in script.text
     assert ".setView([41.6, 1.6]" not in script.text
     assert "collectionLayer" in script.text
@@ -517,7 +571,7 @@ def test_remove_manual_create_export_and_static_ui(client: TestClient) -> None:
     assert "filtre actiu" not in script.text
     assert '${pending} pendents · ${selectionLabel()}' not in script.text
     assert 'const selectionColor = "#00C5FF"' in status
-    assert 'accepted: "#0072B2"' in status
+    assert 'accepted: "#23724a"' in status
     assert 'removed: "#A7352A"' in status
     assert "const color = selected ? selectionColor : grade" in script.text
     assert "fillOpacity: selected ? 0" in script.text
@@ -526,27 +580,23 @@ def test_remove_manual_create_export_and_static_ui(client: TestClient) -> None:
     assert "reviewDisplayGroup" in script.text
     assert "Màscares en revisió" in layers
     assert "Edificis candidats (referència)" in layers
-    assert '"origins", "spatial_context", "cadastral_parcels"' in layers
+    assert "Llavors de la calada" in layers and "Totes les llavors de la font" in layers
     assert '"cadastral_parcels"' in layers
     assert "Geometries d’agrupació/extensió" in layers
     assert "Parcel·les cadastrals" not in layers
     assert "Entorn espacial" in layers
-    assert "function reviewMaskPopup" in details
+    assert "function renderMaskInfo" in details
+    assert "function renderMaskEvidence" in details
     assert "representative_prompt_model" in details
     assert "representative_segmenter" in details
-    assert 'className: "review-mask-popup-shell"' in script.text
-    assert "layer.bindPopup(() => reviewMaskPopup(feature)" in script.text
+    assert 'id="mask-info"' in index.text and 'id="open-mask-metadata"' in index.text
     assert "layer.bindTooltip(() =>" not in script.text
     assert "vectorLayer.bindTooltip" in script.text
     assert 'viewPreset === "current"' in script.text
-    assert 'viewPreset === "chips"' in script.text
+    assert 'viewPreset === "roi"' in script.text
     assert "boxZoomMode" in script.text
-    assert "splitViewEnabled" in script.text
-    assert "syncOverviewFromDetail" in script.text
     assert "zoomSnap: 0" in layers
-    assert 'Math.log2(Number(ui["overview-scale"].value))' in script.text
-    assert "map.getZoom() - overviewZoomOffset" in script.text
-    assert "overviewMap.getZoom() + overviewZoomOffset" in script.text
+    assert "scrollWheelZoom: false" in layers
     assert 'boxOperation === "zoom"' in script.text
     assert "function goToItem" in script.text
     assert "completeBoxSelection" in script.text
@@ -568,22 +618,22 @@ def test_remove_manual_create_export_and_static_ui(client: TestClient) -> None:
     assert "originalGeometryById" in script.text
     assert 'storedReasons.join("; ")' in script.text
     assert "window.prompt" not in script.text
-    assert '["#0072B2", "#E69F00", "#009E73", "#CC79A7"]' in client.get('/static/evidence-layers.js').text
-    assert "chip-map-label" in script.text
+    assert "Zones de revisió (ROI)" in layers
+    assert "Tots els xips del model" in layers
+    assert 'id="fit-coverage"' in index.text
     assert 'createPane("originalSeeds")' in layers
     assert 'overviewMap.createPane("originalSeeds")' in layers
-    assert "overviewOriginsGroup" in script.text
+    assert "overviewCoverage" in script.text
     assert "sampleScopedEvidence" in script.text
-    assert '"origins", "spatial_context", "cadastral_parcels", "chip_bounds"' in layers
+    assert '"source_seeds", "origins", "roi_bounds", "chip_bounds"' in layers
     assert "layerControl.removeLayer(group)" in script.text
     assert "origin-star-marker" in layers
-    assert "permanent: true" in script.text
-    assert ".evidence-chip" in styles.text
+    assert 'target.on(\'moveend resize\', schedule)' in client.get('/static/map-coverage.js').text
     assert ".evidence-parcel" in styles.text
     assert ".evidence-context" in styles.text
     assert ".review-origin-edited path" in styles.text
-    assert ".review-mask-popup-model.is-representative" in styles.text
-    assert ".review-mask-popup-provenance-warning" in styles.text
+    assert ".mask-evidence-model + .mask-evidence-model" in styles.text
+    assert ".mask-evidence-warning" in styles.text
     assert ".filter-icon" in styles.text
     assert "background: transparent" in styles.text
     assert ".layer-key.key-chips" in styles.text
@@ -611,12 +661,11 @@ def test_remove_manual_create_export_and_static_ui(client: TestClient) -> None:
     assert ".goto-control" in styles.text
     assert ".key-parcel" in styles.text
     assert ".key-imagery" in styles.text
-    assert ".map-shell.split-view #map" in styles.text
-    assert ".overview-scale-control" in styles.text
+    assert ".map-shell.split-view" in styles.text
+    assert ".comparison-controls" in styles.text
     assert ".inspector-section" in styles.text
     assert ".selection-bar, .edit-bar" in styles.text
     assert ".reviewer-dialog" in styles.text
-    assert ".reviewer-control" in styles.text
     assert "grid-column: 1 / -1" in styles.text
     assert ".inspector { grid-column: 2; grid-row: 2;" in styles.text
     assert ".tool-navigation a.active" in styles.text

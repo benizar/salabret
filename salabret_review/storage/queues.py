@@ -71,6 +71,7 @@ class ReviewQueues(RoundStore, GeometryStore):
                             "assignment_role": "reviewer",
                             "assignment_state": own.state,
                             "own_decision": own.decision,
+                            "own_removal_reason": own.removal_reason,
                             "primary_review_count": None,
                             "reviewer_count": None,
                             "final_decision": None,
@@ -110,6 +111,7 @@ class ReviewQueues(RoundStore, GeometryStore):
                 "assignment_role": own.role,
                 "assignment_state": own.state,
                 "own_decision": own.decision,
+                "own_removal_reason": own.removal_reason,
                 "primary_review_count": sum(
                     value.state == "submitted" for value in primaries
                 ),

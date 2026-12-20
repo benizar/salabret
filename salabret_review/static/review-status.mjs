@@ -20,7 +20,7 @@ export const automaticReviewGrade = (properties) => {
 };
 export const selectionColor = "#00C5FF";
 export const humanReviewColors = {
-  accepted: "#0072B2",
+  accepted: "#23724a",
   removed: "#A7352A",
   doubt: "#6F4B8B",
 };
@@ -57,7 +57,11 @@ export const humanReviewLabel = (properties) => {
   }
   return ({
     removed: "descartada",
-    doubt: `pendent · dubte ${properties.review_follow_up}`,
+    doubt: `pendent · ${{
+      documentation: "documentació",
+      fieldwork: "treball de camp",
+      general: "revisió general",
+    }[properties.review_follow_up] || "amb dubtes"}`,
     accepted: "acceptada",
     pending: "pendent",
   })[humanReviewStatus(properties)];
@@ -67,6 +71,22 @@ export const automaticGradeLabel = (grade) => ({
   orange: "Confiança mitjana",
   red: "Confiança baixa",
 })[grade] || "Sense confiança";
+
+export function removalReasonLabel(reason) {
+  if (reason.startsWith("other:")) return `Altre motiu:${reason.slice("other:".length)}`;
+  const labels = {
+    false_positive: "Fals positiu",
+    duplicate: "Duplicada",
+    valid_alternative: "Alternativa vàlida a la màscara triada",
+    incorrect_segmentation: "Segmentació incorrecta",
+    partial_installation: "Instal·lació parcial",
+    occluded_or_unclear: "Tapada o poc clara",
+    outside_area_of_interest: "Fora de la zona d’interés",
+    model_omitted: "Model omés de la revisió",
+    other: "Altre motiu",
+  };
+  return Object.hasOwn(labels, reason) ? labels[reason] : reason;
+}
 
 export function normalizeLegacyAutomaticGrade(feature) {
   const properties = metadata(feature);

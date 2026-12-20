@@ -17,7 +17,7 @@ def workspace_action(path: str, method: str) -> tuple[str, str] | None:
     """Coarse receipts only: never disclose a blind reviewer's vote, note or mask ID."""
     if path.endswith('/export.geojson'):
         return 'export','geojson'
-    if method not in ('POST','PUT','PATCH','DELETE'):
+    if method not in ('POST','PUT','PATCH','DELETE') or path.endswith('/geometry-preview'):
         return None
     if '/reviewers' in path:
         return 'review','reviewer_removed' if method == 'DELETE' else 'reviewer_added'

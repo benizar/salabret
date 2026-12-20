@@ -2,13 +2,18 @@
 
 from __future__ import annotations
 
+from contextlib import closing
 import json
+import math
 import shutil
+import sqlite3
+from collections.abc import Iterator
 from pathlib import Path
 
 import fiona
 from pyproj import CRS, Transformer
-from shapely.geometry import mapping, shape
+from pyproj.exceptions import CRSError
+from shapely.geometry import Polygon, box, mapping, shape
 from shapely.ops import transform as transform_geometry
 
 from salabret_masks import MaskRecord, load_masks
@@ -19,6 +24,7 @@ EVIDENCE_LAYERS = (
     "cadastral_parcels",
     "candidate_buildings",
     "spatial_context",
+    "roi_bounds",
     "chip_bounds",
     "detections",
     "proposal_masks",
@@ -117,22 +123,136 @@ def evidence_feature_collection(
     *,
     bbox_wgs84: tuple[float, float, float, float] | None = None,
     sample_ids: set[str] | None = None,
+    limit: int | None = None,
 ) -> dict[str, object]:
     """Read immutable evidence filtered by bounds and optional sample IDs."""
     if layer not in list_evidence_layers(workspace_path):
+        if layer == "roi_bounds":
+            features = []
+            truncated = False
+            viewport = box(*bbox_wgs84) if bbox_wgs84 is not None else None
+            for sample_id, polygon in _recorded_rois(workspace_path, sample_ids):
+                if viewport is not None and not viewport.intersects(polygon):
+                    continue
+                if limit is not None and len(features) == limit:
+                    truncated = True
+                    break
+                features.append({
+                    "type": "Feature", "id": sample_id, "geometry": mapping(polygon),
+                    "properties": {"sample_id": sample_id},
+                })
+            result: dict[str, object] = {"type": "FeatureCollection", "features": features}
+            if limit is not None:
+                result["truncated"] = truncated
+            return result
         raise ValueError(f"Evidence layer is not available: {layer}")
+    return _vector_view(
+        workspace_path, layer, bbox_wgs84, sample_ids=sample_ids, limit=limit,
+    )
+
+
+def source_seed_view(
+    path: Path, layer: str, bounds: tuple[float, float, float, float],
+) -> dict[str, object]:
+    """Return original search points without exposing the source's other attributes."""
+    return _vector_view(path, layer, bounds, seed_only=True, limit=25_000)
+
+
+def evidence_coverage(workspace_path: Path) -> dict[str, object]:
+    """Describe prepared seeds, regions of interest, and chips with or without masks."""
+    layers = list_evidence_layers(workspace_path)
+    extents = []
+    counts = {}
+    for layer in ("origins", "roi_bounds", "chip_bounds"):
+        if layer not in layers:
+            continue
+        with fiona.open(workspace_path, layer=layer) as source:
+            counts[layer] = len(source)
+            if counts[layer]:
+                transformer = Transformer.from_crs(
+                    source.crs_wkt or source.crs, "EPSG:4326", always_xy=True,
+                )
+                extents.append(transformer.transform_bounds(*source.bounds))
+    if "roi_bounds" not in layers:
+        recorded = [polygon.bounds for _, polygon in _recorded_rois(workspace_path)]
+        if recorded:
+            layers.append("roi_bounds")
+            counts["roi_bounds"] = len(recorded)
+            extents.extend(recorded)
+    bounds = None
+    if extents:
+        west, south, east, north = zip(*extents)
+        bounds = [min(west), min(south), max(east), max(north)]
+    return {"layers": layers, "counts": counts, "bounds": bounds}
+
+
+def _recorded_rois(
+    workspace: Path, sample_ids: set[str] | None = None,
+) -> Iterator[tuple[str, Polygon]]:
+    """Reconstruct legacy ROIs from their recorded windows, without altering the file."""
+    try:
+        with closing(sqlite3.connect(
+            f"{workspace.resolve().as_uri()}?mode=ro", uri=True,
+        )) as db:
+            sections = {
+                key: json.loads(value)
+                for key, value in db.execute(
+                    "SELECT section, value_json FROM run_metadata "
+                    "WHERE section IN ('samples', 'outputs')",
+                )
+            }
+    except (sqlite3.Error, ValueError):
+        return
+    outputs, samples = sections.get("outputs"), sections.get("samples")
+    if not isinstance(outputs, dict) or not isinstance(samples, list):
+        return
+    crs = outputs.get("crs")
+    if not isinstance(crs, str) or not crs:
+        return
+    try:
+        to_wgs84 = Transformer.from_crs(crs, "EPSG:4326", always_xy=True)
+    except CRSError:
+        return
+    for sample in samples:
+        if not isinstance(sample, dict):
+            continue
+        sample_id, bounds = sample.get("sample_id"), sample.get("context_bounds")
+        if not isinstance(sample_id, str) or (sample_ids and sample_id not in sample_ids):
+            continue
+        if not isinstance(bounds, list) or len(bounds) != 4 or not all(
+            isinstance(value, (int, float)) and math.isfinite(value) for value in bounds
+        ):
+            continue
+        west, south, east, north = bounds
+        if not (west < east and south < north):
+            continue
+        polygon = transform_geometry(to_wgs84.transform, box(*bounds))
+        if all(math.isfinite(value) for value in polygon.bounds):
+            yield sample_id, polygon
+
+
+def _vector_view(
+    path: Path,
+    layer: str,
+    bounds: tuple[float, float, float, float] | None,
+    *,
+    sample_ids: set[str] | None = None,
+    limit: int | None = None,
+    seed_only: bool = False,
+) -> dict[str, object]:
     features = []
-    with fiona.open(workspace_path, layer=layer) as source:
+    truncated = False
+    with fiona.open(path, layer=layer) as source:
         source_crs = CRS.from_user_input(source.crs_wkt or source.crs)
         wgs84 = CRS.from_epsg(4326)
-        source_bbox = bbox_wgs84
-        if bbox_wgs84 is not None and not source_crs.equals(wgs84):
+        source_bbox = bounds
+        if bounds is not None and not source_crs.equals(wgs84):
             to_source = Transformer.from_crs(
                 wgs84,
                 source_crs,
                 always_xy=True,
             )
-            source_bbox = to_source.transform_bounds(*bbox_wgs84)
+            source_bbox = to_source.transform_bounds(*bounds)
         selected = source.filter(bbox=source_bbox) if source_bbox else source
         to_wgs84 = (
             None
@@ -142,9 +262,14 @@ def evidence_feature_collection(
         for feature in selected:
             if feature.geometry is None:
                 continue
-            properties = dict(feature.properties)
+            if seed_only and feature.geometry.type not in ("Point", "MultiPoint"):
+                continue
+            properties = {"source_fid": str(feature.id)} if seed_only else dict(feature.properties)
             if sample_ids and str(properties.get("sample_id")) not in sample_ids:
                 continue
+            if limit is not None and len(features) == limit:
+                truncated = True
+                break
             geometry = shape(feature.geometry)
             if to_wgs84 is not None:
                 geometry = transform_geometry(to_wgs84.transform, geometry)
@@ -156,4 +281,7 @@ def evidence_feature_collection(
                     "properties": properties,
                 }
             )
-    return {"type": "FeatureCollection", "features": features}
+    result: dict[str, object] = {"type": "FeatureCollection", "features": features}
+    if limit is not None:
+        result["truncated"] = truncated
+    return result

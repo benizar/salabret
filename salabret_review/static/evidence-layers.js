@@ -1,11 +1,24 @@
 import {gradeColor} from './review-status.mjs';
+import {reviewModelLabel} from './model-evidence.mjs';
 
-export const chipColors = ["#0072B2", "#E69F00", "#009E73", "#CC79A7"];
-export function evidenceStyle(layer, feature, chipColorById, {maskFill, contextLine}) {
+const evidenceNames = {
+  source_seeds: "Llavor de la font",
+  origins: "Llavor de la calada",
+  roi_bounds: "Zona de revisió",
+  chip_bounds: "Xip",
+  cadastral_parcels: "Geometria d’agrupació",
+  candidate_buildings: "Edifici candidat",
+  spatial_context: "Entorn espacial",
+  detections: "Detecció",
+  proposal_masks: "Màscara de proposta",
+  consensus: "Caixa de consens",
+  masks: "Màscara final",
+  sample_installations: "Instal·lació de la mostra",
+  installations: "Instal·lació original",
+};
+
+export function evidenceStyle(layer, feature, {maskFill, contextLine}) {
   const properties = feature.properties || {};
-  const chipColor = chipColors[
-    (chipColorById.get(properties.chip_id) || 0) % chipColors.length
-  ];
   const styles = {
     cadastral_parcels: {
       color: contextLine, weight: 3, dashArray: "10 5",
@@ -18,11 +31,6 @@ export function evidenceStyle(layer, feature, chipColorById, {maskFill, contextL
     spatial_context: {
       color: contextLine, weight: 2.5, dashArray: "6 4",
       fillColor: contextLine, fillOpacity: 0.10, className: "evidence-context",
-    },
-    chip_bounds: {
-      color: chipColor, weight: 2.4, dashArray: "8 5",
-      fillColor: chipColor, fillOpacity: 0.14, opacity: 1,
-      className: "evidence-chip",
     },
     detections: {
       color: gradeColor(properties, "#dc7b24"),
@@ -69,32 +77,30 @@ export function evidenceStyle(layer, feature, chipColorById, {maskFill, contextL
 
 export function evidenceLabel(layer, feature) {
   const properties = feature.properties || {};
+  const validationLabels = { accepted: "Validada", rejected: "Rebutjada", pending: "Pendent" };
   return [
-    layer,
-    properties.model,
+    evidenceNames[layer] || layer,
+    reviewModelLabel(properties.model),
     properties.label,
-    properties.validation_status,
+    validationLabels[properties.validation_status] || properties.validation_status,
     properties.detection_id || properties.mask_id || properties.consensus_id
       || properties.context_id || properties.building_id
       || properties.installation_id,
   ].filter(Boolean).join(" · ");
 }
 
-export function chipLabel(feature) {
-  return String(feature.properties?.chip_id || "xip")
-    .replace(/^chip-/i, "")
-    .toUpperCase()
-    .replaceAll("-", " ");
-}
-
+/** Present the recorded attributes of a selected evidence feature. */
 export function evidencePopup(feature) {
+  const properties = feature.properties || {};
   const list = document.createElement("dl");
-  Object.entries(feature.properties || {}).forEach(([key, value]) => {
+  list.className = "evidence-fields";
+  for (const [key, value] of Object.entries(properties)) {
+    if (value == null || value === "") continue;
     const term = document.createElement("dt");
     const description = document.createElement("dd");
     term.textContent = key;
-    description.textContent = value === null ? "" : String(value);
+    description.textContent = String(value);
     list.append(term, description);
-  });
+  }
   return list;
 }

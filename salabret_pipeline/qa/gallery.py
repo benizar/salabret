@@ -59,7 +59,7 @@ def render_gallery(
     cases: list[dict[str, object]] = []
     selected_samples = samples[:max_cases]
     orthophoto_label = _imagery_label(imagery_config)
-    imagery_layer = str((imagery_config or {}).get("layer", "not specified"))
+    imagery_layer = str((imagery_config or {}).get("layer") or "no indicada")
     imagery_metadata = {
         key: imagery_config.get(key)
         for key in (
@@ -297,8 +297,8 @@ def render_gallery(
             if len(sample.source_seeds) == 1
             else _count_label(
                 len(sample.source_seeds),
-                "source seed",
-                "source seeds",
+                "llavor d’origen",
+                "llavors d’origen",
             )
         )
         chip_dimension_label = " · ".join(
@@ -323,28 +323,28 @@ def render_gallery(
             f"""
             <article class="case-card">
               <button class="case-thumb" type="button" data-open-case="{case_index}"
-                      aria-label="Open full viewer for {len(sample.source_seeds)} source seed(s)">
+                       aria-label="Obri el visor de la mostra {case_index + 1}">
                 <span class="thumb-frame">
                   <img loading="lazy" src="{relative_base}/final.svg"
-                       alt="Graded proposal masks for {html.escape(sample.sample_id)}">
+                       alt="Màscares de proposta per confiança de {html.escape(sample.sample_id)}">
                 </span>
               </button>
               <div class="card-body">
                 <div class="card-actions">
-                  <a class="action" href="{relative_base}/summary.svg" target="_blank">Full composition</a>
-                  <a class="action" href="{relative_base}/metadata.yaml">Metadata</a>
+                   <a class="action" href="{relative_base}/summary.svg" target="_blank">Composició completa</a>
+                   <a class="action" href="{relative_base}/metadata.yaml">Metadades</a>
                 </div>
                 <details class="card-details">
-                  <summary><span>Case {case_index + 1:02d} · {source_label}</span><span>Details</span></summary>
+                   <summary><span>Mostra {case_index + 1:02d} · {source_label}</span><span>Detalls</span></summary>
                   <div class="details-content">
                     <p class="sample-id">{html.escape(sample.sample_id)}</p>
                     <div class="metrics">
-                      <span class="metric">{consensus_grade_counts['green']} green · {consensus_grade_counts['orange']} orange · {consensus_grade_counts['red']} red</span>
-                      <span class="metric">{_count_label(proposal_mask_count, 'proposal mask', 'proposal masks')}</span>
-                      <span class="metric">{_count_label(_installation_count(sample_masks), 'installation candidate', 'installation candidates')}</span>
-                      <span class="metric">{_chip_coverage_percent(sample):.0f}% context coverage</span>
+                       <span class="metric">{consensus_grade_counts['green']} alta · {consensus_grade_counts['orange']} mitjana · {consensus_grade_counts['red']} baixa</span>
+                       <span class="metric">{_count_label(proposal_mask_count, 'màscara de proposta', 'màscares de proposta')}</span>
+                       <span class="metric">{_count_label(_installation_count(sample_masks), 'instal·lació candidata', 'instal·lacions candidates')}</span>
+                       <span class="metric">{_chip_coverage_percent(sample):.0f}% de cobertura del context</span>
                     </div>
-                    <p class="models">{html.escape(model_count_label)} · {_count_label(len(sample.chips), 'chip', 'chips')} · {_count_label(light_surface_count, 'bright surface', 'bright surfaces')}</p>
+                     <p class="models">{html.escape(model_count_label)} · {_count_label(len(sample.chips), 'xip', 'xips')} · {_count_label(light_surface_count, 'superfície clara', 'superfícies clares')}</p>
                     <p class="models">{chip_dimension_label}</p>
                   </div>
                 </details>
@@ -354,47 +354,47 @@ def render_gallery(
         )
     case_json = json.dumps(cases, ensure_ascii=False).replace("</", "<\\/")
     empty_state = (
-        "<p class=\"empty\">No cases were selected for display.</p>"
+        "<p class=\"empty\">No s’ha seleccionat cap mostra per a la galeria.</p>"
         if not cards
         else ""
     )
     gallery = f"""<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
-<title>salabret · case gallery</title><style>{GALLERY_STYLE}</style></head>
+<html lang="ca"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>Salabret · Galeria de mostres</title><style>{GALLERY_STYLE}</style></head>
 <body><main class="gallery-shell">
   <header class="gallery-header">
-    <div><p class="eyebrow">salabret · visual review</p>
-      <h1>Photovoltaic case gallery</h1>
-      <p class="intro">Each card shows native proposal masks in gold, with outlines and labels indicating the
-      automatic grade. Human review may accept red or remove green. Select an image to inspect the complete vector
-      composition and navigate between cases. Orthophoto: {html.escape(orthophoto_label)};
-      layer: {html.escape(imagery_layer)}. The brown star appears only in the chip index and marks the
-      photointerpreted source point, not ground truth.</p></div>
-    <div class="case-total"><strong>{len(cases)}</strong><span>{'case available' if len(cases) == 1 else 'cases available'}</span></div>
+    <div><p class="eyebrow">Salabret · inspecció visual</p>
+      <h1>Galeria de mostres</h1>
+      <p class="intro">Cada fitxa mostra en daurat les màscares natives de proposta. El contorn i l’etiqueta
+      indiquen la confiança automàtica. Selecciona una imatge per inspeccionar la composició vectorial completa
+      i navegar entre mostres. Ortofoto: {html.escape(orthophoto_label)};
+      capa: {html.escape(imagery_layer)}. L’estrela marró de l’índex de xips marca la llavor d’origen.
+      La llavor orienta la cerca i no és una referència d’avaluació.</p></div>
+    <div class="case-total"><strong>{len(cases)}</strong><span>{'mostra disponible' if len(cases) == 1 else 'mostres disponibles'}</span></div>
   </header>
-  <section class="case-grid" aria-label="Analysed cases">{''.join(cards)}</section>{empty_state}
+  <section class="case-grid" aria-label="Mostres analitzades">{''.join(cards)}</section>{empty_state}
 </main>
 <dialog class="viewer" id="case-viewer" aria-labelledby="viewer-title">
   <div class="viewer-layout">
     <header class="viewer-toolbar">
-      <div class="viewer-heading"><strong id="viewer-title">Case</strong><span id="viewer-position"></span></div>
-      <div class="viewer-controls" aria-label="Zoom controls">
-        <button class="viewer-button" id="zoom-out" type="button" aria-label="Zoom out">−</button>
+      <div class="viewer-heading"><strong id="viewer-title">Mostra</strong><span id="viewer-position"></span></div>
+      <div class="viewer-controls" aria-label="Controls de zoom">
+        <button class="viewer-button" id="zoom-out" type="button" aria-label="Allunya la imatge">−</button>
         <span class="zoom-value" id="zoom-value">100%</span>
-        <button class="viewer-button" id="zoom-in" type="button" aria-label="Zoom in">+</button>
-        <button class="viewer-button" id="zoom-width" type="button" aria-label="Fit case to viewport width">Width</button>
-        <button class="viewer-button" id="zoom-fit" type="button" aria-label="Fit whole case to viewport">Fit</button>
+        <button class="viewer-button" id="zoom-in" type="button" aria-label="Acosta la imatge">+</button>
+        <button class="viewer-button" id="zoom-width" type="button" aria-label="Ajusta la mostra a l’amplada del visor">Amplada</button>
+        <button class="viewer-button" id="zoom-fit" type="button" aria-label="Ajusta la mostra completa al visor">Enquadra</button>
       </div>
       <div class="viewer-links">
-        <a id="viewer-svg-link" target="_blank">Editable SVG</a>
-        <a id="viewer-metadata-link">Metadata</a>
-        <button class="viewer-button" id="viewer-close" type="button" aria-label="Close">×</button>
+        <a id="viewer-svg-link" target="_blank">SVG editable</a>
+        <a id="viewer-metadata-link">Metadades</a>
+        <button class="viewer-button" id="viewer-close" type="button" aria-label="Tanca">×</button>
       </div>
     </header>
     <section class="viewer-stage" id="viewer-stage" aria-live="polite">
-      <button class="case-nav previous" type="button" data-case-step="-1" aria-label="Previous case">‹</button>
+      <button class="case-nav previous" type="button" data-case-step="-1" aria-label="Mostra anterior">‹</button>
       <div class="viewer-canvas" id="viewer-canvas"><img class="viewer-image" id="viewer-image" alt=""></div>
-      <button class="case-nav next" type="button" data-case-step="1" aria-label="Next case">›</button>
+      <button class="case-nav next" type="button" data-case-step="1" aria-label="Mostra següent">›</button>
     </section>
   </div>
 </dialog>

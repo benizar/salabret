@@ -1,7 +1,6 @@
 {
-  "help": "Ajuda", "about": "Quant a", "aboutTitle": "Quant a Salabret",
+  "help": "Ajuda", "about": "Quant a", "aboutTitle": "Quant a Salabret", "resources": "Recursos del mapa",
   "aboutText": "Segmentació geoespacial guiada per llavors: prepara una calada, revisa les màscares i exporta el resultat.",
-  "appearance": "Aparença", "system": "Del sistema", "dark": "Fosca", "light": "Clara",
   "guideTitle": "Guia de treball",
   "resizeTools": "Amplada de la cinta d’eines", "resizeHelp": "Amplada de l’ajuda",
   "guides": {
@@ -20,18 +19,19 @@
     ]],
     "review": ["Revisió", [
       ["Selecciona", "Tria una col·lecció i el teu nom de revisor. Les llavors són les estrelles marrons; les màscares tenen l’interior daurat. La selecció es ressalta en cian i deixa veure l’ortofoto."],
-      ["Revisa", "Accepta o descarta la màscara, o proposa una correcció geomètrica. Les decisions queden atribuïdes al revisor."],
-      ["Continua a Anàlisi", "Resol les decisions i les geometries pendents abans d’analitzar el resultat."]
+      ["Revisa", "Accepta o descarta les màscares. En edició, simplifica el contorn o substitueix-lo per un rectangle d’àrea similar abans d’ajustar els vèrtexs."],
+      ["Omet un model", "Tria un model en el filtre i omet les màscares que només ha generat eixe model i encara estan pendents. Les decisions ja preses es mantenen."],
+      ["Continua a Anàlisi o Exportació", "Quan arribes al mínim de màscares acceptades, pots consultar les mètriques i exportar les acceptades encara que en queden de pendents."]
     ]],
     "analysis": ["Anàlisi", [
       ["Resum", "Consulta el resultat de la calada de la barra d’estat. Compara només resultats compatibles."],
       ["Revisió", "Consulta les decisions, els revisors i les rondes. Les llavors indiquen on buscar; no són anotacions de referència."],
       ["Models i temps", "Les distribucions de confiança són senyals dels models, no mesures de precisió."],
-      ["Fitxa tècnica", "Consulta la procedència de l’experiment. Si canvia la revisió, cal recalcular l’anàlisi abans d’exportar."]
+      ["Fitxa tècnica", "Consulta la procedència de l’experiment. L’anàlisi indica quina part del resultat s’ha revisat."]
     ]],
     "export": ["Exportació", [
       ["Autoria", "Indica qui exporta. Aquest nom no substitueix els dels revisors."],
-      ["Dataset revisat", "Tria la col·lecció per descarregar les màscares acceptades en GeoJSON."],
+      ["Dades revisades", "Tria la col·lecció per descarregar les màscares acceptades fins ara en GeoJSON."],
       ["Còpia del projecte", "Referències conserva les empremtes i necessita el disc de dades. Vinculada inclou també els vectors; de zona incorpora les peces dels plans i completa empaqueta tot el mosaic. Comprova els bytes abans de comprimir."]
     ]]
   }

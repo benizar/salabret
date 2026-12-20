@@ -1,4 +1,4 @@
-// Coordinates are the source of truth. The viewport and its optional WMS
+// Coordinates are the source of truth. The viewport and its optional
 // background are disposable: neither belongs in the plan or the imagery cache.
 import {formatExtent, parseExtent, validBox, zoomAt} from './panels/bbox.mjs';
 import {wmsBackground} from './panels/wms-background.js';
@@ -10,6 +10,7 @@ export function createRegionPicker(form, dialog) {
   const draw = el('region-draw'), surface = map.querySelector('.region-surface');
   const background = wmsBackground(el('region-background'),el('region-map-status'));
   let source = null, nativeCrs = '', view = null, viewCrs = '', maps = [], dragging = null, wheelTimer;
+  let local = null;
   const region = () => { try { return parseExtent(extent.value,nativeCrs); } catch { return null; } };
   const crs = () => region()?.crs || nativeCrs;
   const box = () => region()?.bbox;
@@ -48,7 +49,16 @@ export function createRegionPicker(form, dialog) {
     el('region-fit-box').disabled = !validBox(box());
     el('region-zoom-in').disabled = el('region-zoom-out').disabled = !view;
     draw.disabled = !view || enabled.disabled;
-    background.show(service.value ? maps[Number(service.value)] : null,crs(),view);
+    background.show(service.value === 'local' ? local : maps[service.value],crs(),view);
+  }
+
+  function updateMaps(preferred = service.value) {
+    service.replaceChildren(new Option('Sense ortofoto', ''),
+      ...(local ? [new Option(local.label, 'local')] : []),
+      ...maps.map((m,i) => new Option(m.label, String(i))));
+    service.value = [...service.options].some(option => option.value === preferred)
+      ? preferred : local ? 'local' : '';
+    sync();
   }
 
   function position(event) {
@@ -120,12 +130,12 @@ export function createRegionPicker(form, dialog) {
   service.onchange = sync;
   dialog.addEventListener('close', () => {
     clearTimeout(wheelTimer); dragging = null; surface.style.transform = ''; drawing(false);
-    service.value = ''; sync();
+    service.value = local ? 'local' : ''; sync();
   });
   return {
     value, sync,
     set(region, defaultCrs) {
-      source = view = null; viewCrs = ''; service.value = '';
+      source = view = null; viewCrs = ''; service.value = local ? 'local' : '';
       nativeCrs = (defaultCrs || '').trim().toUpperCase(); el('region-native-crs').textContent = nativeCrs || '—';
       enabled.checked = !!region; extent.value = region ? formatExtent(region) : ''; sync();
     },
@@ -135,8 +145,12 @@ export function createRegionPicker(form, dialog) {
       sync();
     },
     setMaps(services) {
-      maps = services; service.replaceChildren(new Option('Sense WMS · fora de línia', ''),
-        ...maps.map((m,i) => new Option(m.label, String(i))));
+      maps = services;
+      updateMaps();
+    },
+    setRaster(value, project = '', attribution = '') {
+      local = value ? {value, project, attribution, label: 'Ortofoto del projecte · local'} : null;
+      updateMaps(local ? 'local' : '');
     },
   };
 };

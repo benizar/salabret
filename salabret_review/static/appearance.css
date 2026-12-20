@@ -20,23 +20,24 @@
 :root[data-ui-scheme=dark] body {
   --paper:var(--ground); --panel:var(--surface); --ink:CanvasText; --muted:var(--secondary); --line:var(--frame);
   --blue:var(--cool); --deep-blue:var(--cool); --green-dark:var(--cool); --amber:var(--warm); --red:var(--alert);
+  --pending-icon:#929690;
   color:var(--ink); background:var(--paper); font-family:system-ui,sans-serif;
 }
 :root[data-ui-scheme=dark] {
   & :is(dialog, .calada-column, .spatial-entry, .estimate-card, .model-result-card, .execution-summary .project-fact,
-      .analysis-detail-group, .confidence-card, .duration-projection-card, .duration-projection-result,
-      .active-mask-summary, .review-mask-popup-model, .proposal-card, .leaflet-popup-content-wrapper, .leaflet-popup-tip) {
+      .analysis-detail-group, .duration-projection-card, .duration-projection-result,
+      .active-mask-summary, .proposal-card, .leaflet-popup-content-wrapper, .leaflet-popup-tip) {
     background:var(--panel);color:var(--ink);border-color:var(--line);
   }
-  & :is(.field input,.field select,.field textarea,.calada-switch select,.analysis-selector,.inline-select,
-      .doubt-dialog input,.doubt-dialog textarea,.goto-control input,.filter-field select,.overview-scale-control select) {
+  & :is(.field input,.field select,.field textarea,.calada-switch select,.analysis-selector,.inline-select,.plot-metric select,
+       .doubt-dialog input,.doubt-dialog textarea,.goto-control input,.filter-field select,.comparison-controls select) {
     background:Field;color:FieldText;border-color:var(--line);
   }
   & :is(input,textarea)::placeholder {color:GrayText;}
   & .workbench-window .calada-column > h2, & :is(.dialog-actions,.filter-builder,.field-tags span,.spatial-browser-toolbar code,.spatial-entries,
       .dataset-summary,.analysis-method-note,.duration-projection-field,
       .analysis-detail-group[open] summary,.consensus-method p,.navigation-section,.automatic-review-section,.current-id,
-      .map-inspection-controls .active-mask-summary,.overview-scale-control,.selection-bar,.edit-bar,.busy-indicator,.review-mask-popup-geometry) {
+       .map-inspection-controls .active-mask-summary,.comparison-controls,.selection-bar,.edit-bar,.busy-indicator) {
     background:var(--raised);color:var(--ink);border-color:var(--line);
   }
   & .workbench-window .block-number, & :is(.calada-column button[aria-haspopup=dialog],.check-status) {color:var(--cool);}
@@ -55,12 +56,10 @@
   & :is(.estimate-card.unavailable,.analysis-notice.warning,.duration-projection-warning,.job-state.prepared,.job-state.stale,.legacy-context-summary) {background:#453c2c;color:var(--warm);}
   & li[data-status=warning] .check-status {color:var(--warm);}
   & :is(.job-state.invalid,.job-state.incomplete,.job-state.failed,.job-state.cancelled,.proposal-state.rejected) {color:var(--alert);background:#493434;}
-  & .plot-grid {stroke:var(--line);}
-  & :is(.plot-box.accepted,.plot-box.removed,.plot-box.pending,.plot-mean) {fill:var(--raised);}
-  & :is(#job-progress,.leaflet-control-layers,.leaflet-control-zoom a,.map-view-button,.evidence-hover-label,.state,.action-button:not(.primary,.doubt,.danger),.remove-reasons label,.proposal-card button) {background:var(--surface);color:var(--ink);border-color:var(--line);}
+  & :is(#job-progress,.leaflet-control-layers,.leaflet-control-zoom a,.map-view-button,.evidence-hover-label,.state,.action-button:not(.primary,.doubt,.danger,.geometry-action),.remove-reasons label,.proposal-card button:not([data-proposal-action=accept])) {background:var(--surface);color:var(--ink);border-color:var(--line);}
   & :is(.map-view-button,.action-button.selection-action)[aria-pressed=true], & .goto-control button {background:var(--desk-active);color:var(--desk-fg);}
   & :is(.state.is-green,.state.is-accepted,.proposal-state.accepted) {color:var(--good);}
-  & :is(.state.is-orange,.state.is-waiting,.review-mask-popup-provenance-warning) {color:var(--warm);}
+  & :is(.state.is-orange,.state.is-waiting,.mask-evidence-warning) {color:var(--warm);}
   & :is(.state.is-removed,.state.is-red,.dialog-error,#message) {color:var(--alert);}
   & :is(.state.is-adjudication,.state.is-doubt) {color:#dcbaee;}
   & .metadata-data dt {color:var(--muted);}

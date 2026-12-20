@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from io import BytesIO
 from pathlib import Path
 from typing import Any
 import json
@@ -22,9 +23,10 @@ from fastapi.testclient import TestClient
 import salabret_web.app as web_app_module
 from salabret_review import GeoPackageReviewRepository, ImportItem, ReviewService
 from salabret_pipeline.project import ProjectContext, initialize_project
+from salabret_pipeline.gis_outputs.metadata import write_run_metadata
 from salabret_web import WebConfig, create_web_app, load_web_config
 from salabret_web.app import _run_spec
-from salabret_web.config import InputRoot
+from salabret_web.config import InputRoot, ReferenceMap
 from scripts.cli import cli
 
 
@@ -32,16 +34,35 @@ def test_web_browses_local_vrt_and_rejects_unapproved_dependencies(tmp_path: Pat
     """Raster selection uses the same approved roots as the vector browser."""
     import numpy as np
     import rasterio
+    from PIL import Image
     from rasterio.shutil import copy as raster_copy
     from rasterio.transform import from_origin
 
-    config = _web_config(tmp_path)
+    config = replace(_web_config(tmp_path), reference_maps=tuple(
+        ReferenceMap.from_mapping({
+            "label": f"ICGC {year}", "url": "https://example.test/wms",
+            "layer": f"ortho-{year}", "attribution": "ICGC",
+            "provider": "ICGC", "product": "Ortofoto Territorial RGB", "year": year,
+        })
+        for year in (2023, 2024)
+    ))
     directory = config.input_roots[0].path
     tile, vrt = directory / "tile.tif", directory / "mosaic.vrt"
     with rasterio.open(tile, "w", driver="GTiff", width=2, height=2, count=3,
                        dtype="uint8", crs="EPSG:25831", transform=from_origin(400000, 4600000, 1, 1)) as source:
         source.write(np.ones((3, 2, 2), dtype="uint8"))
     raster_copy(tile, vrt, driver="VRT")
+    workspace = config.review_roots[1] / "review.gpkg"
+    workspace.parent.mkdir(parents=True)
+    ReviewService(GeoPackageReviewRepository(workspace)).create_collection(
+        "Masks", collection_id="masks", working_crs="EPSG:25831",
+    )
+    write_run_metadata(workspace, workspace.with_name("run.yaml"), {
+        "imagery": {
+            "provider": "ICGC", "product": "Ortofoto Territorial RGB", "year": 2024, "source": "local",
+            "sources": [{"type": "geotiff_collection", "name": "local", "folders": [str(vrt)]}],
+        },
+    })
     with TestClient(create_web_app(config)) as client:
         listed = client.get("/api/control/spatial/entries", params={"root_id": "inputs", "kind": "raster"})
         assert {item["name"] for item in listed.json()["entries"]} == {"mosaic.vrt"}
@@ -50,6 +71,22 @@ def test_web_browses_local_vrt_and_rejects_unapproved_dependencies(tmp_path: Pat
         assert inspected.json()["raster"]["resolution_m"] == 1
         assert inspected.json()["raster"]["dependencies"] == 2
         assert inspected.json()['pantena'] is None
+        workspace_id = client.get("/api/workspaces").json()[0]["workspace_id"]
+        basemap = client.get(f"/api/control/review-imagery/{workspace_id}").json()
+        assert basemap["local"]["value"] == str(vrt)
+        assert basemap["local"]["year"] == 2024
+        assert basemap["local"]["label"] == "ICGC · 2024 · Local · Ortofoto Territorial RGB"
+        assert basemap["matching_reference"]["layer"] == "ortho-2024"
+        url = "/api/control/spatial/raster-preview"
+        viewport = {"value": str(vrt), "crs": "EPSG:25831", "bbox": "400000,4599998,400002,4600000",
+                    "width": 4, "height": 4}
+        preview = client.get(url, params=viewport)
+        assert preview.status_code == 200 and preview.headers["content-type"] == "image/png"
+        image = Image.open(BytesIO(preview.content))
+        assert image.size == (4, 4) and image.getpixel((1, 1)) == (1, 1, 1, 255)
+        assert client.get(url, params={**viewport, "bbox": "400010,4599998,400012,4600000"}).status_code == 204
+        assert client.get(url, params={**viewport, "bbox": "380000,4599998,400002,4600000"}).status_code == 422
+        assert client.get(url, params={**viewport, "width": 1025}).status_code == 422
         import json
         (directory / 'PANTENA.json').write_text(json.dumps({
             'format': 'pantena-package', 'id': 'local', 'provider': 'fixture',
@@ -57,11 +94,15 @@ def test_web_browses_local_vrt_and_rejects_unapproved_dependencies(tmp_path: Pat
         }), encoding='utf-8')
         metadata = client.post('/api/control/spatial/inspect', json={'root_id':'inputs','path':'mosaic.vrt','kind':'raster'}).json()['pantena']
         assert metadata['year'] == 2024 and metadata['manifest'] == 'PANTENA.json'
+        basemap = client.get(f"/api/control/review-imagery/{workspace_id}").json()
+        assert basemap["local"]["label"] == "ICGC · 2024 · Local (Pantena) · Ortofoto Territorial RGB"
         outside = tmp_path / "outside.tif"
         outside.write_bytes(tile.read_bytes())
         raster_copy(outside, directory / "escape.vrt", driver="VRT")
         blocked = client.post("/api/control/spatial/inspect", json={"root_id": "inputs", "path": "escape.vrt", "kind": "raster"})
         assert blocked.status_code == 422
+        assert client.get(url, params={**viewport, "value": str(directory / "escape.vrt")}).status_code == 422
+        assert client.get(url, params={**viewport, "value": str(outside)}).status_code == 404
         tile.unlink()
         missing = client.post("/api/control/spatial/inspect", json={"root_id": "inputs", "path": "mosaic.vrt", "kind": "raster"})
         assert missing.status_code == 422
@@ -80,6 +121,76 @@ def _web_config(tmp_path: Path) -> WebConfig:
         max_parallel_runs=1,
         input_roots=(InputRoot("inputs", "Input data", inputs.resolve()),),
     )
+
+
+def test_review_uses_project_map_catalog_without_changing_the_calada(tmp_path: Path) -> None:
+    """Project entries augment server maps and override the same WMS layer."""
+    base = {
+        "label": "WMS del servidor", "url": "https://example.test/wms",
+        "layer": "ortho-2024", "attribution": "Prova",
+        "provider": "Prova", "product": "RGB", "year": 2024,
+    }
+    config = replace(_web_config(tmp_path), reference_maps=(ReferenceMap.from_mapping(base),))
+    project = initialize_project("mapes", projects_root=config.projects_root)
+    workspace = project.configured_path("output_dir") / "review.gpkg"
+    ReviewService(GeoPackageReviewRepository(workspace)).create_collection(
+        "Masks", collection_id="masks", working_crs="EPSG:25831",
+    )
+    write_run_metadata(workspace, workspace.with_name("run.yaml"), {
+        "imagery": {"provider": "Prova", "product": "RGB", "year": 2024},
+    })
+    catalog = project.root / "resources" / "reference-maps.yaml"
+    catalog.parent.mkdir()
+    project_base = {**base, "label": "WMS del projecte"}
+    older = {**base, "label": "WMS històric", "layer": "ortho-2020", "year": 2020}
+    with TestClient(create_web_app(config)) as client:
+        workspace_id = client.get("/api/workspaces").json()[0]["workspace_id"]
+        imagery_url = f"/api/control/review-imagery/{workspace_id}"
+        assert client.get(imagery_url).json()["matching_reference"] == base
+
+        catalog.write_text(yaml.safe_dump({"reference_maps": [project_base, older]}), encoding="utf-8")
+        maps = client.get(imagery_url).json()
+        assert maps["reference_maps"] == [project_base, older]
+        assert maps["matching_reference"] == project_base
+        roots_url = "/api/control/spatial/roots"
+        assert client.get(roots_url, params={"project": "mapes"}).json()["reference_maps"] == [project_base, older]
+        assert client.get(roots_url).json()["reference_maps"] == [base]
+
+        catalog.write_text("reference_maps: {invalid: true}\n", encoding="utf-8")
+        maps = client.get(imagery_url).json()
+        assert maps["matching_reference"] == base
+        assert "catàleg WMS del projecte" in maps["reference_map_warning"]
+        assert ProjectContext.load("mapes", projects_root=config.projects_root).config_sha256 == project.config_sha256
+
+
+def test_review_source_seeds_uses_recorded_source_and_viewport(tmp_path: Path) -> None:
+    """Source points outside the prepared chips are still available to the map."""
+    config = _web_config(tmp_path)
+    points = config.input_roots[0].path / "source.gpkg"
+    with fiona.open(points, "w", driver="GPKG", layer="seeds", crs="EPSG:4326",
+                    schema={"geometry": "Point", "properties": {"private": "str"}}) as output:
+        for x in (1, 1.1, 2):
+            output.write({"geometry": mapping(Point(x, 41)), "properties": {"private": "value"}})
+    workspace = config.review_roots[1] / "review.gpkg"
+    workspace.parent.mkdir(parents=True)
+    ReviewService(GeoPackageReviewRepository(workspace)).create_collection(
+        "Masks", collection_id="masks", working_crs="EPSG:4326",
+    )
+    run = workspace.with_name("run.yaml")
+    write_run_metadata(workspace, run, {"source": {"path": str(points), "layer": "seeds"}})
+    with TestClient(create_web_app(config)) as client:
+        workspace_id = client.get("/api/workspaces").json()[0]["workspace_id"]
+        url = f"/api/control/review-source-seeds/{workspace_id}"
+        viewport = {"minx": 1.05, "miny": 40.9, "maxx": 1.15, "maxy": 41.1}
+        response = client.get(url, params=viewport)
+        assert response.status_code == 200 and not response.json()["truncated"]
+        feature, = response.json()["features"]
+        assert feature["geometry"]["coordinates"] == [1.1, 41]
+        assert set(feature["properties"]) == {"source_fid"}
+        outside = tmp_path / "outside.gpkg"
+        outside.write_bytes(points.read_bytes())
+        write_run_metadata(workspace, run, {"source": {"path": str(outside), "layer": "seeds"}})
+        assert client.get(url, params=viewport).status_code == 404
 
 
 def test_openapi_exposes_session_and_verification_routes(tmp_path: Path) -> None:
@@ -363,19 +474,25 @@ def test_web_app_serves_all_tools_and_workspace_statistics(tmp_path: Path) -> No
     config = _web_config(tmp_path)
     workspace = config.review_roots[1] / "example" / "review.gpkg"
     workspace.parent.mkdir(parents=True)
-    ReviewService(GeoPackageReviewRepository(workspace)).create_collection(
+    external_review = ReviewService(GeoPackageReviewRepository(workspace))
+    external_review.create_collection(
         "Masks",
         collection_id="masks",
         working_crs="EPSG:4326",
     )
     context = initialize_project("configured", projects_root=config.projects_root)
-    ReviewService(
+    project_review = ReviewService(
         GeoPackageReviewRepository(context.layout.dist_dir / "review.gpkg")
-    ).create_collection(
+    )
+    project_review.create_collection(
         "Project masks",
         collection_id="project-masks",
         working_crs="EPSG:4326",
     )
+    project_review.import_items(
+        "project-masks", [ImportItem("first", box(1, 41, 1.01, 41.01))], source_crs="EPSG:4326",
+    )
+    project_review.accept("project-masks", "first", expected_version=1)
     (context.layout.dist_dir / "run.yaml").write_text(
         yaml.safe_dump(
             {
@@ -501,15 +618,16 @@ def test_web_app_serves_all_tools_and_workspace_statistics(tmp_path: Path) -> No
         assert review.status_code == 200
         analysis = client.get("/analysis?project=configured")
         assert analysis.status_code == 200
+        assert analysis.headers["cache-control"] == "no-store"
         for page in (segment, review, analysis):
             assert 'class="suite-header"' in page.text
             assert '>Calada</a>' in page.text
             assert "Revisió</span></a>" in page.text
             assert "Anàlisi</span></a>" in page.text
             assert 'Projecte</span>' in page.text or 'id="status-project-name"' in page.text
-        assert 'id="reviewer-field"' in review.text
-        assert 'id="reviewer-field"' not in segment.text
-        assert 'id="reviewer-field"' not in analysis.text
+        assert 'id="reviewer-menu"' in review.text
+        assert 'id="reviewer-menu"' not in segment.text
+        assert 'id="reviewer-menu"' not in analysis.text
         assert 'id="review-link"' in review.text
         assert 'class="active" href="/review" aria-current="page"' in review.text
         assert "Mètriques de revisió i models" in analysis.text
@@ -618,15 +736,26 @@ def test_web_app_serves_all_tools_and_workspace_statistics(tmp_path: Path) -> No
         assert execution["workspace_id"]
         assert execution["review_url"].startswith("/review?project=configured")
         assert len(control_catalog["external_workspaces"]) == 1
-        descriptors = client.get("/api/workspaces").json()
-        workspace_id = descriptors[0]["workspace_id"]
-        assert client.get(f'/api/control/workspaces/{workspace_id}/pending').json() == {'pending': 0}
+        external_id = control_catalog["external_workspaces"][0]["workspace_id"]
+        external_flow = client.get("/api/control/workflow", params={"workspace": external_id}).json()
+        assert external_flow["segment_url"].startswith("/segment?")
+        recorded = client.get(external_flow["segment_url"])
+        assert recorded.status_code == 200
+        assert "Només lectura" in recorded.text
+        assert "El paquet no inclou les metadades de la calada" in recorded.text
+        assert 'id="execute-project"' not in recorded.text and 'id="project-form"' not in recorded.text
+        assert client.get(f'/api/control/workspaces/{external_id}/pending').json() == {'pending': 0}
+        assert client.get(f'/api/control/workspaces/{external_id}/statistics').status_code == 409
+        external_review.import_items(
+            "masks", [ImportItem("first", box(1, 41, 1.01, 41.01))], source_crs="EPSG:4326",
+        )
+        external_review.accept("masks", "first", expected_version=1)
         statistics = client.get(
-            f"/api/control/workspaces/{workspace_id}/statistics"
+            f"/api/control/workspaces/{external_id}/statistics"
         )
 
     assert statistics.status_code == 200
-    assert statistics.json()["summary"]["total"] == 0
+    assert statistics.json()["summary"]["accepted"] == 1
     assert statistics.json()["review_workflow"] is None
 
 

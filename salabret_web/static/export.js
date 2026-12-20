@@ -9,7 +9,7 @@
   }
   try {
     const state = await window.SalabretFlow.open();
-    if (!state?.export) { el('status').textContent = 'Completa la revisió i l’anàlisi de la calada.'; return; }
+    if (!state?.export) { el('status').textContent = state?.reasons?.export || 'No s’ha pogut obrir l’exportació.'; return; }
     const key = state.project, managed = !key.startsWith('external:');
     el('export-actor').value = window.SalabretSession.actor;
     window.SalabretFlow.people(key).then(({names}) => el('export-team').replaceChildren(...names.map(name => new Option(name,name)))).catch(() => {});

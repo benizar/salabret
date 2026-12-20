@@ -37,6 +37,15 @@ export function comparisonCompatibility(current, baseline) {
   ) {
     issues.push("la imatgeria no coincideix");
   }
+  const currentDuplicates = current.duplicate_policy;
+  const baselineDuplicates = baseline.duplicate_policy;
+  if (!currentDuplicates || !baselineDuplicates) {
+    issues.push("falta la política de deduplicació");
+  } else if (currentDuplicates.scope !== baselineDuplicates.scope) {
+    issues.push("l’abast de la deduplicació és diferent");
+  } else if (Object.keys(currentDuplicates).some((key) => currentDuplicates[key] !== baselineDuplicates[key])) {
+    issues.push("els llindars de deduplicació són diferents");
+  }
   return { compatible: issues.length === 0, issues };
 }
 
@@ -54,8 +63,8 @@ export function renderComparison(current, baseline) {
   comparisonStatus.classList.toggle("unsaved", !compatibility.compatible);
   comparisonExplanation.textContent = compatibility.compatible
     ? complete
-      ? "La font, la selecció i la imatgeria coincideixen. Els deltes de decisions descriuen els dos resultats completament revisats."
-      : "La font, la selecció i la imatgeria coincideixen, però almenys un resultat té revisió incompleta; no es calculen deltes de decisions."
+      ? "Coincideixen la font, la selecció, la imatgeria i la deduplicació. Les diferències descriuen els resultats revisats, sense mesurar l’encert dels models."
+      : "Coincideixen la font, la selecció, la imatgeria i la deduplicació, però la revisió és incompleta en almenys un resultat; no es calculen diferències de decisions."
     : `Comparació informativa sense deltes: ${compatibility.issues.join("; ")}.`;
   const rows = [
     ["Màscares", "total", false],
@@ -63,7 +72,7 @@ export function renderComparison(current, baseline) {
     ["Acceptades", "accepted", true],
     ["Descartades", "removed", true],
     ["Pendents", "pending", true],
-    ["Àrea activa (m²)", "active_area_m2", true],
+    ["Àrea acceptada (m²)", "accepted_area_m2", true],
   ];
   const body = document.createElement("tbody");
   rows.forEach(([label, key, reviewOutcome]) => {

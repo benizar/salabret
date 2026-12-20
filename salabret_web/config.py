@@ -85,12 +85,15 @@ class DraftPreset:
 
 @dataclass(frozen=True)
 class ReferenceMap:
-    """One public WMS GetMap layer offered only by the plan's map picker."""
+    """Public WMS layer with optional provenance for matching a run's ortho."""
 
     label: str
     url: str
     layer: str
     attribution: str
+    provider: str | None = None
+    product: str | None = None
+    year: int | None = None
 
     @classmethod
     def from_mapping(cls, value: object) -> ReferenceMap:
@@ -102,7 +105,15 @@ class ReferenceMap:
         url = urlsplit(item['url'])
         if url.scheme not in {'http', 'https'} or not url.hostname or url.username or url.password or url.fragment:
             raise ValueError('Reference map url must be a public HTTP(S) endpoint')
-        return cls(**{k: item[k].strip() for k in keys})
+        provenance = {}
+        for key in ('provider', 'product'):
+            if key in item:
+                if not isinstance(item[key], str) or not item[key].strip():
+                    raise ValueError(f'Reference map {key} must be a non-empty string')
+                provenance[key] = item[key].strip()
+        if 'year' in item and (type(item['year']) is not int or item['year'] < 1):
+            raise ValueError('Reference map year must be a positive integer')
+        return cls(**{k: item[k].strip() for k in keys}, **provenance, year=item.get('year'))
 
 
 @dataclass(frozen=True)
@@ -121,12 +132,34 @@ class WebConfig:
     project_transfer_max_bytes: int = DEFAULT_MAX_BYTES
     startup_drafts: tuple[DraftPreset, ...] = ()
     reference_maps: tuple[ReferenceMap, ...] = ()
+    minimum_accepted_masks: int = 1
 
 
 def _mapping(value: object, name: str) -> Mapping[str, Any]:
     if not isinstance(value, Mapping):
         raise ValueError(f"Web configuration requires a '{name}' mapping")
     return value
+
+
+def _reference_maps(value: object) -> tuple[ReferenceMap, ...]:
+    if not isinstance(value, list):
+        raise ValueError("reference_maps must be a list")
+    return tuple(ReferenceMap.from_mapping(item) for item in value)
+
+
+def load_project_reference_maps(project_root: Path) -> tuple[ReferenceMap, ...]:
+    """Read the optional project map catalog independently of the run config."""
+    catalog = project_root / "resources" / "reference-maps.yaml"
+    try:
+        path = catalog.resolve(strict=True)
+        if not path.is_relative_to(project_root.resolve()):
+            raise ValueError("El fitxer ha de quedar dins del projecte.")
+        data = _mapping(yaml.safe_load(path.read_text(encoding="utf-8")), "reference map catalog")
+        return _reference_maps(data.get("reference_maps"))
+    except FileNotFoundError:
+        return ()
+    except (OSError, RuntimeError, ValueError, yaml.YAMLError) as error:
+        raise ValueError(f"No s’ha pogut llegir el catàleg WMS del projecte: {error}") from error
 
 
 def _resolved(base: Path, value: object, name: str) -> Path:
@@ -148,6 +181,10 @@ def load_web_config(path: Path) -> WebConfig:
     server = _mapping(raw.get("server"), "server")
     storage = _mapping(raw.get("storage"), "storage")
     workers = _mapping(raw.get("workers", {}), "workers")
+    review = _mapping(raw.get("review", {}), "review")
+    minimum_accepted = review.get("minimum_accepted_masks", 1)
+    if type(minimum_accepted) is not int or minimum_accepted < 1:
+        raise ValueError("review.minimum_accepted_masks must be a positive integer")
     host = str(server.get("host", "127.0.0.1")).strip()
     port = int(server.get("port", 8000))
     if not host:
@@ -206,9 +243,6 @@ def load_web_config(path: Path) -> WebConfig:
     presets = raw.get('startup_drafts', [])
     if not isinstance(presets, list):
         raise ValueError('startup_drafts must be an ordered list')
-    reference_maps = raw.get('reference_maps', [])
-    if not isinstance(reference_maps, list):
-        raise ValueError('reference_maps must be a list')
     return WebConfig(
         host=host,
         port=port,
@@ -226,7 +260,8 @@ def load_web_config(path: Path) -> WebConfig:
         project_transfer_max_bytes=transfer_max_bytes,
         input_roots=tuple(input_roots),
         startup_drafts=tuple(DraftPreset.from_mapping(item) for item in presets),
-        reference_maps=tuple(ReferenceMap.from_mapping(item) for item in reference_maps),
+        reference_maps=_reference_maps(raw.get("reference_maps", [])),
+        minimum_accepted_masks=minimum_accepted,
         resource_catalogs=tuple(
             (
                 kind,

@@ -1,16 +1,62 @@
 import {metadata, reviewModelLabel, modelList, propertyList, propertyValues, reviewModelLineage, reviewModelContributions, segmenterLabel} from './model-evidence.mjs';
-import {automaticGradeLabel, automaticReviewGrade, humanReviewLabel} from './review-status.mjs';
+import {automaticGradeLabel, automaticReviewGrade, humanReviewLabel, removalReasonLabel} from './review-status.mjs';
 
-export function reviewMaskPopup(feature) {
-  const properties = metadata(feature);
-  const root = document.createElement("article");
-  root.className = "review-mask-popup";
-  const title = document.createElement("h3");
-  title.textContent = properties._review_item_id || "Màscara";
-  root.append(title);
+/** Show only the evidence needed to make a review decision on the map. */
+export function renderMaskInfo(target, item) {
+  const properties = metadata(item);
+  const status = document.createElement("p");
+  status.className = "mask-info-status";
+  status.textContent = `${humanReviewLabel(properties)} · ${automaticGradeLabel(automaticReviewGrade(properties))}`;
+
+  const origin = document.createElement("p");
+  const model = reviewModelLabel(properties.representative_prompt_model)
+    || modelList(reviewModelLineage(properties))
+    || segmenterLabel(properties.representative_segmenter);
+  const score = formatReviewNumber(properties.representative_prompt_score, 3);
+  origin.textContent = [
+    properties._review_manually_created ? "Dibuix manual"
+      : properties._review_geometry_edited ? "Editada manualment"
+      : model || "Origen no registrat",
+    score ? `Puntuació\u00a0${score}` : "",
+  ].filter(Boolean).join(" · ");
+
+  target.replaceChildren(status, origin);
+  if (propertyValues(properties.segmentation_quality_flags).length) {
+    const warning = document.createElement("p");
+    warning.className = "mask-evidence-warning";
+    warning.textContent = "Avís de qualitat de la geometria";
+    target.append(warning);
+  }
+}
+
+/** Present provenance and per-model evidence in the scrollable metadata panel. */
+export function renderMaskEvidence(target, item) {
+  const facts = target.querySelector("#mask-facts");
+  const evidence = target.querySelector("#mask-model-details");
+  facts.replaceChildren();
+  evidence.replaceChildren();
+  target.hidden = !item;
+  if (!item) return;
+  const properties = metadata(item);
+  const area = formatReviewNumber(properties.area_m2, 2);
+  const score = formatReviewNumber(properties.representative_prompt_score, 3);
+  const model = properties._review_manually_created ? "Dibuix manual"
+    : reviewModelLabel(properties.representative_prompt_model) || modelList(reviewModelLineage(properties));
+  const warning = propertyValues(properties.segmentation_quality_flags).length
+    ? "Avís de qualitat de la geometria" : "";
+  const chipRefs = propertyValues(properties.source_chip_refs);
+  const chips = chipRefs.length ? chipRefs : propertyValues(properties.chip_id);
+  appendMetadataRows(facts, [
+    ["ID", properties._review_item_id],
+    [chips.length === 1 ? "Xip d’origen" : "Xips d’origen", chips],
+    ["Model", model],
+    ["Àrea", area && `${area} m²`],
+    ["Puntuació", score],
+    ["Grau", automaticGradeLabel(automaticReviewGrade(properties))],
+    ["Qualitat", warning],
+  ]);
 
   const geometry = document.createElement("section");
-  geometry.className = "review-mask-popup-geometry";
   const geometryTitle = document.createElement("h4");
   geometryTitle.textContent = properties._review_geometry_edited
     ? "Origen de la geometria automàtica"
@@ -26,11 +72,11 @@ export function reviewMaskPopup(feature) {
   );
   if (geometryWarnings.length) {
     const warning = document.createElement("small");
-    warning.className = "review-mask-popup-provenance-warning";
+    warning.className = "mask-evidence-warning";
     warning.textContent = "Avís: la màscara SAM2 ix massa de la caixa usada com a prompt.";
     geometry.append(warning);
   }
-  root.append(geometry);
+  evidence.append(geometry);
 
   const contributions = reviewModelContributions(properties);
   if (contributions.length) {
@@ -38,7 +84,6 @@ export function reviewMaskPopup(feature) {
     const heading = document.createElement("h4");
     heading.textContent = "Lectura per model";
     const rows = document.createElement("div");
-    rows.className = "review-mask-popup-models";
     const roleLabels = {
       representative_geometry: "representant retingut",
       proposal: "proposta geomètrica",
@@ -47,22 +92,18 @@ export function reviewMaskPopup(feature) {
     };
     contributions.forEach((contribution) => {
       const card = document.createElement("article");
-      card.className = `review-mask-popup-model${
-        contribution.roles?.includes("representative_geometry")
-          ? " is-representative"
-          : ""
-      }`;
+      card.className = "mask-evidence-model";
       const model = document.createElement("strong");
       model.textContent = reviewModelLabel(contribution.model);
       const roles = document.createElement("span");
-      roles.className = "review-mask-popup-role";
+      roles.className = "mask-evidence-role";
       roles.textContent = propertyValues(contribution.roles)
         .map((role) => roleLabels[role] || role).join(" · ");
       const details = document.createElement("dl");
       const values = [
         ["Classe", propertyList(contribution.labels)],
-        ["Score", propertyValues(contribution.scores)
-          .map((score) => Number(score).toFixed(3)).join(", ")],
+        ["Puntuació", propertyValues(contribution.scores)
+          .map((value) => formatReviewNumber(value, 3)).filter(Boolean).join(" · ")],
         ["Segmentació", propertyValues(contribution.segmenters)
           .map(segmenterLabel).join(", ")],
         ["Màscares", propertyList(contribution.mask_ids)],
@@ -76,47 +117,60 @@ export function reviewMaskPopup(feature) {
           propertyList(contribution.validator_positive_labels),
           propertyList(contribution.validator_negative_labels),
         ].filter(Boolean).join(" · ")],
-      ].filter(([, value]) => value);
-      values.forEach(([label, value]) => {
-        const term = document.createElement("dt");
-        const description = document.createElement("dd");
-        term.textContent = label;
-        description.textContent = value;
-        details.append(term, description);
-      });
+      ];
+      appendMetadataRows(details, values);
       card.append(model, roles, details);
       rows.append(card);
     });
     section.append(heading, rows);
-    root.append(section);
+    evidence.append(section);
   }
 
   const consensus = document.createElement("section");
-  consensus.className = "review-mask-popup-consensus";
   const consensusTitle = document.createElement("h4");
   consensusTitle.textContent = "Consens automàtic";
   const consensusText = document.createElement("p");
+  const consensusGrade = properties.automatic_consensus_grade;
+  const reviewGrade = automaticReviewGrade(properties);
+  const accepted = properties.accepted_source_count;
+  const rejected = properties.rejected_source_count;
   consensusText.textContent = [
-    `Acord: ${automaticGradeLabel(properties.automatic_consensus_grade)}`,
-    `Revisió: ${automaticGradeLabel(automaticReviewGrade(properties))}`,
-    `${Number(properties.accepted_source_count || 0)} fonts acceptades`,
-    `${Number(properties.rejected_source_count || 0)} fonts rebutjades`,
-    modelList(properties.source_models),
-  ].filter(Boolean).join(" · ");
+    consensusGrade && `Acord: ${automaticGradeLabel(consensusGrade)}`,
+    reviewGrade && reviewGrade !== consensusGrade && `Revisió: ${automaticGradeLabel(reviewGrade)}`,
+    (accepted != null || rejected != null) && `Fonts: ${accepted ?? 0} acceptades, ${rejected ?? 0} rebutjades`,
+  ].filter(Boolean).join(" · ") || "Sense consens registrat.";
   const note = document.createElement("small");
   note.textContent = Number(properties.source_mask_count || 0) > 1
     ? "La deduplicació conserva un representant; no uneix les geometries font."
     : "La geometria correspon a una única màscara font.";
   consensus.append(consensusTitle, consensusText, note);
-  root.append(consensus);
-  return root;
+  evidence.append(consensus);
 }
+
+function formatReviewNumber(value, digits) {
+  return value == null || value === "" || !Number.isFinite(Number(value)) ? ""
+    : Number(value).toLocaleString("ca", { maximumFractionDigits: digits });
+}
+
+function appendMetadataRows(target, entries) {
+  for (const [label, value] of entries) {
+    if (value == null || value === "" || (Array.isArray(value) && !value.length)) continue;
+    const term = document.createElement("dt");
+    const description = document.createElement("dd");
+    term.textContent = label;
+    description.textContent = Array.isArray(value)
+      ? value.map(window.SalabretReviewLogic.metadataValue).join(" · ")
+      : window.SalabretReviewLogic.metadataValue(value);
+    target.append(term, description);
+  }
+}
+
 export function renderMaskSummary(target, item) {
   target.replaceChildren();
   const properties = metadata(item);
   const generators = reviewModelLineage(properties);
-  const score = properties.representative_prompt_score;
-  const area = properties.area_m2;
+  const score = formatReviewNumber(properties.representative_prompt_score, 3);
+  const area = formatReviewNumber(properties.area_m2, 2);
   const values = item ? {
     "Model de màscara": properties._review_manually_created
       ? "Creació manual" : modelList(generators) || "No registrat",
@@ -124,10 +178,8 @@ export function renderMaskSummary(target, item) {
       : segmenterLabel(properties.representative_segmenter)
         || propertyValues(properties.segmenters).map(segmenterLabel).join(", ")
         || "No registrada",
-    Àrea: area != null && Number.isFinite(Number(area))
-      ? `${Number(area).toLocaleString("ca", { maximumFractionDigits: 2 })} m²` : "No registrada",
-    "Score proposta": score != null && Number.isFinite(Number(score))
-      ? Number(score).toLocaleString("ca", { maximumFractionDigits: 3 }) : "No registrat",
+    Àrea: area ? `${area} m²` : "No registrada",
+    "Puntuació": score || "No registrada",
     Confiança: automaticGradeLabel(automaticReviewGrade(properties)),
     Revisió: humanReviewLabel(properties),
     ...(properties._review_workflow_policy ? {
@@ -157,22 +209,16 @@ export function renderMetadataDetails(target, properties) {
   );
   const detailValues = {
     ID: properties._review_item_id,
-    Source: properties._review_source_id || "manual",
-    Version: properties._review_version,
-    Reason: properties._review_removal_reason || "",
+    Font: properties._review_source_id || "manual",
+    Versió: properties._review_version,
+    Motiu: (properties._review_own_removal_reason || properties._review_removal_reason || "")
+      .split(";").map((reason) => removalReasonLabel(reason.trim())).join("; "),
     ...(properties._review_workflow_policy ? {
       Revisor: properties._review_reviewer_name,
       Ronda: properties._review_round_no,
       "Estat de la teua tasca": humanReviewLabel(properties),
-      "La teua decisió": properties._review_own_decision || "",
     } : {}),
     ...evidenceValues,
   };
-  Object.entries(detailValues).forEach(([label, value]) => {
-    const term = document.createElement("dt");
-    const description = document.createElement("dd");
-    term.textContent = label;
-    description.textContent = window.SalabretReviewLogic.metadataValue(value);
-    target.append(term, description);
-  });
+  appendMetadataRows(target, Object.entries(detailValues));
 }

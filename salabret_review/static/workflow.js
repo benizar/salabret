@@ -11,17 +11,21 @@
       if (!stages.includes(stage)) continue;
       link.dataset.stage = stage;
       const projectUrl = editorLinks.projectUrl || state?.project_url || '/projects';
-      const planUrl = editorLinks.planUrl || (state?.project && !state.project.startsWith('external:') ? state.segment_url : null);
+      const planUrl = editorLinks.planUrl || state?.segment_url;
       const allowed = stage === 'projects' || (stage === 'segment' ? !!planUrl : Boolean(state?.[stage]));
       if (allowed) {
         link.href = stage === 'projects' ? projectUrl : stage === 'segment' ? planUrl : `/${stage}?${state.params}`;
-        link.removeAttribute('aria-disabled'); link.removeAttribute('title');
+        link.removeAttribute('aria-disabled');
+        const label = link.querySelector('.phase-label') || link;
+        link.title = label.textContent.trim();
       } else {
         link.removeAttribute('href'); link.setAttribute('role','link'); link.tabIndex = 0;
         link.setAttribute('aria-disabled','true'); link.title = stage === 'segment' ? 'Obri i desa les dades del projecte abans de preparar un pla.' : state?.reasons?.[stage] || reason;
       }
     }
     window.showReviewCount?.(state?.review ? state.workspace_id : null);
+    const completion = document.getElementById('review-complete');
+    if (completion) completion.hidden = !state?.review_complete;
     if (!['/projects','/segment'].includes(location.pathname) && state) {
       const project = document.getElementById('status-project-name');
       const run = document.getElementById('status-calada-name');

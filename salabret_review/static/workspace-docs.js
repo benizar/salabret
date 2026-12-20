@@ -2,8 +2,9 @@ import {splitter} from './split-pane.js';
 
 export function mountGuide(open, drawer, messages) {
   const row = document.querySelector('.documented-workspace');
-  const [name, sections] = messages.guides[row ? location.pathname.slice(1) : 'review'];
-  const small = matchMedia('(max-width: 1200px), (max-height: 580px)');
+  const view = location.pathname.slice(1);
+  const [name, sections] = messages.guides[row || view === 'segment' ? view : 'review'];
+  const small = matchMedia('(max-width: 1280px), (max-height: 620px)');
   const scroll = drawer.querySelector('.guide-scroll');
   const header = open.closest('.suite-header');
   const title = document.createElement('h2'), list = document.createElement('ol');
@@ -28,8 +29,8 @@ export function mountGuide(open, drawer, messages) {
   if (row) {
     const ribbon = row.querySelector('.tool-ribbon'); ribbon.id = 'tool-ribbon';
     resizeTools = splitter({panel:ribbon,label:messages.resizeTools,side:1,key:'salabret:tools-width',
-      preferred:() => width() <= 680 ? 86 : Math.min(196, Math.max(148,width()*.12)),
-      limits:() => [width() <= 680 ? 70 : 128,Math.min(320, Math.max(86,width() - 218))],
+      preferred:() => width() <= 1100 ? 64 : Math.min(196, Math.max(148,width()*.12)),
+      limits:() => [width() <= 1100 ? 54 : 128,Math.min(320, Math.max(64,width() - 220))],
       apply:n => row.style.setProperty('--ribbon-width',`${n}px`)});
     ribbon.after(resizeTools.bar); row.append(pane); row.classList.add('split-ready');
   }

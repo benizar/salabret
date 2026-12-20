@@ -114,7 +114,8 @@ def write_project_outputs(
     filenames = {"cadastral_parcels": "parcels", "candidate_buildings": "buildings",
                  "spatial_context": "context", "chip_bounds": "chips"}
     for layer_name, features in layers.items():
-        _write_geojson(output_dir / f"{filenames.get(layer_name, layer_name)}.geojson", features, crs)
+        if layer_name != "roi_bounds":
+            _write_geojson(output_dir / f"{filenames.get(layer_name, layer_name)}.geojson", features, crs)
 
     gpkg_path = output_dir / "review.gpkg"
     gpkg_path.unlink(missing_ok=True)

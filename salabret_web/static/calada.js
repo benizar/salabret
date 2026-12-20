@@ -5,7 +5,7 @@
   for (const section of form.querySelectorAll('.inference-section')) {
     const heading = section.querySelector('h3');
     const fields = document.createElement('div');
-    fields.append(...Array.from(section.children).filter(el => el !== heading && !el.classList.contains('context-hint')));
+    fields.append(...Array.from(section.children).filter(el => el !== heading));
     const dialog = document.createElement('dialog');
     dialog.className = 'calada-detail';
     dialog.id = 'crop-settings';

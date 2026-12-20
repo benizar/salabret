@@ -102,6 +102,72 @@ def _workspace(path: Path) -> tuple[GeoPackageReviewRepository, ReviewService]:
     return repository, service
 
 
+def test_model_review_separates_alternatives_and_compares_accepted_edits(tmp_path: Path) -> None:
+    """Keep one origin per mask and pair accepted edits with the first version."""
+    path = tmp_path / "review.gpkg"
+    service = ReviewService(GeoPackageReviewRepository(path))
+    service.create_collection("Masks", collection_id="masks", working_crs="EPSG:25831")
+    geometry = box(350000, 4550000, 350002, 4550002)
+    service.import_items("masks", [
+        ImportItem("edited", geometry, {
+            "representative_prompt_model": "solarseg",
+            "proposal_models": ["deeppvmapper", "solarseg"],
+        }),
+        ImportItem("alternative", geometry, {"proposal_models": ["deeppvmapper"]}),
+        ImportItem("omitted", geometry, {"proposal_models": ["deeppvmapper"]}),
+        ImportItem("mixed-discard", geometry, {"proposal_models": ["deeppvmapper"]}),
+        ImportItem("ambiguous", geometry, {"proposal_models": ["deeppvmapper", "solarseg"]}),
+    ], source_crs="EPSG:25831")
+    service.edit_geometry("masks", "edited", box(350000, 4550000, 350003, 4550002),
+                          geometry_crs="EPSG:25831", expected_version=1)
+    service.edit_geometry("masks", "edited", box(350001, 4550000, 350003, 4550002),
+                          geometry_crs="EPSG:25831", expected_version=2)
+    service.accept("masks", "edited", expected_version=3)
+    service.remove("masks", "alternative", reason="valid_alternative", expected_version=1)
+    service.remove("masks", "omitted", reason="model_omitted", expected_version=1)
+    service.remove("masks", "mixed-discard", reason="duplicate; false_positive", expected_version=1)
+    service.create_manual("masks", geometry, geometry_crs="EPSG:25831", item_id="manual")
+    service.accept("masks", "manual", expected_version=1)
+
+    series = workspace_statistics(path)["model_review"]["series"]
+    assert sum(sum(row["outcomes"].values()) for row in series) == 6
+    by_origin = {(row["origin"], row["model"]): row for row in series}
+    solarseg = by_origin["model", "solarseg"]
+    assert solarseg["outcomes"] == {"accepted_edited": 1}
+    assert solarseg["edit_iou"]["count"] == 1
+    assert solarseg["edit_iou"]["median"] == pytest.approx(1 / 3, abs=1e-6)
+    assert solarseg["edit_dice"]["median"] == 0.5
+    assert by_origin["model", "deeppvmapper"]["outcomes"] == {
+        "alternative": 1, "omitted": 1, "removed": 1,
+    }
+    assert by_origin["manual", None]["outcomes"] == {"accepted": 1}
+    assert by_origin["unattributed", None]["outcomes"] == {"pending": 1}
+    assert by_origin["unattributed", None]["edit_iou"] is None
+
+
+def test_statistics_reports_recorded_duplicate_policy(tmp_path: Path) -> None:
+    """Make the consolidation scope and thresholds visible without guessing legacy scope."""
+    path = tmp_path / "review.gpkg"
+    _workspace(path)
+    assert workspace_statistics(path)["duplicate_policy"] is None
+    with sqlite3.connect(path) as connection:
+        connection.execute("CREATE TABLE run_metadata (section TEXT PRIMARY KEY, value_json TEXT)")
+        connection.execute("INSERT INTO run_metadata VALUES (?, ?)", (
+            "consolidation", json.dumps({
+                "duplicates": {"scope": "proposal_model", "iou_threshold": 0.6}
+            }),
+        ))
+    assert workspace_statistics(path)["duplicate_policy"] == {
+        "scope": "proposal_model",
+        "iou_threshold": 0.6,
+        "iom_threshold": 0.8,
+        "max_area_ratio": 4.0,
+        "min_intersection_area_m2": 0.0,
+        "min_mask_area_m2": 0.0,
+        "max_mask_area_m2": None,
+    }
+
+
 def test_workspace_statistics_reports_review_and_run_metrics(
     tmp_path: Path,
 ) -> None:
@@ -208,6 +274,8 @@ def test_workspace_statistics_reports_review_and_run_metrics(
         "manual": 1,
         "reviewed_percent": 40.0,
         "active_area_m2": 30.0,
+        "accepted_area_m2": 4.0,
+        "accepted_area_known_count": 1,
         "reviewed_area_m2": 13.0,
         "area_known_count": 5,
         "area_missing_count": 0,

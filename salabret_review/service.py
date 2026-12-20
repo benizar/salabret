@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import json
+import math
 import uuid
 from pathlib import Path
 from typing import Any, Iterable, Sequence
 
 from pyproj import CRS, Transformer
 from shapely import make_valid, to_wkb
+from shapely.affinity import scale as scale_geometry
 from shapely.geometry import GeometryCollection, MultiPolygon, Polygon, mapping
 from shapely.geometry.base import BaseGeometry
 from shapely.ops import transform as transform_geometry, unary_union
@@ -91,6 +93,36 @@ def _area_m2(geometry: BaseGeometry, working_crs: str) -> float:
     geod = crs.get_geod()
     area, _ = geod.geometry_area_perimeter(geometry)
     return abs(float(area))
+
+
+def _vertex_count(geometry: BaseGeometry) -> int:
+    polygons = [geometry] if isinstance(geometry, Polygon) else geometry.geoms
+    return sum(
+        len(ring.coords) - 1
+        for polygon in polygons
+        for ring in (polygon.exterior, *polygon.interiors)
+    )
+
+
+def _simplify_to_vertices(geometry: BaseGeometry, maximum: int) -> BaseGeometry:
+    if _vertex_count(geometry) <= maximum:
+        return geometry
+    minx, miny, maxx, maxy = geometry.bounds
+    lower, upper = 0.0, math.hypot(maxx - minx, maxy - miny)
+    simplified = geometry.simplify(upper, preserve_topology=True)
+    if _vertex_count(simplified) > maximum:
+        raise ValueError(
+            "No es pot arribar a eixe màxim conservant les parts i els forats. "
+            "Prova més vèrtexs o un rectangle."
+        )
+    for _ in range(24):
+        tolerance = (lower + upper) / 2
+        candidate = geometry.simplify(tolerance, preserve_topology=True)
+        if _vertex_count(candidate) <= maximum:
+            upper, simplified = tolerance, candidate
+        else:
+            lower = tolerance
+    return simplified
 
 
 def _resolved_properties(item: ReviewItem) -> str:
@@ -198,6 +230,7 @@ class ReviewService:
                     "_review_assignment_role": details["assignment_role"],
                     "_review_assignment_state": details["assignment_state"],
                     "_review_own_decision": details["own_decision"],
+                    "_review_own_removal_reason": details["own_removal_reason"],
                 }
             )
             if details["policy"] == MANAGED_REVIEW_POLICY:
@@ -882,6 +915,38 @@ class ReviewService:
             ],
             action="manual_created",
         )[0]
+
+    def preview_geometry(
+        self,
+        collection_id: str,
+        geometry: BaseGeometry,
+        *,
+        operation: str,
+        maximum_vertices: int | None = None,
+    ) -> dict[str, Any]:
+        """Return a WGS84 editing preview without changing any stored item."""
+        crs = self.repository.get_collection(collection_id).working_crs
+        working = _transform_geometry(geometry, "EPSG:4326", crs)
+        if operation == "simplify":
+            if type(maximum_vertices) is not int or maximum_vertices < 3:
+                raise ValueError("Indica un màxim de 3 vèrtexs o més.")
+            result = _simplify_to_vertices(working, maximum_vertices)
+            if result is working and isinstance(geometry, (Polygon, MultiPolygon)) and geometry.is_valid:
+                return {"geometry": mapping(geometry), "vertices": _vertex_count(geometry)}
+        elif operation == "rectangle":
+            rectangle = working.minimum_rotated_rectangle
+            if not rectangle.area:
+                raise ValueError("El contorn no té prou superfície per generar un rectangle.")
+            factor = math.sqrt(working.area / rectangle.area)
+            result = scale_geometry(
+                rectangle, xfact=factor, yfact=factor, origin=rectangle.centroid,
+            )
+        else:
+            raise ValueError("Tria la simplificació o el rectangle.")
+        return {
+            "geometry": mapping(_transform_geometry(result, crs, "EPSG:4326")),
+            "vertices": _vertex_count(result),
+        }
 
     def active_items(
         self,

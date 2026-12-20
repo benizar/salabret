@@ -1,21 +1,37 @@
-export const layerLabel = (className, label) => (
-  `<span class="layer-key ${className}"><i></i>${label}</span>`
-);
+import {humanReviewColors} from './review-status.mjs';
 
-/** Construct the detail/overview maps and named overlays without opening a workspace. */
+const layerLabel = (section, heading, className, label) => (
+  `<span class="layer-group-label group-${section}">${heading}</span>`
+  + `<span class="layer-key ${className}"><i></i>${label}</span>`
+);
+export const coverageLayers = ["source_seeds", "origins", "roi_bounds", "chip_bounds"];
+export const viewportLayers = [...coverageLayers, "proposal_masks", "masks"];
+
+/** Construct the review map, its synchronized comparison map and named overlays. */
 export function createReviewMap(L) {
   const map = L.map("map", {
     zoomControl: true,
     maxZoom: 24,
     boxZoom: false,
+    trackResize: false,
   }).setView([20, 0], 2);
   const overviewMap = L.map("overview-map", {
     zoomControl: false,
-    attributionControl: false,
-    maxZoom: 22,
+    dragging: false,
+    scrollWheelZoom: false,
+    doubleClickZoom: false,
+    touchZoom: false,
+    keyboard: false,
+    maxZoom: 24,
     zoomSnap: 0,
     boxZoom: false,
+    trackResize: false,
   }).setView([20, 0], 1);
+  for (const [direction, label] of [['in', 'Acosta el mapa'], ['out', 'Allunya el mapa']]) {
+    const button = map.getContainer().querySelector(`.leaflet-control-zoom-${direction}`);
+    button.title = label;
+    button.setAttribute('aria-label', label);
+  }
   map.createPane("originalSeeds");
   map.getPane("originalSeeds").style.zIndex = 690;
   overviewMap.createPane("originalSeeds");
@@ -39,7 +55,7 @@ export function createReviewMap(L) {
   const reviewDisplayGroup = L.layerGroup([reviewStatusLayer]).addTo(map);
   const geometryProposalLayer = L.geoJSON([], {
     style: (feature) => ({
-      color: feature.properties?._proposal_state === "accepted" ? "#009E73" : "#7B5BA7",
+      color: feature.properties?._proposal_state === "accepted" ? humanReviewColors.accepted : "#7B5BA7",
       weight: 3,
       opacity: 0.9,
       dashArray: "7 5",
@@ -48,37 +64,62 @@ export function createReviewMap(L) {
     }),
   }).addTo(map);
   const defaultEvidence = new Set([
-    "origins", "spatial_context", "cadastral_parcels",
+    ...coverageLayers, "spatial_context", "cadastral_parcels",
   ]);
   const sampleScopedEvidence = new Set([
-    "origins", "spatial_context", "cadastral_parcels", "chip_bounds",
+    "spatial_context", "cadastral_parcels", "roi_bounds",
   ]);
   const evidenceGroups = Object.fromEntries([
-    "origins", "spatial_context", "cadastral_parcels", "candidate_buildings",
-    "chip_bounds", "detections", "proposal_masks", "consensus", "masks",
+    ...coverageLayers, "spatial_context", "cadastral_parcels", "candidate_buildings",
+    "detections", "proposal_masks", "consensus", "masks",
     "sample_installations", "installations",
   ].map((name) => {
     const group = L.layerGroup();
     if (defaultEvidence.has(name)) group.addTo(map);
     return [name, group];
   }));
-  const overviewOriginsGroup = L.layerGroup();
-  const layerControl = L.control.layers(null, {
-    [layerLabel("key-review", "Màscares en revisió")]: reviewDisplayGroup,
-    [layerLabel("key-geometry-proposal", "Propostes geomètriques")]: geometryProposalLayer,
-    [layerLabel("key-origin", "Llavors originals")]: evidenceGroups.origins,
-    [layerLabel("key-context", "Entorn espacial")]: evidenceGroups.spatial_context,
-    [layerLabel("key-parcel", "Geometries d’agrupació/extensió")]: evidenceGroups.cadastral_parcels,
-    [layerLabel("key-building", "Edificis candidats (referència)")]: evidenceGroups.candidate_buildings,
-    [layerLabel("key-chips", "Límits dels xips (context)")]: evidenceGroups.chip_bounds,
-    [layerLabel("key-detection", "Caixes de detecció")]: evidenceGroups.detections,
-    [layerLabel("key-proposal", "Totes les màscares de proposta")]: evidenceGroups.proposal_masks,
-    [layerLabel("key-consensus", "Caixes de consens")]: evidenceGroups.consensus,
-    [layerLabel("key-mask", "Màscares finals")]: evidenceGroups.masks,
-    [layerLabel("key-sample", "Instal·lacions de la mostra")]: evidenceGroups.sample_installations,
-    [layerLabel("key-installation", "Instal·lacions originals")]: evidenceGroups.installations,
-  }, { collapsed: true }).addTo(map);
+  const overviewCoverage = Object.fromEntries(viewportLayers.map(name => [name, L.layerGroup()]));
+  const sections = [
+    ["review", "Revisió", [
+      ["key-review", "Màscares en revisió", reviewDisplayGroup],
+      ["key-geometry-proposal", "Propostes geomètriques", geometryProposalLayer],
+    ]],
+    ["coverage", "Cobertura", [
+      ["key-roi", "Zones de revisió (ROI)", evidenceGroups.roi_bounds],
+      ["key-chips", "Tots els xips del model", evidenceGroups.chip_bounds],
+      ["key-origin", "Llavors de la calada", evidenceGroups.origins],
+      ["key-source-origin", "Totes les llavors de la font", evidenceGroups.source_seeds],
+    ]],
+    ["context", "Entorn", [
+      ["key-context", "Entorn espacial", evidenceGroups.spatial_context],
+      ["key-parcel", "Geometries d’agrupació/extensió", evidenceGroups.cadastral_parcels],
+      ["key-building", "Edificis candidats (referència)", evidenceGroups.candidate_buildings],
+    ]],
+    ["models", "Resultats dels models", [
+      ["key-detection", "Caixes de detecció", evidenceGroups.detections],
+      ["key-proposal", "Totes les màscares de proposta", evidenceGroups.proposal_masks],
+      ["key-consensus", "Caixes de consens", evidenceGroups.consensus],
+      ["key-mask", "Màscares finals", evidenceGroups.masks],
+      ["key-sample", "Instal·lacions de la mostra", evidenceGroups.sample_installations],
+      ["key-installation", "Instal·lacions originals", evidenceGroups.installations],
+    ]],
+  ];
+  const overlays = Object.fromEntries(sections.flatMap(([section, heading, layers]) => (
+    layers.map(([key, text, layer]) => [layerLabel(section, heading, key, text), layer])
+  )));
+  const layerControl = L.control.layers(null, overlays, {collapsed: true}).addTo(map);
+  const toggle = layerControl.getContainer().querySelector('.leaflet-control-layers-toggle');
+  toggle.title = 'Capes i llegenda';
+  toggle.setAttribute('aria-label', toggle.title);
+  const backgrounds = document.createElement('fieldset');
+  backgrounds.className = 'legend-backgrounds';
+  backgrounds.innerHTML = `
+    <legend>Fons dels mapes</legend>
+    <label>Detall <select id="review-basemap"><option value="">Sense ortofoto</option></select></label>
+    <label>Context <select id="overview-basemap"><option value="auto">Automàtic</option></select></label>
+  `;
+  layerControl.getContainer().querySelector('.leaflet-control-layers-list').prepend(backgrounds);
 
   return {map, overviewMap, originIcon, reviewStatusLayer, reviewDisplayGroup, geometryProposalLayer,
-    sampleScopedEvidence, evidenceGroups, overviewOriginsGroup, layerControl};
+    sampleScopedEvidence, evidenceGroups, overviewCoverage, layerControl};
 }

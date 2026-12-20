@@ -12,8 +12,9 @@
 <main class="page-shell export-page"><h1 class="visually-hidden">Exportació</h1>
 <h2>1. Autoria</h2>
 <label class="field"><span>Qui exporta?</span><input id="export-actor" list="export-team" maxlength="120" required placeholder="Escriu o tria el teu nom" aria-describedby="export-attribution"></label><datalist id="export-team"></datalist>
-<p id="export-attribution">El nom i la data queden al producte exportat. Les decisions de revisió conserven la seua autoria.</p>
-<section><h2>2. Dataset de la calada</h2><label>Col·lecció de màscares acceptades <select id="collection" disabled></select></label></section><p id="status" role="status"></p>
+<p id="export-attribution">El nom i la data es desen amb l’exportació.</p>
+<section><h2>2. Dades de la calada</h2><label class="field"><span>Col·lecció de màscares acceptades</span><select id="collection" disabled></select></label>
+<p>El GeoJSON inclou només les màscares acceptades fins ara.</p></section><p id="status" role="status"></p>
 <section id="export-backup"><h2>3. Còpia de totes les calades del projecte</h2><div id="export-package-options"></div>
 <output id="location" role="status"></output></section>
 </main></div>
