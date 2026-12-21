@@ -1,13 +1,14 @@
-import {evidencePopup, evidenceStyle} from './evidence-layers.js';
+import {evidenceStyle} from './evidence-layers.js';
 import {coverageLayers, viewportLayers} from './map-layers.js';
 
 /** Show recorded coverage and model evidence even with an empty review queue. */
-export function mapCoverage(L, map, overview, groups, overviewGroups, originIcon, report) {
+export function mapCoverage(L, map, overview, groups, overviewGroups, originIcon, {report, selectParcel}) {
   let urls = {};
   let split = false;
   let matches = () => true;
   const palette = getComputedStyle(map.getContainer());
   const maskFill = palette.getPropertyValue('--fish').trim();
+  const contextLine = palette.getPropertyValue('--context').trim();
   const roiLine = palette.getPropertyValue('--roi-line').trim();
   const haloLine = palette.getPropertyValue('--coverage-halo').trim();
   const detail = track(map, groups);
@@ -28,27 +29,26 @@ export function mapCoverage(L, map, overview, groups, overviewGroups, originIcon
       const isRoi = name === 'roi_bounds';
       const isChip = name === 'chip_bounds';
       const isOutline = isRoi || isChip;
-      const renderer = isRoi ? roiRenderer : coverageLayers.includes(name) ? coverageRenderer : maskRenderer;
-      const {pane} = renderer.options;
+      const isParcel = name === 'cadastral_parcels';
+      const renderer = isParcel ? undefined
+        : isRoi ? roiRenderer : coverageLayers.includes(name) ? coverageRenderer : maskRenderer;
+      const pane = isParcel ? 'surveyParcels' : renderer.options.pane;
       const outline = isRoi
         ? {color: roiLine, weight: 5, fill: false}
         : {color: '#fff', weight: 1.5, dashArray: '5 5', fill: false};
       const vectors = L.geoJSON(doc, {
-        pane, renderer, interactive: !isOutline,
-        style: feature => isOutline ? outline : evidenceStyle(name, feature, {maskFill}),
+        pane, renderer, interactive: isParcel, pmIgnore: true,
+        style: feature => isOutline ? outline : evidenceStyle(name, feature, {maskFill, contextLine}),
         pointToLayer: (_, latlng) => name === 'origins' && zoom >= 17
-          ? L.marker(latlng, {icon: originIcon, pane: 'originalSeeds', autoPanOnFocus: target === map})
+          ? L.marker(latlng, {icon: originIcon, pane: 'originalSeeds', interactive: false, keyboard: false})
           : L.circleMarker(latlng, {
-            pane, renderer, radius: name === 'origins' ? 4 : 2.5,
+            pane, renderer, interactive: false, radius: name === 'origins' ? 4 : 2.5,
             color: '#563d27', weight: 1, fillColor: '#daa364', fillOpacity: 0.9,
           }),
       });
-      if (!isOutline) {
+      if (isParcel) {
         vectors.on('click', event => {
-          if (!event.layer?.feature) return;
-          target.openPopup(evidencePopup(event.layer.feature), event.latlng, {
-            autoPan: target === map, maxWidth: 250, maxHeight: 180,
-          });
+          selectParcel(event.layer.feature, event);
         });
       }
       const group = targetGroups[name].clearLayers();
@@ -125,7 +125,7 @@ export function mapCoverage(L, map, overview, groups, overviewGroups, originIcon
     context();
   }
 
-  map.on('overlayadd overlayremove', event => {
+  map.on('layeradd layerremove', event => {
     if (viewportLayers.some(name => groups[name] === event.layer)) update();
   });
   return {

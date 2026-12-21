@@ -1,8 +1,8 @@
 import {metadata, itemId, reviewModelLabel, detectionSummary, reviewModelLineage, enrichReviewModelEvidence} from './model-evidence.mjs';
 import {automaticReviewGrade, selectionColor, gradeColor, humanReviewStatus, humanReviewLabel, automaticGradeLabel, normalizeLegacyAutomaticGrade} from './review-status.mjs';
-import {renderMaskInfo, renderMaskEvidence, renderMaskSummary, renderMetadataDetails} from './mask-details.js';
+import {renderMaskEvidence, renderMaskSummary, renderMetadataDetails, renderParcelDetails} from './mask-details.js';
 import {createReviewMap, viewportLayers} from './map-layers.js';
-import {evidenceStyle, evidenceLabel, evidencePopup} from './evidence-layers.js';
+import {evidenceStyle} from './evidence-layers.js';
 import {reviewImagery} from './review-imagery.js';
 import {mapCoverage} from './map-coverage.js';
 import {referenceCatalogChanged} from './reference-maps.js';
@@ -50,15 +50,12 @@ import {geometryHandles, hexagonInView} from './geometry-handles.js';
     "omit-model", "omit-model-dialog", "omit-model-description",
     "geometry-action", "geometry-tools", "simplify-target", "vertex-limit", "vertex-slider",
     "vertex-range", "simplify-geometry", "save-geometry", "accept-geometry",
-    "rectangle-geometry", "cancel-geometry", "geometry-feedback",
-    "reshape-tools", "l-geometry", "mirror-geometry", "rotation-angle", "rotation-dial",
-    "rotation-value", "buffer-tools", "buffer-pixels", "buffer-resolution",
-    "grow-geometry", "shrink-geometry",
+    "cancel-geometry", "geometry-feedback", "reshape-tools",
     "geometry-title", "geometry-subtitle", "geometry-hint", "geometry-vertices", "geometry-handles",
-    "geometry-handle-rotate", "geometry-freehand", "triangle-geometry",
+    "geometry-handle-rotate", "geometry-freehand",
     "proposal-section", "proposal-mode", "proposal-list",
     "toggle-mask-summary", "active-mask-summary", "active-mask-data",
-    "mask-info", "mask-info-data", "close-mask-info", "open-mask-metadata", "mask-evidence",
+    "mask-evidence", "selected-geometry-title", "parcel-metadata", "parcel-facts",
   ].map((id) => [id, document.getElementById(id)]));
   const actions = workspaceActions();
   const tabs = [ui["work-tab"], ui["metadata-tab"], ui["actions-tab"]];
@@ -77,6 +74,13 @@ import {geometryHandles, hexagonInView} from './geometry-handles.js';
   let items = [];
   let position = 0;
   let itemLayer = null;
+  let selectedParcel = null;
+  const parcelHighlight = L.geoJSON(null, {
+    pane: "surveyParcels",
+    interactive: false,
+    pmIgnore: true,
+    style: {color: selectionColor, weight: 4, fill: false},
+  });
   let collectionLayer = null;
   let overviewCollectionLayer = null;
   let loadedCollectionId;
@@ -115,14 +119,12 @@ import {geometryHandles, hexagonInView} from './geometry-handles.js';
   let handlesRotating = false;
   const draftStyle = { color: selectionColor, weight: 3, fillOpacity: 0.12, className: "review-draft" };
   const vertexEvents = "pm:markerdragend pm:vertexadded pm:vertexremoved";
-  const transformHandles = geometryHandles(L, map, startGeometryPreview, rotating => {
+  const transformHandles = geometryHandles(L, map, resetSimplification, rotating => {
     handlesRotating = rotating;
     ui["geometry-handle-rotate"].setAttribute("aria-pressed", String(rotating));
     if (geometryInput === "handles") showGeometryHint();
   });
   let simplifyBase;
-  let rotationBase, rotationApplied = 0;
-  let pixelSizeM;
   let removeTargets = [];
   let layerScope = "all";
   let scopedItem;
@@ -221,6 +223,8 @@ import {geometryHandles, hexagonInView} from './geometry-handles.js';
     });
   }
   const resetSelection = () => {
+    selectedParcel = null;
+    parcelHighlight.remove().clearLayers();
     selectedItemIds = new Set(current() ? [itemId(current())] : []);
   };
   const sampleIdsFor = (feature) => {
@@ -327,6 +331,7 @@ import {geometryHandles, hexagonInView} from './geometry-handles.js';
     fallbackPosition = position,
     moveMap = false,
   } = {}) {
+    if (selectedParcel) resetSelection();
     items = allItems.filter(matchesFilters);
     const preferredPosition = items.findIndex(
       (item) => metadata(item)._review_item_id === preferredItemId,
@@ -356,8 +361,8 @@ import {geometryHandles, hexagonInView} from './geometry-handles.js';
 
   function reviewItemStyle(feature) {
     const properties = metadata(feature);
-    const active = properties._review_item_id === itemId(current());
     const selected = selectedItemIds.has(properties._review_item_id);
+    const active = selected && properties._review_item_id === itemId(current());
     const grade = gradeColor(properties, maskFill);
     const color = selected ? selectionColor : grade;
     return {
@@ -378,6 +383,10 @@ import {geometryHandles, hexagonInView} from './geometry-handles.js';
   function selectItem(index, { additive = false } = {}) {
     const selected = items[index];
     if (!selected) return;
+    if (selectedParcel) {
+      resetSelection();
+      additive = false;
+    }
     const selectedId = itemId(selected);
     if (!additive) {
       selectedItemIds = new Set([selectedId]);
@@ -418,7 +427,6 @@ import {geometryHandles, hexagonInView} from './geometry-handles.js';
             if (index >= 0) {
               selectItem(index);
               map.panTo(layer.getBounds().getCenter(), { animate: false });
-              showMaskInfo();
             }
           });
         },
@@ -442,10 +450,9 @@ import {geometryHandles, hexagonInView} from './geometry-handles.js';
             const selected = items.findIndex(
               (item) => metadata(item)._review_item_id === metadata(feature)._review_item_id,
             );
-            if (selected >= 0 && mode === null) {
+            if (selected >= 0 && mode === null && !busy) {
               const additive = multiSelectMode || event.originalEvent.ctrlKey || event.originalEvent.metaKey;
               selectItem(selected, { additive });
-              if (!additive) showMaskInfo();
             }
           });
         },
@@ -496,14 +503,16 @@ import {geometryHandles, hexagonInView} from './geometry-handles.js';
         fillOpacity: selectedItemIds.has(itemId(feature)) ? 0 : 0.10,
       };
     });
+    const activeId = itemId(current());
+    const outsideCaptureScope = id => layerScope === "capture" && id !== activeId && !selectedItemIds.has(id);
     const selectedLayers = [];
     collectionLayer.eachLayer((layer) => {
       const layerItemId = itemId(layer.feature);
       const selected = selectedItemIds.has(layerItemId);
-      const active = layerItemId === itemId(current());
+      const active = selected && layerItemId === activeId;
       layer.getElement()?.classList.toggle("review-mask-selected", selected);
       layer.getElement()?.classList.toggle("review-mask-active", active);
-      layer.getElement()?.classList.toggle("review-out-of-scope", layerScope === "capture" && !selected);
+      layer.getElement()?.classList.toggle("review-out-of-scope", outsideCaptureScope(layerItemId));
       if (selected) selectedLayers.push(layer);
       if (active) {
         itemLayer = layer;
@@ -514,12 +523,10 @@ import {geometryHandles, hexagonInView} from './geometry-handles.js';
       itemLayer.bringToFront();
     }
     overviewCollectionLayer?.eachLayer(layer => {
-      layer.getElement()?.classList.toggle("review-out-of-scope",
-        layerScope === "capture" && !selectedItemIds.has(itemId(layer.feature)));
+      layer.getElement()?.classList.toggle("review-out-of-scope", outsideCaptureScope(itemId(layer.feature)));
     });
     reviewStatusLayer.eachLayer(marker => {
-      marker.getElement()?.classList.toggle("review-out-of-scope",
-        layerScope === "capture" && !selectedItemIds.has(marker.options.reviewItemId));
+      marker.getElement()?.classList.toggle("review-out-of-scope", outsideCaptureScope(marker.options.reviewItemId));
     });
   }
 
@@ -788,25 +795,32 @@ import {geometryHandles, hexagonInView} from './geometry-handles.js';
   function removeEvidence(name) {
     const group = evidenceGroups[name];
     layerControl.removeLayer(group);
-    map.removeLayer(group);
     if (overviewCoverage[name]) overviewMap.removeLayer(overviewCoverage[name]);
   }
   const coverage = mapCoverage(L, map, overviewMap, evidenceGroups, overviewCoverage, originIcon,
-    ({unavailable, message, overview}) => {
-      if (unavailable) {
-        removeEvidence(unavailable);
-        return;
-      }
-      coverageMessages[overview ? 'context' : 'detail'] = message;
-      ui["coverage-status"].textContent = coverageMessages.detail || coverageMessages.context;
+    {
+      report({unavailable, message, overview}) {
+        if (unavailable) {
+          removeEvidence(unavailable);
+          return;
+        }
+        coverageMessages[overview ? 'context' : 'detail'] = message;
+        ui["coverage-status"].textContent = coverageMessages.detail || coverageMessages.context;
+      },
+      selectParcel(feature, event) {
+        if (mode !== null || busy || suppressSelectionClick || boxInteractionEnabled()) return;
+        L.DomEvent.stopPropagation(event);
+        selectedParcel = feature;
+        selectedItemIds.clear();
+        parcelHighlight.clearLayers().addData(feature).addTo(map);
+        focusCurrentLayer();
+        renderInspectedGeometry(current());
+        updateButtons();
+      },
     });
 
   async function configureCoverage(unified) {
-    const {layers, bounds, counts, pixel_size_m} = await request(workspaceApi("/evidence/coverage"));
-    pixelSizeM = pixel_size_m;
-    ui["buffer-resolution"].textContent = pixelSizeM
-      ? `1 px = ${pixelSizeM.toLocaleString("ca", {maximumSignificantDigits: 6})} m a l’ortofoto de l’eixida.`
-      : "L’eixida no té una mida de píxel registrada.";
+    const {layers, bounds, counts} = await request(workspaceApi("/evidence/coverage"));
     evidenceLayers = layers;
     const paths = Object.fromEntries(viewportLayers.filter(name => layers.includes(name))
       .map(name => [name, workspaceApi(`/evidence/${name}`)]));
@@ -862,20 +876,22 @@ import {geometryHandles, hexagonInView} from './geometry-handles.js';
   });
 
   const scopeControl = document.getElementById("review-layer-scope");
-  function applyLayerScope(item, scope = scopeControl.value) {
-    scopeControl.disabled = !item;
-    if (!item) scopeControl.value = scope = "all";
+  function applyLayerScope(item) {
+    scopeControl.hidden = !item;
+    if (!item) scopeControl.querySelector('[value="all"]').checked = true;
+    const scope = scopeControl.querySelector("input:checked").value;
     if (scope === layerScope && (scope === "all" || scopedItem === item)) return;
     layerScope = scope;
     scopedItem = item;
     const linked = evidenceForCapture(item, sampleIdsFor(item));
     inEvidenceScope = scope === "all" ? () => true
       : (layer, feature) => linked(layer, feature) === (scope === "capture");
+    if (selectedParcel && !inEvidenceScope("cadastral_parcels", selectedParcel)) resetSelection();
     coverage.setScope(inEvidenceScope);
   }
   scopeControl.addEventListener("change", () => render());
 
-  map.on("overlayadd", (event) => {
+  map.on("layeradd", (event) => {
     if (
       event.layer === reviewDisplayGroup
       && overviewCollectionLayer
@@ -884,9 +900,13 @@ import {geometryHandles, hexagonInView} from './geometry-handles.js';
       overviewCollectionLayer.addTo(overviewMap);
     }
   });
-  map.on("overlayremove", (event) => {
+  map.on("layerremove", (event) => {
     if (event.layer === reviewDisplayGroup && overviewCollectionLayer) {
       overviewMap.removeLayer(overviewCollectionLayer);
+    }
+    if (event.layer === evidenceGroups.cadastral_parcels && selectedParcel) {
+      resetSelection();
+      render();
     }
   });
 
@@ -908,7 +928,7 @@ import {geometryHandles, hexagonInView} from './geometry-handles.js';
       sampleIds.map((sampleId) => ["sample_id", sampleId]),
     );
     const itemLayers = evidenceLayers.filter(layer => (
-      layer !== "origins" && layer !== "chip_bounds" && (layer !== "roi_bounds" || sampleIds.length)
+      !viewportLayers.includes(layer) || layer === "masks" || (layer === "roi_bounds" && sampleIds.length)
     ));
     const documents = await Promise.all(itemLayers.map(async (layer) => [
       layer,
@@ -935,10 +955,7 @@ import {geometryHandles, hexagonInView} from './geometry-handles.js';
     });
     if (itemId(current()) === itemId(item)) {
       updateAutomaticState(metadata(item));
-      renderMaskSummary(ui["active-mask-data"], current());
-      renderMetadataDetails(ui.details, metadata(item));
-      if (!ui["mask-info"].hidden) renderMaskInfo(ui["mask-info-data"], item);
-      if (!ui["metadata-panel"].hidden) renderMaskEvidence(ui["mask-evidence"], item);
+      renderInspectedGeometry(item);
     }
     const roiDocument = documents.find(([layer]) => layer === "roi_bounds")?.[1];
     const roiBounds = roiDocument ? L.geoJSON(roiDocument).getBounds() : null;
@@ -961,19 +978,14 @@ import {geometryHandles, hexagonInView} from './geometry-handles.js';
       if (viewportLayers.includes(layer)) return;
       (document.features || []).forEach(normalizeLegacyAutomaticGrade);
       L.geoJSON({...document, features: document.features.filter(feature => inEvidenceScope(layer, feature))}, {
+        pane: "reviewEvidence", interactive: false, pmIgnore: true,
         style: (feature) => evidenceStyle(layer, feature, {maskFill, contextLine}),
         pointToLayer: (_, latlng) => L.circleMarker(latlng, {
+          pane: "reviewEvidence", interactive: false,
           radius: 6, color: "#171c19", weight: 2,
           fillColor: {spatial_context: contextLine, roi_retry_seeds: "#e5a56a"}[layer] || seedFill,
           fillOpacity: 0.95,
         }),
-        onEachFeature: (feature, vectorLayer) => {
-          const label = evidenceLabel(layer, feature);
-          if (label) {
-            vectorLayer.bindTooltip(label, { className: "evidence-hover-label" });
-          }
-          vectorLayer.bindPopup(evidencePopup(feature), { maxWidth: 250, maxHeight: 180 });
-        },
       }).addTo(evidenceGroups[layer]);
     });
     focusCurrentLayer();
@@ -989,12 +1001,23 @@ import {geometryHandles, hexagonInView} from './geometry-handles.js';
     if (layerScope === "others") loadEvidence(current()).catch(error => setMessage(error.message));
   });
 
+  function renderInspectedGeometry(item) {
+    const inspectedMask = selectedParcel ? null : item;
+    ui["selected-geometry-title"].textContent = selectedParcel ? "Parcel·la seleccionada" : "Màscara activa";
+    renderMaskSummary(ui["active-mask-data"], inspectedMask, selectedParcel);
+    ui["parcel-metadata"].hidden = !selectedParcel;
+    renderParcelDetails(ui["parcel-facts"], selectedParcel);
+    if (inspectedMask) renderMetadataDetails(ui.details, metadata(inspectedMask));
+    else ui.details.replaceChildren();
+    if (!ui["metadata-panel"].hidden) renderMaskEvidence(ui["mask-evidence"], inspectedMask);
+    ui["selection-count"].textContent = selectionLabel();
+  }
+
   function render({ moveMap = false, fitRoi = false } = {}) {
     const item = current();
     applyLayerScope(item);
-    renderMaskSummary(ui["active-mask-data"], current());
+    renderInspectedGeometry(item);
     const pending = items.filter(isPending).length;
-    ui["selection-count"].textContent = selectionLabel();
     ui.counter.textContent = item
       ? `${position + 1} / ${items.length} · ${pending} pendents`
       : visibleGeometryProposals().length
@@ -1010,10 +1033,6 @@ import {geometryHandles, hexagonInView} from './geometry-handles.js';
         : "No hi ha elements per revisar";
       ui["automatic-state"].className = "state";
       ui["current-id"].textContent = "Cap màscara seleccionada";
-      ui["selection-count"].textContent = "0 seleccionades";
-      ui.details.replaceChildren();
-      hideMaskInfo();
-      renderMaskEvidence(ui["mask-evidence"], null);
       focusCurrentLayer();
       updateButtons();
       return loadEvidence(null);
@@ -1043,9 +1062,6 @@ import {geometryHandles, hexagonInView} from './geometry-handles.js';
          : ""
     }`;
     updateAutomaticState(properties);
-    renderMetadataDetails(ui.details, properties);
-    if (!ui["mask-info"].hidden) renderMaskInfo(ui["mask-info-data"], item);
-    if (!ui["metadata-panel"].hidden) renderMaskEvidence(ui["mask-evidence"], item);
     const bounds = L.geoJSON(item).getBounds();
     if (moveMap && bounds.isValid()) {
       map.panTo(bounds.getCenter(), { animate: false });
@@ -1067,7 +1083,7 @@ import {geometryHandles, hexagonInView} from './geometry-handles.js';
     const proposalTriage = currentCollection()?.purpose === "proposal_triage";
     const geometryReady = collectionLayer && loadedCollectionId === collectionId();
     [ui.previous, ui.next].forEach((button) => {
-      button.disabled = disabled;
+      button.disabled = !item || mode !== null || busy;
     });
     const assignmentDisabled = disabled || selectedItems().some(
       (selected) => !actionableAssignment(selected),
@@ -1099,9 +1115,8 @@ import {geometryHandles, hexagonInView} from './geometry-handles.js';
     const singleGeometry = editingLayers.length === 1;
     const creating = mode === "create";
     const canAdjust = singleGeometry && !drawingDraft;
-    ui["simplify-target"].hidden = ui["reshape-tools"].hidden = ui["buffer-tools"].hidden = !canAdjust;
+    ui["simplify-target"].hidden = ui["reshape-tools"].hidden = !canAdjust;
     ui["simplify-target"].disabled = ui["reshape-tools"].disabled = busy || !canAdjust;
-    ui["buffer-tools"].disabled = busy || !canAdjust || !pixelSizeM;
     ui["geometry-handles"].hidden = ui["geometry-vertices"].hidden = !canAdjust;
     ui["geometry-handle-rotate"].hidden = !canAdjust || geometryInput !== "handles";
     ui["geometry-handles"].disabled = ui["geometry-vertices"].disabled = ui["geometry-handle-rotate"].disabled = busy;
@@ -1121,8 +1136,8 @@ import {geometryHandles, hexagonInView} from './geometry-handles.js';
     ui["goto-submit"].disabled = busy || mode !== null;
     ui["multi-select"].setAttribute("aria-pressed", String(multiSelectMode));
     ui["box-select"].setAttribute("aria-pressed", String(boxSelectionEnabled()));
-    ui["fit-current"].disabled = busy || drawingDraft || (!item && !editingLayers.length);
-    ui["fit-roi"].disabled = busy || !item || !currentRoiBounds || mode !== null;
+    ui["fit-current"].disabled = busy || drawingDraft || (!item && !selectedParcel && !editingLayers.length);
+    ui["fit-roi"].disabled = busy || !item || Boolean(selectedParcel) || !currentRoiBounds || mode !== null;
     ui["fit-coverage"].disabled = busy || !coverageBounds?.isValid() || mode !== null;
     ui["fit-current"].setAttribute("aria-pressed", String(viewPreset === "current"));
     ui["fit-roi"].setAttribute("aria-pressed", String(viewPreset === "roi"));
@@ -1158,6 +1173,7 @@ import {geometryHandles, hexagonInView} from './geometry-handles.js';
     preferredItemId = null,
     { fitRoi = preferredItemId === null, resetHistory = preferredItemId === null } = {},
   ) {
+    if (selectedParcel) resetSelection();
     const loadingCollectionId = collectionId();
     loadedCollectionId = undefined;
     updateButtons();
@@ -1382,6 +1398,10 @@ import {geometryHandles, hexagonInView} from './geometry-handles.js';
       return;
     }
     if (moved) {
+      if (selectedParcel) {
+        resetSelection();
+        selectedItemIds.clear();
+      }
       const matchedIds = [];
       collectionLayer?.eachLayer((layer) => {
         if (layer.getBounds().intersects(bounds)) {
@@ -1639,13 +1659,12 @@ import {geometryHandles, hexagonInView} from './geometry-handles.js';
     drawingDraft = false;
     pauseGeometryInput();
     for (const layer of editingLayers) {
-      layer.off(vertexEvents, startGeometryPreview);
+      layer.off(vertexEvents, resetSimplification);
       if (mode === "create") map.removeLayer(layer);
     }
     editingLayers = [];
     draftReference = null;
     simplifyBase = undefined;
-    resetRotation();
     originalGeometryById.clear();
     mode = null;
     if (actions.isActive(ui["geometry-action"])) actions.close(false);
@@ -1663,7 +1682,7 @@ import {geometryHandles, hexagonInView} from './geometry-handles.js';
     ui["geometry-hint"].textContent = drawingDraft
       ? "Marca els vèrtexs al mapa i tanca el polígon per previsualitzar-lo."
       : geometryInput === "handles"
-      ? `Arrossega el centre per moure i les cantonades per ${handlesRotating ? "girar" : "canviar la mida"}. Doble clic al centre per alternar.`
+      ? `Mou amb les fletxes o arrossegant el centre. Arrossega les cantonades per ${handlesRotating ? "girar" : "canviar la mida"}. Doble clic al centre per alternar.`
       : "Arrossega els vèrtexs al mapa. Els canvis s’apliquen quan els deses.";
   }
 
@@ -1734,24 +1753,6 @@ import {geometryHandles, hexagonInView} from './geometry-handles.js';
     }).catch(() => { /* Keep the topology-based bounds if the exact limits cannot be read. */ });
   }
 
-  const rotation = ui["rotation-angle"];
-  function showAngle(angle) {
-    rotation.value = angle;
-    ui["rotation-dial"].style.setProperty("--angle", `${angle}deg`);
-    ui["rotation-value"].textContent = `${angle}°`;
-  }
-
-  function resetRotation() {
-    rotationBase = undefined;
-    rotationApplied = 0;
-    showAngle(0);
-  }
-
-  function startGeometryPreview() {
-    resetRotation();
-    resetSimplification();
-  }
-
   async function previewGeometry(operation, options = {}) {
     if (busy || drawingDraft || transformHandles.dragging || editingLayers.length !== 1) return;
     const [layer] = editingLayers;
@@ -1760,20 +1761,15 @@ import {geometryHandles, hexagonInView} from './geometry-handles.js';
     setBusy(true, "Calculant el contorn…");
     pauseGeometryInput();
     try {
-      let base = before;
-      if (operation === "simplify") base = simplifyBase || before;
-      if (operation === "rotate") base = rotationBase ??= before;
+      const base = operation === "simplify" ? simplifyBase || before : before;
       const {geometry, vertices} = await geometryPreviewRequest(base, operation, options);
       if (JSON.stringify(geometry) !== JSON.stringify(before)) {
         const depth = geometry.type === "MultiPolygon" ? 2 : 1;
         layer.setLatLngs(L.GeoJSON.coordsToLatLngs(geometry.coordinates, depth));
       }
       ui["geometry-feedback"].textContent = `${vertices} vèrtexs · previsualització sense desar`;
-      if (operation === "rotate") rotationApplied = options.angle;
-      else resetRotation();
       if (operation !== "simplify") resetSimplification();
     } catch (error) {
-      if (operation === "rotate") showAngle(rotationApplied);
       ui["geometry-feedback"].textContent = error.message;
     } finally {
       resumeGeometryInput();
@@ -1796,48 +1792,29 @@ import {geometryHandles, hexagonInView} from './geometry-handles.js';
   ui["vertex-limit"].addEventListener("input", () => {
     if (ui["vertex-limit"].validity.valid) ui["vertex-slider"].value = ui["vertex-limit"].value;
   });
-  ui["rectangle-geometry"].addEventListener("click", () => previewGeometry("rectangle"));
-  ui["l-geometry"].addEventListener("click", () => previewGeometry("l_shape"));
-  ui["mirror-geometry"].addEventListener("click", () => previewGeometry("mirror"));
-  ui["triangle-geometry"].addEventListener("change", (event) => {
-    const operation = event.target.value;
-    event.target.value = "";
-    if (operation) previewGeometry(operation);
+  ui["reshape-tools"].querySelectorAll("[data-shape]").forEach(button => {
+    button.addEventListener("click", () => previewGeometry(button.dataset.shape));
   });
   ui["geometry-vertices"].addEventListener("click", () => setGeometryInput("vertices"));
   ui["geometry-handles"].addEventListener("click", () => setGeometryInput("handles"));
   ui["geometry-handle-rotate"].addEventListener("click", () => transformHandles.setRotationMode(!handlesRotating));
-  for (const [id, sign] of [["grow-geometry", 1], ["shrink-geometry", -1]]) {
-    ui[id].addEventListener("click", () => {
-      const pixels = ui["buffer-pixels"];
-      if (pixels.reportValidity()) previewGeometry("buffer", {pixels: pixels.valueAsNumber * sign});
-    });
-  }
-  function angleAtPointer(event) {
-    const {left, top, width, height} = rotation.getBoundingClientRect();
-    const x = event.clientX - left - width / 2;
-    const y = event.clientY - top - height / 2;
-    const angle = Math.atan2(x, -y) * 180 / Math.PI;
-    showAngle((Math.round(angle) + 360) % 360);
-  }
-  rotation.addEventListener("pointerdown", (event) => {
-    if (event.button !== 0 || rotation.matches(":disabled")) return;
+  const arrowOffsets = {
+    ArrowLeft: L.point(-1, 0), ArrowRight: L.point(1, 0),
+    ArrowUp: L.point(0, -1), ArrowDown: L.point(0, 1),
+  };
+  document.addEventListener("keydown", event => {
+    const offset = arrowOffsets[event.key];
+    if (!offset || busy || event.ctrlKey || event.metaKey || event.altKey
+        || document.querySelector("dialog[open]")
+        || event.target.closest("input, textarea, select, [role=separator]")
+        || event.target.isContentEditable) return;
+    const translated = transformHandles.nudge(offset, simplifyBase);
+    if (!translated) return;
+    simplifyBase = translated;
     event.preventDefault();
-    rotation.focus();
-    rotation.setPointerCapture(event.pointerId);
-    angleAtPointer(event);
-  });
-  rotation.addEventListener("pointermove", (event) => {
-    if (rotation.hasPointerCapture(event.pointerId)) angleAtPointer(event);
-  });
-  rotation.addEventListener("pointerup", (event) => {
-    if (!rotation.hasPointerCapture(event.pointerId)) return;
-    rotation.releasePointerCapture(event.pointerId);
-    previewGeometry("rotate", {angle: rotation.valueAsNumber});
-  });
-  rotation.addEventListener("pointercancel", () => showAngle(rotationApplied));
-  rotation.addEventListener("input", () => showAngle(rotation.valueAsNumber));
-  rotation.addEventListener("change", () => previewGeometry("rotate", {angle: rotation.valueAsNumber}));
+    event.stopPropagation();
+  }, {capture: true});
+
   ui["cancel-geometry"].addEventListener("click", () => {
     const trigger = mode === "create" ? ui.draw : ui.edit;
     cancelGeometry();
@@ -1846,9 +1823,7 @@ import {geometryHandles, hexagonInView} from './geometry-handles.js';
   ui.edit.addEventListener("click", () => {
     if (ui.edit.disabled || !collectionLayer || !selectionSize()) return;
     if (mode !== "edit") {
-      hideMaskInfo();
-      map.closePopup();
-      if (!map.hasLayer(reviewDisplayGroup)) reviewDisplayGroup.addTo(map);
+      if (!map.hasLayer(reviewDisplayGroup)) layerControl.showLayer(reviewDisplayGroup);
       mode = "edit";
       editingLayers = [];
       originalGeometryById.clear();
@@ -1861,11 +1836,11 @@ import {geometryHandles, hexagonInView} from './geometry-handles.js';
           layerItemId,
           JSON.stringify(layer.toGeoJSON(false).geometry),
         );
-        layer.on(vertexEvents, startGeometryPreview);
+        layer.on(vertexEvents, resetSimplification);
       });
       transformHandles.setRotationMode(false);
       setGeometryInput("vertices");
-      startGeometryPreview();
+      resetSimplification();
     }
     openGeometryPanel(ui.edit);
   });
@@ -1934,15 +1909,15 @@ import {geometryHandles, hexagonInView} from './geometry-handles.js';
   function replaceDraft(latlngs) {
     pauseGeometryInput();
     for (const layer of editingLayers) {
-      layer.off(vertexEvents, startGeometryPreview);
+      layer.off(vertexEvents, resetSimplification);
       map.removeLayer(layer);
     }
     const draft = L.polygon(latlngs, draftStyle).addTo(map);
-    draft.on(vertexEvents, startGeometryPreview);
+    draft.on(vertexEvents, resetSimplification);
     editingLayers = [draft];
     transformHandles.setRotationMode(false);
     setGeometryInput("handles");
-    startGeometryPreview();
+    resetSimplification();
     ui["geometry-feedback"].textContent = "Contorn provisional · encara no s’ha desat";
   }
 
@@ -1950,8 +1925,6 @@ import {geometryHandles, hexagonInView} from './geometry-handles.js';
     if (ui.draw.disabled) return;
     const fresh = mode !== "create";
     if (fresh) {
-      hideMaskInfo();
-      map.closePopup();
       mode = "create";
       draftReference = current();
     }
@@ -2051,16 +2024,17 @@ import {geometryHandles, hexagonInView} from './geometry-handles.js';
 
   ui["fit-current"].addEventListener("click", () => {
     const item = current();
-    if (!item && !editingLayers.length) return;
     const bounds = L.latLngBounds();
     if (editingLayers.length) {
       editingLayers.forEach(layer => bounds.extend(layer.getBounds()));
+    } else if (selectedParcel) {
+      bounds.extend(parcelHighlight.getBounds());
     } else {
       collectionLayer?.eachLayer((layer) => {
         if (selectedItemIds.has(itemId(layer.feature))) bounds.extend(layer.getBounds());
       });
     }
-    if (!bounds.isValid()) bounds.extend(L.geoJSON(item).getBounds());
+    if (!bounds.isValid() && item) bounds.extend(L.geoJSON(item).getBounds());
     if (bounds.isValid()) {
       viewPreset = "current";
       applyingViewPreset = true;
@@ -2234,7 +2208,7 @@ import {geometryHandles, hexagonInView} from './geometry-handles.js';
         candidate.tabIndex = selected ? 0 : -1;
         ui[candidate.getAttribute("aria-controls")].hidden = !selected;
       });
-      if (tab === ui["metadata-tab"]) renderMaskEvidence(ui["mask-evidence"], current());
+      if (tab === ui["metadata-tab"]) renderMaskEvidence(ui["mask-evidence"], selectedParcel ? null : current());
     });
     tab.addEventListener("keydown", (event) => {
       const available = tabs.filter(candidate => !candidate.disabled);
@@ -2250,25 +2224,6 @@ import {geometryHandles, hexagonInView} from './geometry-handles.js';
       next.click();
       next.focus();
     });
-  });
-
-  function showMaskInfo() {
-    map.closePopup();
-    renderMaskInfo(ui["mask-info-data"], current());
-    ui["mask-info"].hidden = false;
-  }
-
-  function hideMaskInfo() {
-    if (ui["mask-info"].contains(document.activeElement)) map.getContainer().focus({ preventScroll: true });
-    ui["mask-info"].hidden = true;
-  }
-
-  map.on("click popupopen", hideMaskInfo);
-  ui["close-mask-info"].addEventListener("click", hideMaskInfo);
-  ui["open-mask-metadata"].addEventListener("click", () => {
-    ui["metadata-tab"].click();
-    ui["mask-evidence"].focus();
-    hideMaskInfo();
   });
 
   document.addEventListener("keydown", (event) => {
@@ -2298,10 +2253,6 @@ import {geometryHandles, hexagonInView} from './geometry-handles.js';
       if (!ui.undo.disabled) ui.undo.click();
     } else if (event.key === "Escape") {
       event.preventDefault();
-      if (!ui["mask-info"].hidden) {
-        hideMaskInfo();
-        return;
-      }
       boxSelectButtonMode = false;
       boxZoomMode = false;
       multiSelectMode = false;

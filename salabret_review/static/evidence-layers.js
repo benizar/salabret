@@ -1,23 +1,4 @@
 import {gradeColor} from './review-status.mjs';
-import {reviewModelLabel} from './model-evidence.mjs';
-
-const evidenceNames = {
-  source_seeds: "Llavor de la font",
-  origins: "Llavor de l’eixida",
-  roi_bounds: "Calada (ROI)",
-  chip_bounds: "Xip",
-  roi_retry_seeds: "Llavor de repesca",
-  roi_retry_fragments: "Fragment original de vora",
-  cadastral_parcels: "Geometria d’agrupació",
-  candidate_buildings: "Edifici candidat",
-  spatial_context: "Entorn espacial",
-  detections: "Detecció",
-  proposal_masks: "Màscara de proposta",
-  consensus: "Caixa de consens",
-  masks: "Màscara final",
-  sample_installations: "Instal·lació de la mostra",
-  installations: "Instal·lació original",
-};
 
 export function evidenceStyle(layer, feature, {maskFill, contextLine}) {
   const properties = feature.properties || {};
@@ -79,34 +60,4 @@ export function evidenceStyle(layer, feature, {maskFill, contextLine}) {
     };
   }
   return styles[layer] || { color: "#59636b", weight: 1, fillOpacity: 0.05 };
-}
-
-export function evidenceLabel(layer, feature) {
-  const properties = feature.properties || {};
-  const validationLabels = { accepted: "Validada", rejected: "Rebutjada", pending: "Pendent" };
-  return [
-    evidenceNames[layer] || layer,
-    reviewModelLabel(properties.model),
-    properties.label,
-    validationLabels[properties.validation_status] || properties.validation_status,
-    properties.detection_id || properties.mask_id || properties.consensus_id
-      || properties.context_id || properties.building_id
-       || properties.installation_id || properties.retry_id,
-  ].filter(Boolean).join(" · ");
-}
-
-/** Present the recorded attributes of a selected evidence feature. */
-export function evidencePopup(feature) {
-  const properties = feature.properties || {};
-  const list = document.createElement("dl");
-  list.className = "evidence-fields";
-  for (const [key, value] of Object.entries(properties)) {
-    if (value == null || value === "") continue;
-    const term = document.createElement("dt");
-    const description = document.createElement("dd");
-    term.textContent = key;
-    description.textContent = String(value);
-    list.append(term, description);
-  }
-  return list;
 }

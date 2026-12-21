@@ -68,21 +68,13 @@
         <div id="busy" class="busy-indicator" role="status" aria-live="assertive" hidden>
           <i aria-hidden="true"></i><span id="busy-label">Desant al GeoPackage…</span>
         </div>
-        <section id="mask-info" class="mask-info" aria-labelledby="mask-info-title" hidden>
-          <div class="mask-info-header">
-            <h2 id="mask-info-title">Màscara activa</h2>
-            <button type="button" id="close-mask-info" aria-label="Tanca el resum de la màscara">×</button>
-          </div>
-          <div id="mask-info-data" aria-live="polite"></div>
-          <button type="button" id="open-mask-metadata">Més detalls</button>
-        </section>
       </div>
       <div class="map-inspection-controls">
       <nav class="map-view-controls leaflet-bar" aria-label="Controls de vista">
         <button id="previous-view" class="map-view-button" type="button" title="Vista anterior" aria-label="Torna a la vista anterior">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 10-5 5 5 5m-5-5h11a5 5 0 0 0 0-10h-2"/></svg>
         </button>
-        <button id="fit-current" class="map-view-button" type="button" title="Ajusta les màscares seleccionades" aria-label="Ajusta la vista a les màscares seleccionades" aria-pressed="false">
+        <button id="fit-current" class="map-view-button" type="button" title="Enquadra la selecció" aria-label="Enquadra la geometria seleccionada" aria-pressed="false">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V6a2 2 0 0 1 2-2h2M4 16v2a2 2 0 0 0 2 2h2M16 4h2a2 2 0 0 1 2 2v2M16 20h2a2 2 0 0 0 2-2v-2M8 11a3 3 0 1 0 6 0 3 3 0 0 0-6 0M16 16l-2.5-2.5"/></svg>
         </button>
         <button id="fit-roi" class="map-view-button" type="button" title="Enquadra la zona de revisió (ROI) de la màscara activa" aria-label="Enquadra la zona de revisió (ROI) de la màscara activa" aria-pressed="false" disabled>
@@ -97,12 +89,12 @@
         <button id="split-view" class="map-view-button" type="button" title="Vista partida: compara escala o temps" aria-label="Activa la vista partida per comparar escala o temps" aria-controls="review-context" aria-pressed="false">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1M12 4v16M8 12h.01M16 12h.01"/></svg>
         </button>
-        <button id="toggle-mask-summary" class="map-view-button" type="button" title="Mostra o oculta la taula de la màscara activa" aria-label="Mostra o oculta la taula de la màscara activa" aria-controls="active-mask-summary" aria-expanded="true" aria-pressed="true">
+        <button id="toggle-mask-summary" class="map-view-button" type="button" title="Mostra o oculta les dades de la selecció" aria-label="Mostra o oculta les dades de la selecció" aria-controls="active-mask-summary" aria-expanded="true" aria-pressed="true">
           <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="1"/><path d="M3 9h18M3 14h18M10 9v11"/></svg>
         </button>
       </nav>
-      <section id="active-mask-summary" class="active-mask-summary" aria-label="Dades de la màscara activa" tabindex="0">
-        <h2>Màscara activa</h2>
+      <section id="active-mask-summary" class="active-mask-summary" aria-labelledby="selected-geometry-title" tabindex="0">
+        <h2 id="selected-geometry-title">Màscara activa</h2>
         <table><tbody id="active-mask-data" aria-live="polite"></tbody></table>
       </section>
       </div>
@@ -266,6 +258,10 @@
             <dl id="details" class="metadata-data"></dl>
           </details>
         </section>
+        <section id="parcel-metadata" aria-labelledby="parcel-metadata-title" hidden>
+          <h2 id="parcel-metadata-title">Parcel·la</h2>
+          <dl id="parcel-facts" class="metadata-data"></dl>
+        </section>
         <details class="metadata-section">
           <summary>Ortofoto del detall</summary>
           <dl id="imagery-details" class="metadata-data"></dl>
@@ -303,7 +299,7 @@
           <form id="geometry-tools" novalidate>
             <p id="geometry-hint" class="action-hint"></p>
             <div class="action-buttons-inline">
-              <button id="geometry-vertices" type="button" aria-pressed="true"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#simplify"></use></svg>Vèrtexs</button>
+              <button id="geometry-vertices" type="button" aria-pressed="true"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#vertices"></use></svg>Vèrtexs</button>
               <button id="geometry-handles" type="button" aria-pressed="false"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#scale-corner"></use></svg>Tiradors</button>
               <button id="geometry-handle-rotate" type="button" aria-pressed="false" hidden><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#rotate"></use></svg>Gira al mapa</button>
               <button id="geometry-freehand" type="button" hidden><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#draw-rectangle"></use></svg><span>Dibuixa a mà</span></button>
@@ -319,34 +315,17 @@
               <button id="simplify-geometry" type="submit"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#simplify"></use></svg>Simplifica</button>
             </fieldset>
             <fieldset id="reshape-tools" class="geometry-settings">
-              <legend>Forma i orientació</legend>
+              <legend>Formes predefinides</legend>
               <div class="action-buttons-inline">
-                <button id="rectangle-geometry" type="button" title="Rectangle orientat d’àrea equivalent"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#rectangle"></use></svg>Rectangle</button>
-                <button id="l-geometry" type="button" title="Contorn orientat en L, d’àrea equivalent"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#l-shape"></use></svg>Forma en L</button>
-                <button id="mirror-geometry" type="button" title="Inverteix la dreta i l’esquerra respecte del centre"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#mirror"></use></svg>Simetria</button>
-                <select id="triangle-geometry" aria-label="Forma de triangle">
-                  <option value="">Triangles…</option>
-                  <option value="triangle_equilateral">Triangle equilàter</option>
-                  <option value="triangle_isosceles">Triangle isòsceles</option>
-                  <option value="triangle_right">Triangle rectangle</option>
-                  <option value="triangle_scalene">Triangle escalè</option>
-                </select>
+                <button id="rectangle-geometry" class="icon-control" type="button" data-shape="rectangle" title="Rectangle" aria-label="Rectangle"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#rectangle"></use></svg></button>
+                <button id="l-geometry" class="icon-control" type="button" data-shape="l_shape" title="Forma en L" aria-label="Forma en L"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#l-shape"></use></svg></button>
+                <button class="icon-control" type="button" data-shape="hexagon" title="Hexàgon" aria-label="Hexàgon"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#hexagon"></use></svg></button>
+                <button class="icon-control" type="button" data-shape="triangle_equilateral" title="Triangle equilàter" aria-label="Triangle equilàter"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#triangle-equilateral"></use></svg></button>
+                <button class="icon-control" type="button" data-shape="triangle_isosceles" title="Triangle isòsceles" aria-label="Triangle isòsceles"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#triangle-isosceles"></use></svg></button>
+                <button class="icon-control" type="button" data-shape="triangle_right" title="Triangle rectangle" aria-label="Triangle rectangle"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#triangle-right"></use></svg></button>
+                <button class="icon-control" type="button" data-shape="triangle_scalene" title="Triangle escalè" aria-label="Triangle escalè"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#triangle-scalene"></use></svg></button>
+                <button id="mirror-geometry" class="icon-control" type="button" data-shape="mirror" title="Simetria" aria-label="Simetria"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#mirror"></use></svg></button>
               </div>
-              <label class="geometry-rotation">
-                <span class="rotation-dial" id="rotation-dial">
-                  <input id="rotation-angle" type="range" min="0" max="360" step="1" value="0" aria-label="Angle de rotació en graus">
-                </span>
-                <span>Gira <output id="rotation-value" for="rotation-angle">0°</output></span>
-              </label>
-            </fieldset>
-            <fieldset id="buffer-tools" class="geometry-settings">
-              <legend>Amplia o redueix <small>(marge)</small></legend>
-              <div class="action-buttons-inline">
-                <button id="shrink-geometry" class="icon-control" type="button" aria-label="Redueix el contorn" title="Redueix el contorn"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#subtract"></use></svg></button>
-                <label class="buffer-distance"><input id="buffer-pixels" type="number" min="1" max="1000" step="1" value="1" required> píxels</label>
-                <button id="grow-geometry" class="icon-control" type="button" aria-label="Amplia el contorn" title="Amplia el contorn"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#add"></use></svg></button>
-              </div>
-              <p id="buffer-resolution" class="action-hint"></p>
             </fieldset>
             <output id="geometry-feedback" aria-live="polite"></output>
             <div class="action-buttons-inline">

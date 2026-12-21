@@ -181,7 +181,7 @@ def _normalized_review_masks(
     source_seed_ids_by_sample: dict[str, tuple[str, ...]],
     source_fids_by_sample: dict[str, tuple[int, ...]],
 ) -> list[dict[str, Any]]:
-    """Expose each deduplicated representative without fusing nearby masks."""
+    """Expose each consolidated contour and its original mask lineage."""
     if not deduplicated_masks:
         return []
     if precision_m is not None and (
@@ -201,11 +201,9 @@ def _normalized_review_masks(
                 "Deduplicated representative is missing from segmentations: "
                 f"{representative_id}"
             )
-        geometry = (
-            make_valid(representative.geometry)
-            if not representative.geometry.is_valid
-            else representative.geometry
-        )
+        geometry = deduplicated.geometry
+        if not geometry.is_valid:
+            geometry = make_valid(geometry)
         if precision_m is not None:
             geometry = set_precision(geometry, precision_m, mode="valid_output")
         polygons = _polygon_parts(geometry)
@@ -333,6 +331,13 @@ def _normalized_review_masks(
             for item in validation_detections
         )
         source_mask_ids = list(deduplicated.member_ids)
+        seam_links = deduplicated.properties.get("chip_seam_links", [])
+        seam_joins = sum(link.get("method") != "clipped_duplicate" for link in seam_links)
+        normalization_method = "deduplicated_representative_explode"
+        if seam_joins:
+            normalization_method = "chip_seam_union"
+        elif seam_links:
+            normalization_method = "chip_edge_duplicate"
         source_grades = sorted(
             {
                 consensus_grades[item.consensus_id]
@@ -400,7 +405,8 @@ def _normalized_review_masks(
                     "automatic_segmentation_quality_grade": (
                         "orange" if quality_flags else "green"
                     ),
-                    "duplicate_count": len(source_mask_ids) - 1,
+                    "duplicate_count": len(source_mask_ids) - 1 - seam_joins,
+                    **({"chip_seam_links": seam_links} if seam_links else {}),
                     "sample_installation_ids": sorted(
                         {
                             item.installation_id
@@ -499,9 +505,7 @@ def _normalized_review_masks(
                         validation_detections=validation_detections,
                     ),
                     "normalization_precision_m": precision_m,
-                    "normalization_method": (
-                        "deduplicated_representative_explode"
-                    ),
+                    "normalization_method": normalization_method,
                 },
             }
         )

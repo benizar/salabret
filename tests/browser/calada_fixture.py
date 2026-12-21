@@ -86,6 +86,13 @@ def fixture(root: Path) -> WebConfig:
             ring = [(x,4550000),(x+50,4550000),(x+50,4550050),(x,4550050),(x,4550000)]
             dst.write({'geometry': {'type': 'Polygon', 'coordinates': [ring]},
                        'properties': {'chip_id': f'chip-{x}'}})
+    with fiona.open(workspace, 'w', driver='GPKG', layer='cadastral_parcels', crs='EPSG:25831',
+                    schema={'geometry': 'Polygon',
+                            'properties': {'sample_id': 'str', 'parcel_id': 'str', 'area_m2': 'float'}}) as dst:
+        dst.write({
+            'geometry': box(350015, 4550018, 350052, 4550052).__geo_interface__,
+            'properties': {'sample_id': 'prepared', 'parcel_id': 'parcel·la-fixture', 'area_m2': 1258},
+        })
     write_run_metadata(workspace, out/'run.yaml', {'run':{'completed_at':'2026-12-01T10:00:00Z','prepare_only':False,
         'models_requested':['solarseg'], 'project_config_sha256':complete.config_sha256}, 'models':{'solarseg':{'status':'ok'}},
         'segmenter':{'status':'skipped','reason':'no detector candidates'},

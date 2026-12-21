@@ -142,6 +142,10 @@ def test_shape_rotation_symmetry_and_pixel_buffer_are_previews(client: TestClien
         assert len(triangle.exterior.coords) == 4
         assert triangle.area == pytest.approx(polygon.area)
         assert triangle.centroid.distance(polygon.centroid) < 1e-6
+    hexagon = preview(polygon, "hexagon")
+    assert len(hexagon.exterior.coords) == 7
+    assert hexagon.area == pytest.approx(polygon.area)
+    assert hexagon.centroid.distance(polygon.centroid) < 1e-6
     assert preview(polygon, "rotate", angle=90).bounds == pytest.approx(
         (350002, 4549998, 350006, 4550006), abs=1e-6,
     )
@@ -665,13 +669,13 @@ def test_remove_manual_create_export_and_static_ui(client: TestClient) -> None:
     assert "Geometries d’agrupació/extensió" in layers
     assert "Parcel·les cadastrals" not in layers
     assert "Entorn espacial" in layers
-    assert "function renderMaskInfo" in details
+    assert "function renderMaskSummary" in details
     assert "function renderMaskEvidence" in details
     assert "representative_prompt_model" in details
     assert "representative_segmenter" in details
-    assert 'id="mask-info"' in index.text and 'id="open-mask-metadata"' in index.text
-    assert "layer.bindTooltip(() =>" not in script.text
-    assert "vectorLayer.bindTooltip" in script.text
+    assert 'id="mask-info"' not in index.text
+    assert 'id="parcel-facts"' in index.text
+    assert "bindPopup" not in script.text and "bindTooltip" not in script.text
     assert 'viewPreset === "current"' in script.text
     assert 'viewPreset === "roi"' in script.text
     assert "boxZoomMode" in script.text

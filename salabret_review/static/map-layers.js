@@ -1,11 +1,56 @@
 import {humanReviewColors} from './review-status.mjs';
 
-const layerLabel = (section, heading, className, label) => (
-  `<span class="layer-group-label group-${section}">${heading}</span>`
-  + `<span class="layer-key ${className}"><i></i>${label}</span>`
-);
 export const coverageLayers = ["source_seeds", "origins", "roi_bounds", "chip_bounds"];
-export const viewportLayers = [...coverageLayers, "proposal_masks", "masks"];
+export const viewportLayers = [...coverageLayers, "cadastral_parcels", "proposal_masks", "masks"];
+
+function addLayerGroups(map, panel, sections) {
+  const entries = new Map();
+  for (const [section, heading, layers] of sections) {
+    const group = document.createElement('fieldset');
+    group.className = 'legend-layer-group';
+    group.dataset.layerGroup = section;
+    group.innerHTML = `<legend><label><input type="checkbox" checked>${heading}</label></legend>
+      <div class="legend-layer-options"></div>`;
+    const visibility = group.querySelector('input');
+    const options = group.querySelector('.legend-layer-options');
+    const syncLayers = new Set();
+    const update = () => {
+      group.classList.toggle('is-muted', !visibility.checked);
+      for (const syncVisibility of syncLayers) syncVisibility();
+    };
+    visibility.addEventListener('change', update);
+    for (const [key, text, layer] of layers) {
+      const row = document.createElement('label');
+      row.innerHTML = `<input type="checkbox"><span class="layer-key ${key}"><i aria-hidden="true"></i>${text}</span>`;
+      const choice = row.querySelector('input');
+      choice.checked = map.hasLayer(layer);
+      const syncVisibility = () => {
+        if (visibility.checked && choice.checked) map.addLayer(layer);
+        else map.removeLayer(layer);
+      };
+      syncLayers.add(syncVisibility);
+      choice.addEventListener('change', syncVisibility);
+      options.append(row);
+      entries.set(layer, {
+        remove() {
+          syncLayers.delete(syncVisibility);
+          row.remove();
+          map.removeLayer(layer);
+          group.hidden = !options.childElementCount;
+        },
+        show() {
+          visibility.checked = choice.checked = true;
+          update();
+        },
+      });
+    }
+    panel.append(group);
+  }
+  return {
+    removeLayer: layer => entries.get(layer)?.remove(),
+    showLayer: layer => entries.get(layer)?.show(),
+  };
+}
 
 /** Construct the review map, its synchronized comparison map and named overlays. */
 export function createReviewMap(L) {
@@ -32,6 +77,11 @@ export function createReviewMap(L) {
     button.title = label;
     button.setAttribute('aria-label', label);
   }
+  // Keep the clickable parcel beneath Leaflet's default pane for review masks.
+  map.createPane("reviewEvidence").style.zIndex = 397;
+  for (const target of [map, overviewMap]) {
+    target.createPane("surveyParcels").style.zIndex = 398;
+  }
   map.createPane("originalSeeds");
   map.getPane("originalSeeds").style.zIndex = 690;
   overviewMap.createPane("originalSeeds");
@@ -43,7 +93,6 @@ export function createReviewMap(L) {
     className: "origin-star-marker",
     iconSize: [30, 30],
     iconAnchor: [15, 15],
-    popupAnchor: [0, -15],
     html: [
       '<svg viewBox="0 0 24 24" aria-hidden="true">',
       '<path class="origin-star-halo" d="m12 1.7 3.15 6.38 7.04 1.02-5.1 4.97 1.2 7.01L12 17.77l-6.29 3.31 1.2-7.01-5.1-4.97 7.04-1.02L12 1.7Z"/>',
@@ -54,6 +103,7 @@ export function createReviewMap(L) {
   const reviewStatusLayer = L.layerGroup();
   const reviewDisplayGroup = L.layerGroup([reviewStatusLayer]).addTo(map);
   const geometryProposalLayer = L.geoJSON([], {
+    interactive: false,
     style: (feature) => ({
       color: feature.properties?._proposal_state === "accepted" ? humanReviewColors.accepted : "#7B5BA7",
       weight: 3,
@@ -67,7 +117,7 @@ export function createReviewMap(L) {
     ...coverageLayers, "spatial_context", "cadastral_parcels",
   ]);
   const sampleScopedEvidence = new Set([
-    "spatial_context", "cadastral_parcels", "roi_bounds",
+    "spatial_context", "roi_bounds",
   ]);
   const evidenceGroups = Object.fromEntries([
     ...coverageLayers, "spatial_context", "cadastral_parcels", "candidate_buildings",
@@ -107,11 +157,12 @@ export function createReviewMap(L) {
       ["key-installation", "Instal·lacions originals", evidenceGroups.installations],
     ]],
   ];
-  const overlays = Object.fromEntries(sections.flatMap(([section, heading, layers]) => (
-    layers.map(([key, text, layer]) => [layerLabel(section, heading, key, text), layer])
-  )));
-  const layerControl = L.control.layers(null, overlays, {collapsed: true}).addTo(map);
-  const toggle = layerControl.getContainer().querySelector('.leaflet-control-layers-toggle');
+  // Use Leaflet's collapsible control; the child checkboxes retain their choices
+  // independently of whether a group is currently displayed on either map.
+  const control = L.control.layers(null, {}, {collapsed: true}).addTo(map);
+  const container = control.getContainer();
+  const panel = container.querySelector('.leaflet-control-layers-list');
+  const toggle = container.querySelector('.leaflet-control-layers-toggle');
   toggle.title = 'Capes i llegenda';
   toggle.setAttribute('aria-label', toggle.title);
   const backgrounds = document.createElement('fieldset');
@@ -121,15 +172,19 @@ export function createReviewMap(L) {
     <label>Detall <select id="review-basemap"><option value="">Sense ortofoto</option></select></label>
     <label>Context <select id="overview-basemap"><option value="auto">Automàtic</option></select></label>
   `;
-  const scope = document.createElement('label');
+  const scope = document.createElement('fieldset');
+  scope.id = 'review-layer-scope';
   scope.className = 'legend-scope';
-  scope.innerHTML = `Mostra els elements
-    <select id="review-layer-scope">
-      <option value="all">Tots</option>
-      <option value="capture">De la captura actual</option>
-      <option value="others">De la resta</option>
-    </select>`;
-  layerControl.getContainer().querySelector('.leaflet-control-layers-list').prepend(scope, backgrounds);
+  scope.hidden = true;
+  scope.innerHTML = `
+    <legend>Abast de les capes d’origen</legend>
+    <div>
+      <label><input type="radio" name="layer-scope" value="all" checked>Tota la vista</label>
+      <label><input type="radio" name="layer-scope" value="capture">Captura activa</label>
+      <label><input type="radio" name="layer-scope" value="others">Resta</label>
+    </div>`;
+  panel.prepend(backgrounds, scope);
+  const layerControl = addLayerGroups(map, panel, sections);
 
   return {map, overviewMap, originIcon, reviewStatusLayer, reviewDisplayGroup, geometryProposalLayer,
     sampleScopedEvidence, evidenceGroups, overviewCoverage, layerControl};

@@ -144,6 +144,27 @@ def validate_consolidation(config: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
+def validate_chip_seams(config: object) -> dict[str, bool | float]:
+    """Validate matching of complementary and contained cuts across model chips."""
+    if not isinstance(config, Mapping) or type(config.get("enabled", True)) is not bool:
+        raise ValueError("Consolidation chip_seams requires a mapping with a boolean enabled")
+    threshold = float(config.get("minimum_overlap_iou", 0.8))
+    if not 0 < threshold <= 1:
+        raise ValueError("Chip seam minimum_overlap_iou must be in (0, 1]")
+    visible = float(config.get("minimum_visible_iou", 0.75))
+    if not 0 < visible <= 1:
+        raise ValueError("Chip seam minimum_visible_iou must be in (0, 1]")
+    margin = float(config.get("edge_margin_px", 6.0))
+    if not math.isfinite(margin) or margin < 0:
+        raise ValueError("Chip seam edge_margin_px must be finite and non-negative")
+    return {
+        "enabled": config.get("enabled", True),
+        "minimum_overlap_iou": threshold,
+        "minimum_visible_iou": visible,
+        "edge_margin_px": margin,
+    }
+
+
 def validate_proposal_validation(config: dict[str, Any]) -> dict[str, Any]:
     """Validate and normalize optional grouped-crop proposal validation."""
     normalized = dict(config)

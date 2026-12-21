@@ -28,7 +28,9 @@ from .agreement import (
     cluster_proposals,
     rank_consensuses,
 )
+from .chip_seams import stitch_chip_seams
 from .config import (
+    validate_chip_seams,
     validate_consolidation,
     validate_proposal_validation,
     validate_seed_priority,
@@ -441,6 +443,8 @@ def _execute_project(context: ProjectContext, spec: RunSpec,
     consolidation_config = validate_consolidation(
         config.get("consolidation", {})
     )
+    seam_config = validate_chip_seams(consolidation_config.get("chip_seams", {}))
+    consolidation_config["chip_seams"] = seam_config
     installation_grouping = config.get("installation_grouping", {})
     installation_max_gap_m = float(
         installation_grouping.get("max_gap_m", 0.0)
@@ -842,6 +846,31 @@ def _execute_project(context: ProjectContext, spec: RunSpec,
                 for sample in [*samples, *(retry.crop for retry in roi_retries if retry.crop is not None)]
             },
         )
+        if seam_config["enabled"]:
+            labels_by_detection = {item.detection_id: item.label for item in detections}
+            before_stitching = len(deduplicated_segmentations)
+            resolution = float(config["imagery"]["resolution_m"])
+            deduplicated_segmentations = stitch_chip_seams(
+                deduplicated_segmentations,
+                samples,
+                {
+                    item.consensus_id: labels_by_detection[item.prompt_detection_id]
+                    for item in consensuses if item.prompt_detection_id in labels_by_detection
+                },
+                edge_margin=resolution * float(seam_config["edge_margin_px"]),
+                pixel_area=resolution**2,
+                minimum_overlap_iou=float(seam_config["minimum_overlap_iou"]),
+                minimum_visible_iou=float(seam_config["minimum_visible_iou"]),
+            )
+            clipped_duplicates = sum(
+                link["method"] == "clipped_duplicate"
+                for mask in deduplicated_segmentations
+                for link in mask.properties.get("chip_seam_links", [])
+            )
+            segmenter_metadata["chip_edge_duplicate_count"] = clipped_duplicates
+            segmenter_metadata["chip_seam_join_count"] = (
+                before_stitching - len(deduplicated_segmentations) - clipped_duplicates
+            )
         global_installations = group_installations(
             deduplicated_segmentations,
             max_gap=float(

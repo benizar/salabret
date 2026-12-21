@@ -56,7 +56,7 @@
   & :is(.estimate-card.unavailable,.analysis-notice.warning,.duration-projection-warning,.job-state.prepared,.job-state.stale,.legacy-context-summary) {background:#453c2c;color:var(--warm);}
   & li[data-status=warning] .check-status {color:var(--warm);}
   & :is(.job-state.invalid,.job-state.incomplete,.job-state.failed,.job-state.cancelled,.proposal-state.rejected) {color:var(--alert);background:#493434;}
-   & :is(#job-progress,.leaflet-control-layers,.leaflet-control-zoom a,.map-view-button,.evidence-hover-label,.state,.action-button:not(.primary,.doubt,.danger,.geometry-action),.proposal-card button:not([data-proposal-action=accept])) {background:var(--surface);color:var(--ink);border-color:var(--line);}
+   & :is(#job-progress,.leaflet-control-layers,.leaflet-control-zoom a,.map-view-button,.state,.action-button:not(.primary,.doubt,.danger,.geometry-action),.proposal-card button:not([data-proposal-action=accept])) {background:var(--surface);color:var(--ink);border-color:var(--line);}
   & :is(.map-view-button,.action-button.selection-action)[aria-pressed=true], & .goto-control button {background:var(--desk-active);color:var(--desk-fg);}
   & :is(.state.is-green,.state.is-accepted,.proposal-state.accepted) {color:var(--good);}
   & :is(.state.is-orange,.state.is-waiting,.mask-evidence-warning) {color:var(--warm);}

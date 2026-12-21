@@ -502,8 +502,8 @@ def exercise(browser: webdriver.Chrome) -> None:
     print('OK: validació i correcció, desament, preparació local, calada immutable, clon i restauració')
 
 
-def exercise_mask_info(browser: webdriver.Chrome) -> None:
-    """Keep the mask summary clear of map controls and preserve detailed evidence."""
+def exercise_mask_metadata(browser: webdriver.Chrome) -> None:
+    """Select overlapping masks and parcels without covering the map with popups."""
     project_url = 'http://web:8000'
     plan = 'project=calada-local&calada=resultat-fixture'
     with urlopen(f'{project_url}/api/control/projects/calada-local/execution?calada=resultat-fixture') as response:
@@ -548,11 +548,25 @@ def exercise_mask_info(browser: webdriver.Chrome) -> None:
     Select(by_id('model-filter')).select_by_value('solarseg')
     legend = browser.find_element(By.CSS_SELECTOR, '#map .leaflet-control-layers-toggle')
     ActionChains(browser).move_to_element(legend).perform()
-    scope = Select(by_id('review-layer-scope'))
-    scope.select_by_value('capture')
-    assert scope.first_selected_option.text == 'De la captura actual'
-    scope.select_by_value('others')
-    scope.select_by_value('all')
+    for mode in ('capture', 'others', 'all'):
+        scope = by_id('review-layer-scope').find_element(By.CSS_SELECTOR, f'input[value="{mode}"]')
+        scope.click()
+        assert scope.is_selected()
+    group = browser.find_element(By.CSS_SELECTOR, '[data-layer-group="review"]')
+    visibility = group.find_element(By.CSS_SELECTOR, 'legend input')
+    masks = group.find_element(By.CSS_SELECTOR, 'label:has(.key-review) input')
+    proposals = group.find_element(By.CSS_SELECTOR, 'label:has(.key-geometry-proposal) input')
+    proposals.click()
+    assert masks.is_selected() and not proposals.is_selected()
+    selected_id = by_id('current-id').text
+    visibility.click()
+    assert masks.is_selected() and not proposals.is_selected()
+    assert not browser.find_elements(By.CSS_SELECTOR, '#map .review-status-marker')
+    assert by_id('current-id').text == selected_id
+    visibility.click()
+    assert masks.is_selected() and not proposals.is_selected()
+    assert browser.find_elements(By.CSS_SELECTOR, '#map .review-status-marker')
+    proposals.click()
     assert not by_id('reviewer').is_displayed()
     assert browser.execute_script("""
         const reviewer = document.getElementById('reviewer-menu');
@@ -621,13 +635,7 @@ def exercise_mask_info(browser: webdriver.Chrome) -> None:
     wait.until(lambda _: by_id('geometry-feedback').text.startswith('4 vèrtexs'))
     by_id('l-geometry').click()
     wait.until(lambda _: by_id('geometry-feedback').text.startswith('6 vèrtexs'))
-    ActionChains(browser).move_to_element_with_offset(by_id('rotation-dial'), 10, 0).click().perform()
-    wait.until(lambda _: by_id('rotation-value').text != '0°' and by_id('mirror-geometry').is_enabled())
     by_id('mirror-geometry').click()
-    wait.until(lambda _: by_id('rotation-value').text == '0°' and by_id('grow-geometry').is_enabled())
-    by_id('grow-geometry').click()
-    wait.until(lambda _: 'previsualització sense desar' in by_id('geometry-feedback').text)
-    by_id('shrink-geometry').click()
     wait.until(lambda _: 'previsualització sense desar' in by_id('geometry-feedback').text)
     by_id('cancel-geometry').click()
     assert not by_id('geometry-tools').is_displayed()
@@ -651,23 +659,14 @@ def exercise_mask_info(browser: webdriver.Chrome) -> None:
     assert browser.execute_script("return getComputedStyle(arguments[0], '::after').width",
                                   by_id('review-map-splitter')) == '4px'
     by_id('fit-current').click()
+    by_id('metadata-tab').click()
+    wait.until(lambda _: browser.find_elements(By.CSS_SELECTOR, '#map path.evidence-parcel'))
     browser.find_element(By.CSS_SELECTOR, '#map path.review-mask-active').click()
-    wait.until(lambda _: by_id('mask-info').is_displayed())
-    assert 'Confiança mitjana' in by_id('mask-info-data').text
-    assert 'native-mask-id' not in by_id('mask-info-data').text
-    for width, height in ((1024, 600), (390, 844)):
-        browser.set_window_size(width, height)
-        assert browser.execute_script("""
-            const card = document.getElementById('mask-info').getBoundingClientRect();
-            return [...document.querySelectorAll('.map-view-controls, .leaflet-control-zoom, .map-actions nav')]
-                .filter(el => el.getClientRects().length)
-                .every(el => {
-                    const r = el.getBoundingClientRect();
-                    return card.right <= r.left || r.right <= card.left || card.bottom <= r.top || r.bottom <= card.top;
-                });
-        """), f'Mask summary overlaps the map controls at {width}×{height}'
-    by_id('open-mask-metadata').click()
     assert by_id('metadata-tab').get_attribute('aria-selected') == 'true'
+    assert not browser.find_elements(By.CSS_SELECTOR, '#map .leaflet-popup, #mask-info')
+    assert 'Confiança mitjana' in by_id('active-mask-data').text
+    by_id('toggle-mask-summary').click()
+    assert not by_id('active-mask-summary').is_displayed()
     assert 'Confiança mitjana' in by_id('mask-facts').text
     assert 'Xip d’origen' in by_id('mask-facts').text
     assert 'prepared:chip-350050' in by_id('mask-facts').text
@@ -675,8 +674,33 @@ def exercise_mask_info(browser: webdriver.Chrome) -> None:
     by_id('mask-model-details').find_element(By.XPATH, 'preceding-sibling::summary').click()
     assert 'native-mask-id' in by_id('mask-model-details').text
     assert not by_id('details').is_displayed()
-    assert not by_id('mask-info').is_displayed()
-    browser.set_window_size(1024, 600)
+    by_id('toggle-mask-summary').click()
+
+    # Click just outside the active mask, inside the underlying parcel.
+    offset = browser.execute_script("""
+        const map = document.getElementById('map').getBoundingClientRect();
+        const mask = document.querySelector('#map path.review-mask-active').getBoundingClientRect();
+        const x = Math.ceil(mask.right) + 10;
+        const y = Math.floor((mask.top + mask.bottom) / 2);
+        if (!document.elementFromPoint(x, y)?.matches('path.evidence-parcel')) return null;
+        return [x - Math.floor((map.left + map.right) / 2),
+                y - Math.floor((map.top + map.bottom) / 2)];
+    """)
+    assert offset is not None
+    ActionChains(browser).move_to_element_with_offset(by_id('map'), *offset).click().perform()
+    wait.until(lambda _: 'parcel·la-fixture' in by_id('parcel-facts').text)
+    assert 'parcel·la-fixture' in by_id('active-mask-data').text
+    assert not by_id('mask-evidence').is_displayed()
+    assert not by_id('accept').is_enabled() and not by_id('edit').is_enabled()
+    assert not browser.find_elements(By.CSS_SELECTOR, '.leaflet-popup, .leaflet-tooltip')
+    assert not browser.find_elements(By.CSS_SELECTOR, '#map path.review-mask-active')
+    browser.find_element(By.CSS_SELECTOR, '#map path.review-mask').click()
+    wait.until(lambda _: by_id('mask-facts').is_displayed())
+    assert 'mask-with-evidence' in by_id('mask-facts').text
+    assert 'mask-with-evidence' in by_id('active-mask-data').text
+    assert not by_id('parcel-metadata').is_displayed()
+    assert not browser.find_elements(By.CSS_SELECTOR, '.leaflet-popup')
+
     by_id('work-tab').click()
     Select(by_id('status-filter')).select_by_value('accepted')
     wait.until(lambda _: 'Sense elements' in by_id('counter').text)
@@ -702,6 +726,13 @@ def exercise_mask_info(browser: webdriver.Chrome) -> None:
     original_left = draft().rect['x']
     ActionChains(browser).drag_and_drop_by_offset(center, 20, 0).perform()
     assert abs(draft().rect['x'] - original_left - 20) <= 2
+    before_key = center.rect
+    map_pane = by_id('map').find_element(By.CSS_SELECTOR, '.leaflet-map-pane')
+    map_position = map_pane.value_of_css_property('transform')
+    center.send_keys(Keys.ARROW_RIGHT, Keys.ARROW_RIGHT, Keys.ARROW_UP)
+    assert center.rect['x'] == before_key['x'] + 2
+    assert center.rect['y'] == before_key['y'] - 1
+    assert map_pane.value_of_css_property('transform') == map_position
     ActionChains(browser).double_click(center).perform()
     assert by_id('geometry-handle-rotate').get_attribute('aria-pressed') == 'true'
     before_rotate = draft().get_dom_attribute('d')
@@ -723,15 +754,21 @@ def exercise_mask_info(browser: webdriver.Chrome) -> None:
     with urlopen(items_url) as response:
         assert len(json.load(response)['features']) == len(masks)
     by_id('draw').click()
-    Select(by_id('triangle-geometry')).select_by_value('triangle_right')
+    shapes = by_id('reshape-tools')
+    shape_buttons = shapes.find_elements(By.CSS_SELECTOR, '[data-shape]')
+    assert len(shape_buttons) == 8
+    assert all(not button.text and button.get_attribute('aria-label') for button in shape_buttons)
+    shapes.find_element(By.CSS_SELECTOR, '[data-shape="triangle_right"]').click()
     wait.until(lambda _: '3 vèrtexs · previsualització' in by_id('geometry-feedback').text)
+    shapes.find_element(By.CSS_SELECTOR, '[data-shape="hexagon"]').click()
+    wait.until(lambda _: '6 vèrtexs · previsualització' in by_id('geometry-feedback').text)
     by_id('accept-geometry').click()
     wait.until(lambda _: not by_id('geometry-action').is_displayed())
     with urlopen(items_url) as response:
         manual, = (item for item in json.load(response)['features']
                    if item['properties']['_review_manually_created'])
     assert manual['properties']['_review_state'] == 'reviewed'
-    assert len(manual['geometry']['coordinates'][0]) == 4
+    assert len(manual['geometry']['coordinates'][0]) == 7
 
 
 def exercise_portable_calada(browser: webdriver.Chrome) -> None:
@@ -762,7 +799,7 @@ if __name__ == '__main__':
     with webdriver.Chrome(options=options) as driver:
         try:
             exercise(driver)
-            exercise_mask_info(driver)
+            exercise_mask_metadata(driver)
             exercise_portable_calada(driver)
         except Exception:
             driver.save_screenshot('/captures/error.png')

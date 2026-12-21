@@ -64,11 +64,9 @@ Canviar la selecció cancel·la el descart que estaves preparant.
 Amb una sola màscara en edició, **Simplifica** redueix el contorn fins al màxim de
 vèrtexs indicat, conservant les parts i els forats. A **Accions**, el lliscador
 parteix de 8 si és possible, i previsualitza el resultat de nou cada vegada que
-el mous. **Rectangle d’àrea similar** substitueix el contorn per un rectangle
-orientat. **Forma en L** crea una plantilla centrada, d’àrea equivalent. El dial
-gira el contorn fins a 360° i **Simetria** n’inverteix dreta i esquerra.
-**− / +** redueix o amplia el marge pel nombre de píxels indicat, segons
-la resolució de l’ortofoto de l’eixida. Es poden arrossegar els vèrtexs sense ajust automàtic a altres
+el mous. **Rectangle** i **Forma en L** creen una plantilla orientada d’àrea
+equivalent. **Simetria** n’inverteix dreta i esquerra.
+Es poden arrossegar els vèrtexs sense ajust automàtic a altres
 punts, línies o contorns. **Cancel·la** (Esc) recupera el contorn anterior.
 En revisió individual, quan edites una captura existent, **Desa i accepta**
 registra la geometria i l’acceptació en un sol canvi, que també es pot desfer
@@ -76,9 +74,11 @@ en un pas.
 
 **Crea nova** posa un hexàgon provisional al centre del mapa, d’un quart
 de l’altura visible quan hi ha prou amplada. El panell **Accions** utilitza
-les mateixes eines de geometria, incloses les plantilles de triangle equilàter,
-isòsceles, rectangle i escalè. Amb **Tiradors**, arrossega el centre per moure
-la captura o arrossega una cantonada per canviar-ne la mida. Fes doble clic al
+les mateixes eines de geometria, inclosos l’hexàgon i els triangles equilàter,
+isòsceles, rectangle i escalè. Cada forma té un botó amb la seua icona.
+Amb **Tiradors** pots arrossegar el centre o usar les
+fletxes per moure la captura un píxel de pantalla per pulsació. Arrossega una
+cantonada per canviar-ne la mida. Fes doble clic al
 centre o prem **Gira al mapa** per girar-la des d’una cantonada. **Vèrtexs** torna
 a l’edició punt per punt; **Dibuixa a mà** permet triar un altre contorn inicial.
 La captura provisional només passa al GeoPackage si la deses.
@@ -161,12 +161,14 @@ dels models, que poden usar escales diferents.
    una regla de selecció fixada per endavant. Els descarts d’alternatives i l’IoU
    de les edicions són dades de revisió, no mesures de detecció.
 
-En clicar una màscara, el resum del mapa mostra l’estat, la confiança i l’origen.
-**Més detalls** porta a **Metadades**, que mostra les dades principals de la màscara.
-Els apartats plegables contenen els models i el consens, els camps tècnics i la font
-de l’ortofoto. **Metadades** mostra els xips d’origen enregistrats per a la màscara.
-Els contorns dels xips i de les zones de revisió són referències visuals sense
-finestres emergents en fer clic.
+En clicar una màscara, s’actualitzen **Metadades** i la taula de la selecció
+sota els controls del mapa, si està activada. Les màscares tenen prioritat
+sobre les parcel·les: un clic fora de les màscares selecciona la parcel·la
+visible que hi ha davall i en mostra la referència i l’àrea als mateixos llocs.
+Les parcel·les no es poden editar ni acceptar des de Revisió. Les capes
+d’evidència no obrin finestres emergents.
+Per a les màscares, **Metadades** mostra els xips d’origen i els apartats
+plegables amb els models, el consens i els camps tècnics.
 
 **Capes i llegenda → Fons dels mapes** permet triar l’ortofoto del detall i el WMS del
 context de manera independent. El detall obri el raster local si està disponible; el
@@ -193,14 +195,25 @@ Els WMS d’aquesta taula són per al visor; les fonts locals d’anàlisi conti
 
 La llegenda separa les calades (ROI, contorn groc amb vora fosca), els xips del
 model (contorn blanc discontinu), les llavors preparades i les llavors de la font completa.
-**Mostra els elements** filtra les capes visibles per tota la zona, pels elements
-d’origen de la captura actual o per la resta. El contorn actiu queda visible
-com a referència i les caselles de capes continuen funcionant per separat.
+Les caselles de grup amaguen **Revisió**, **Cobertura**, **Entorn** o
+**Resultats dels models** sense canviar les capes marcades dins del grup.
+En reactivar un grup reapareixen les capes que tenia marcades.
+Amb una captura activa, **Abast de les capes d’origen** filtra per tota la vista,
+pels elements vinculats a la captura o per la resta.
 Un ROI és tot el retall preparat per a una zona; un xip és un tros que s’ha passat al
 model. **Enquadra tota la cobertura de l’eixida** inclou les calades i xips sense màscares
 a la cua. Les capes de cobertura i les de propostes i màscares finals es consulten per
 rectangle de vista. Els runs nous desen els ROI com a capa espacial en `review.gpkg`;
 els antics els recuperen dels límits del retall registrats al mateix fitxer.
+
+Salabret compara els fragments de vora de la mateixa calada, model i classe
+dins la zona que han vist els dos xips, també quan estan desplaçats en dos eixos.
+Si aporten parts complementàries, n’uneix els contorns sense omplir buits. Si
+un contorn més complet explica el fragment tal com es veu retallat al seu xip,
+es conserva el contorn més complet i es registra el fragment com a evidència.
+**Metadades** mostra el tractament i els xips d’origen. Es pot ajustar amb
+`pipeline.consolidation.chip_seams`: `enabled`, `minimum_overlap_iou` (0,8),
+`minimum_visible_iou` (0,75) i `edge_margin_px` (6 píxels per defecte).
 
 El botó **Persones** permet triar el nom de l’operador (per defecte, **Furtiu**,
 operador anònim) i editar

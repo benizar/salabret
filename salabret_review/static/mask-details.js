@@ -9,40 +9,6 @@ const retryLabels = {
   inference_failed: "Retall de vora: no s’ha pogut completar la repesca",
 };
 
-/** Show only the evidence needed to make a review decision on the map. */
-export function renderMaskInfo(target, item) {
-  const properties = metadata(item);
-  const status = document.createElement("p");
-  status.className = "mask-info-status";
-  status.textContent = `${humanReviewLabel(properties)} · ${automaticGradeLabel(automaticReviewGrade(properties))}`;
-
-  const origin = document.createElement("p");
-  const model = reviewModelLabel(properties.representative_prompt_model)
-    || modelList(reviewModelLineage(properties))
-    || segmenterLabel(properties.representative_segmenter);
-  const score = formatReviewNumber(properties.representative_prompt_score, 3);
-  origin.textContent = [
-    properties._review_manually_created ? "Dibuix manual"
-      : properties._review_geometry_edited ? "Editada manualment"
-      : model || "Origen no registrat",
-    score ? `Puntuació\u00a0${score}` : "",
-  ].filter(Boolean).join(" · ");
-
-  target.replaceChildren(status, origin);
-  const retryLabel = retryLabels[properties.roi_retry?.status];
-  if (retryLabel) {
-    const note = document.createElement("p");
-    note.textContent = retryLabel;
-    target.append(note);
-  }
-  if (propertyValues(properties.segmentation_quality_flags).length) {
-    const warning = document.createElement("p");
-    warning.className = "mask-evidence-warning";
-    warning.textContent = "Avís de qualitat de la geometria";
-    target.append(warning);
-  }
-}
-
 /** Present provenance and per-model evidence in the scrollable metadata panel. */
 export function renderMaskEvidence(target, item) {
   const facts = target.querySelector("#mask-facts");
@@ -58,6 +24,8 @@ export function renderMaskEvidence(target, item) {
     : reviewModelLabel(properties.representative_prompt_model) || modelList(reviewModelLineage(properties));
   const warning = propertyValues(properties.segmentation_quality_flags).length
     ? "Avís de qualitat de la geometria" : "";
+  const stitched = properties.normalization_method === "chip_seam_union";
+  const clipped = properties.normalization_method === "chip_edge_duplicate";
   const chipRefs = propertyValues(properties.source_chip_refs);
   const chips = chipRefs.length ? chipRefs : propertyValues(properties.chip_id);
   appendMetadataRows(facts, [
@@ -68,6 +36,8 @@ export function renderMaskEvidence(target, item) {
     ["Puntuació", score],
     ["Grau", automaticGradeLabel(automaticReviewGrade(properties))],
     ["Qualitat", warning],
+    ["Contorn", stitched ? "Unió de fragments a les vores dels xips"
+      : clipped ? "Contorn complet amb fragments de vora com a evidència" : ""],
     ["Repesca de vora", retryLabels[properties.roi_retry?.status]],
     ["Llavor derivada", properties.roi_retry?.retry_id],
     ["Fragments originals", properties.roi_retry?.source_mask_ids],
@@ -157,9 +127,11 @@ export function renderMaskEvidence(target, item) {
     (accepted != null || rejected != null) && `Fonts: ${accepted ?? 0} acceptades, ${rejected ?? 0} rebutjades`,
   ].filter(Boolean).join(" · ") || "Sense consens registrat.";
   const note = document.createElement("small");
-  note.textContent = Number(properties.source_mask_count || 0) > 1
-    ? "La deduplicació conserva un representant; no uneix les geometries font."
-    : "La geometria correspon a una única màscara font.";
+  note.textContent = stitched || clipped
+    ? "Les màscares font es conserven."
+    : Number(properties.source_mask_count || 0) > 1
+      ? "La deduplicació conserva un representant; no uneix les geometries font."
+      : "La geometria correspon a una única màscara font.";
   consensus.append(consensusTitle, consensusText, note);
   evidence.append(consensus);
 }
@@ -182,14 +154,30 @@ function appendMetadataRows(target, entries) {
   }
 }
 
-export function renderMaskSummary(target, item) {
+function parcelDetails(parcel) {
+  const properties = metadata(parcel);
+  const area = formatReviewNumber(properties.area_m2, 2);
+  return {
+    ID: properties.parcel_id ?? parcel.id ?? "No registrat",
+    ...(area ? {Àrea: `${area} m²`} : {}),
+  };
+}
+
+/** Present the selected parcel's own attributes, without mask or model details. */
+export function renderParcelDetails(target, parcel) {
+  target.replaceChildren();
+  if (parcel) appendMetadataRows(target, Object.entries(parcelDetails(parcel)));
+}
+
+/** Present the selected geometry in the optional map table. */
+export function renderMaskSummary(target, item, parcel) {
   target.replaceChildren();
   const properties = metadata(item);
   const generators = reviewModelLineage(properties);
   const score = formatReviewNumber(properties.representative_prompt_score, 3);
   const area = formatReviewNumber(properties.area_m2, 2);
   const retryLabel = retryLabels[properties.roi_retry?.status];
-  const values = item ? {
+  const values = parcel ? parcelDetails(parcel) : item ? {
     "Model de màscara": properties._review_manually_created
       ? "Creació manual" : modelList(generators) || "No registrat",
     Segmentació: properties._review_manually_created ? "Dibuix manual"
@@ -206,7 +194,7 @@ export function renderMaskSummary(target, item) {
       Ronda: properties._review_round_no,
     } : {}),
     ID: properties._review_item_id,
-  } : { Estat: "Selecciona una màscara" };
+  } : { Estat: "Selecciona una màscara o una parcel·la" };
   Object.entries(values).forEach(([label, value]) => {
     const row = document.createElement("tr");
     const heading = document.createElement("th");

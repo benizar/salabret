@@ -153,11 +153,15 @@ def _l_template(geometry: BaseGeometry) -> BaseGeometry:
     return _fit_template(arm, geometry)
 
 
-_TRIANGLES = {
+_ORIENTED_TEMPLATES = {
     "triangle_equilateral": ((0, 0), (1, 0), (0.5, math.sqrt(3) / 2)),
     "triangle_isosceles": ((0, 0), (1, 0), (0.5, 0.55)),
     "triangle_right": ((0, 0), (1, 0), (0, 0.65)),
     "triangle_scalene": ((0, 0), (1, 0), (0.28, 0.65)),
+    "hexagon": tuple(
+        (math.cos(math.tau * vertex / 6), math.sin(math.tau * vertex / 6))
+        for vertex in range(6)
+    ),
 }
 
 
@@ -168,11 +172,12 @@ def _fit_template(template: Polygon, target: BaseGeometry) -> BaseGeometry:
                      destination.x - center.x, destination.y - center.y)
 
 
-def _triangle_template(geometry: BaseGeometry, operation: str) -> BaseGeometry:
+def _oriented_template(geometry: BaseGeometry, operation: str) -> BaseGeometry:
     p0, p1, p2, _, _ = geometry.minimum_rotated_rectangle.exterior.coords
     start, end = (p0, p1) if math.dist(p0, p1) >= math.dist(p1, p2) else (p1, p2)
     heading = math.atan2(end[1] - start[1], end[0] - start[0])
-    return _fit_template(rotate(Polygon(_TRIANGLES[operation]), heading, use_radians=True), geometry)
+    template = rotate(Polygon(_ORIENTED_TEMPLATES[operation]), heading, use_radians=True)
+    return _fit_template(template, geometry)
 
 
 def _validate_export_collection(
@@ -967,7 +972,10 @@ class ReviewService:
     ) -> dict[str, Any]:
         """Return a WGS84 editing preview without changing any stored item."""
         crs = self.repository.get_collection(collection_id).working_crs
-        needs_metric_shape = operation in {"l_shape", "rotate", "mirror", "buffer"} or operation in _TRIANGLES
+        needs_metric_shape = (
+            operation in {"l_shape", "rotate", "mirror", "buffer"}
+            or operation in _ORIENTED_TEMPLATES
+        )
         if needs_metric_shape and not _crs(crs).is_projected:
             center = _polygonal_geometry(geometry).centroid
             crs = f"+proj=aeqd +lat_0={center.y} +lon_0={center.x} +datum=WGS84 +units=m +type=crs"
@@ -991,8 +999,8 @@ class ReviewService:
             )
         elif operation == "l_shape":
             result = _l_template(working)
-        elif operation in _TRIANGLES:
-            result = _triangle_template(working, operation)
+        elif operation in _ORIENTED_TEMPLATES:
+            result = _oriented_template(working, operation)
         elif operation == "rotate":
             if type(angle) not in {int, float} or not 0 <= angle <= 360:
                 raise ValueError("Indica un angle entre 0 i 360 graus.")
