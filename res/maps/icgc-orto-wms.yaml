@@ -1,0 +1,216 @@
+# Capes amb nom de GetCapabilities (WMS 1.1.1, consultat el 2026-12-21).
+# Els períodes plurianuals i les capes mòbils no tenen un únic any de vol.
+icgc: &icgc
+  attribution: Institut Cartogràfic i Geològic de Catalunya (ICGC)
+  provider: ICGC
+territorial: &territorial
+  <<: *icgc
+  url: https://geoserveis.icgc.cat/servei/catalunya/orto-territorial/wms
+rgb: &rgb
+  <<: *territorial
+  product: Ortofoto Territorial RGB
+irc: &irc
+  <<: *territorial
+  product: Ortofoto Territorial IRC
+local: &local
+  <<: *icgc
+  url: https://geoserveis.icgc.cat/servei/catalunya/orto-local/wms
+local_rgb: &local_rgb
+  <<: *local
+  product: Ortofoto local RGB
+local_irc: &local_irc
+  <<: *local
+  product: Ortofoto local IRC
+costa: &costa
+  <<: *icgc
+  url: https://geoserveis.icgc.cat/servei/catalunya/orto-costa/wms
+  product: Ortofoto de costa RGB
+temporals: &temporals
+  <<: *icgc
+  url: https://geoserveis.icgc.cat/servei/catalunya/costa/wms
+riuades: &riuades
+  <<: *icgc
+  url: https://geoserveis.icgc.cat/servei/catalunya/riuades/wms
+
+reference_maps:
+  # Territorial: la resolució de referència precedeix el mosaic del mateix any.
+  - {<<: *rgb, year: 2025, layer: ortofoto_25cm_color_2025, label: ICGC · Territorial RGB · 2025 · 25 cm}
+  - {<<: *rgb, year: 2025, layer: ortofoto_color_2025, label: ICGC · Territorial RGB · 2025 · mosaic}
+  - {<<: *rgb, year: 2024, layer: ortofoto_25cm_color_2024, label: ICGC · Territorial RGB · 2024 · 25 cm}
+  - {<<: *rgb, year: 2024, layer: ortofoto_color_2024, label: ICGC · Territorial RGB · 2024 · mosaic}
+  - {<<: *rgb, year: 2023, layer: ortofoto_25cm_color_2023, label: ICGC · Territorial RGB · 2023 · 25 cm}
+  - {<<: *rgb, year: 2023, layer: ortofoto_color_2023, label: ICGC · Territorial RGB · 2023 · mosaic}
+  - {<<: *rgb, year: 2022, layer: ortofoto_25cm_color_2022, label: ICGC · Territorial RGB · 2022 · 25 cm}
+  - {<<: *rgb, year: 2022, layer: ortofoto_color_2022, label: ICGC · Territorial RGB · 2022 · mosaic}
+  - {<<: *rgb, year: 2021, layer: ortofoto_25cm_color_2021, label: ICGC · Territorial RGB · 2021 · 25 cm}
+  - {<<: *rgb, year: 2021, layer: ortofoto_color_2021, label: ICGC · Territorial RGB · 2021 · mosaic}
+  - {<<: *rgb, year: 2020, layer: ortofoto_25cm_color_2020, label: ICGC · Territorial RGB · 2020 · 25 cm}
+  - {<<: *rgb, year: 2020, layer: ortofoto_10cm_color_2020, label: ICGC · Territorial RGB · 2020 · 10 cm}
+  - {<<: *rgb, year: 2020, layer: ortofoto_color_2020, label: ICGC · Territorial RGB · 2020 · mosaic}
+  - {<<: *rgb, year: 2019, layer: ortofoto_25cm_color_2019, label: ICGC · Territorial RGB · 2019 · 25 cm}
+  - {<<: *rgb, year: 2019, layer: ortofoto_color_2019, label: ICGC · Territorial RGB · 2019 · mosaic}
+  - {<<: *rgb, year: 2018, layer: ortofoto_25cm_color_2018, label: ICGC · Territorial RGB · 2018 · 25 cm}
+  - {<<: *rgb, year: 2018, layer: ortofoto_color_2018, label: ICGC · Territorial RGB · 2018 · mosaic}
+  - {<<: *rgb, year: 2017, layer: ortofoto_25cm_color_2017, label: ICGC · Territorial RGB · 2017 · 25 cm}
+  - {<<: *rgb, year: 2017, layer: ortofoto_color_2017, label: ICGC · Territorial RGB · 2017 · mosaic}
+  - {<<: *rgb, year: 2016, layer: ortofoto_25cm_color_2016, label: ICGC · Territorial RGB · 2016 · 25 cm}
+  - {<<: *rgb, year: 2016, layer: ortofoto_color_2016, label: ICGC · Territorial RGB · 2016 · mosaic}
+  - {<<: *rgb, year: 2015, layer: ortofoto_25cm_color_2015, label: ICGC · Territorial RGB · 2015 · 25 cm}
+  - {<<: *rgb, year: 2015, layer: ortofoto_color_2015, label: ICGC · Territorial RGB · 2015 · mosaic}
+  - {<<: *rgb, year: 2014, layer: ortofoto_25cm_color_2014, label: ICGC · Territorial RGB · 2014 · 25 cm}
+  - {<<: *rgb, year: 2014, layer: ortofoto_color_2014, label: ICGC · Territorial RGB · 2014 · mosaic}
+  - {<<: *rgb, year: 2013, layer: ortofoto_25cm_color_2013, label: ICGC · Territorial RGB · 2013 · 25 cm}
+  - {<<: *rgb, year: 2013, layer: ortofoto_color_2013, label: ICGC · Territorial RGB · 2013 · mosaic}
+  - {<<: *rgb, year: 2012, layer: ortofoto_25cm_color_2012, label: ICGC · Territorial RGB · 2012 · 25 cm}
+  - {<<: *rgb, year: 2012, layer: ortofoto_color_2012, label: ICGC · Territorial RGB · 2012 · mosaic}
+  - {<<: *rgb, year: 2011, layer: ortofoto_25cm_color_2011, label: ICGC · Territorial RGB · 2011 · 25 cm}
+  - {<<: *rgb, year: 2011, layer: ortofoto_10cm_color_2011, label: ICGC · Territorial RGB · 2011 · 10 cm}
+  - {<<: *rgb, year: 2011, layer: ortofoto_color_2011, label: ICGC · Territorial RGB · 2011 · mosaic}
+  - {<<: *rgb, year: 2010, layer: ortofoto_25cm_color_2010, label: ICGC · Territorial RGB · 2010 · 25 cm}
+  - {<<: *rgb, year: 2010, layer: ortofoto_10cm_color_2010, label: ICGC · Territorial RGB · 2010 · 10 cm}
+  - {<<: *rgb, year: 2010, layer: ortofoto_color_2010, label: ICGC · Territorial RGB · 2010 · mosaic}
+  - {<<: *rgb, year: 2009, layer: ortofoto_25cm_color_2009, label: ICGC · Territorial RGB · 2009 · 25 cm}
+  - {<<: *rgb, year: 2009, layer: ortofoto_color_2009, label: ICGC · Territorial RGB · 2009 · mosaic}
+  - {<<: *rgb, year: 2008, layer: ortofoto_50cm_color_2008, label: ICGC · Territorial RGB · 2008 · 50 cm}
+  - {<<: *rgb, year: 2008, layer: ortofoto_color_2008, label: ICGC · Territorial RGB · 2008 · mosaic}
+  - {<<: *rgb, layer: ortofoto_color_2006-2007, label: ICGC · Territorial RGB · 2006–2007 · mosaic}
+  - {<<: *rgb, year: 2007, layer: ortofoto_50cm_color_2007, label: ICGC · Territorial RGB · 2007 · 50 cm}
+  - {<<: *rgb, year: 2006, layer: ortofoto_50cm_color_2006, label: ICGC · Territorial RGB · 2006 · 50 cm}
+  - {<<: *rgb, layer: ortofoto_color_2004-2005, label: ICGC · Territorial RGB · 2004–2005 · mosaic}
+  - {<<: *rgb, year: 2005, layer: ortofoto_50cm_color_2005, label: ICGC · Territorial RGB · 2005 · 50 cm}
+  - {<<: *rgb, year: 2004, layer: ortofoto_50cm_color_2004, label: ICGC · Territorial RGB · 2004 · 50 cm}
+  - {<<: *rgb, layer: ortofoto_color_2000-2003, label: ICGC · Territorial RGB · 2000–2003 · mosaic}
+  - {<<: *rgb, year: 2003, layer: ortofoto_50cm_color_2003, label: ICGC · Territorial RGB · 2003 · 50 cm}
+  - {<<: *rgb, year: 2002, layer: ortofoto_50cm_color_2002, label: ICGC · Territorial RGB · 2002 · 50 cm}
+  - {<<: *rgb, year: 2001, layer: ortofoto_50cm_color_2001, label: ICGC · Territorial RGB · 2001 · 50 cm}
+  - {<<: *rgb, year: 2000, layer: ortofoto_50cm_color_2000, label: ICGC · Territorial RGB · 2000 · 50 cm}
+  - {<<: *rgb, year: 1993, layer: ortofoto_2.5m_color_1993, label: ICGC · Territorial RGB · 1993 · 2.5 m}
+  - {<<: *rgb, year: 1993, layer: ortofoto_color_1993, label: ICGC · Territorial RGB · 1993 · mosaic}
+  - {<<: *rgb, layer: ortofoto_color_vigent, label: ICGC · Territorial RGB · vigent}
+  - {<<: *rgb, layer: ortofoto_color_provisional, label: ICGC · Territorial RGB · provisional}
+
+  - {<<: *irc, year: 2025, layer: ortofoto_25cm_infraroig_2025, label: ICGC · Territorial IRC · 2025 · 25 cm}
+  - {<<: *irc, year: 2025, layer: ortofoto_infraroig_2025, label: ICGC · Territorial IRC · 2025 · mosaic}
+  - {<<: *irc, year: 2024, layer: ortofoto_25cm_infraroig_2024, label: ICGC · Territorial IRC · 2024 · 25 cm}
+  - {<<: *irc, year: 2024, layer: ortofoto_infraroig_2024, label: ICGC · Territorial IRC · 2024 · mosaic}
+  - {<<: *irc, year: 2023, layer: ortofoto_25cm_infraroig_2023, label: ICGC · Territorial IRC · 2023 · 25 cm}
+  - {<<: *irc, year: 2023, layer: ortofoto_infraroig_2023, label: ICGC · Territorial IRC · 2023 · mosaic}
+  - {<<: *irc, year: 2022, layer: ortofoto_25cm_infraroig_2022, label: ICGC · Territorial IRC · 2022 · 25 cm}
+  - {<<: *irc, year: 2022, layer: ortofoto_infraroig_2022, label: ICGC · Territorial IRC · 2022 · mosaic}
+  - {<<: *irc, year: 2021, layer: ortofoto_25cm_infraroig_2021, label: ICGC · Territorial IRC · 2021 · 25 cm}
+  - {<<: *irc, year: 2021, layer: ortofoto_infraroig_2021, label: ICGC · Territorial IRC · 2021 · mosaic}
+  - {<<: *irc, year: 2020, layer: ortofoto_25cm_infraroig_2020, label: ICGC · Territorial IRC · 2020 · 25 cm}
+  - {<<: *irc, year: 2020, layer: ortofoto_infraroig_2020, label: ICGC · Territorial IRC · 2020 · mosaic}
+  - {<<: *irc, year: 2019, layer: ortofoto_25cm_infraroig_2019, label: ICGC · Territorial IRC · 2019 · 25 cm}
+  - {<<: *irc, year: 2019, layer: ortofoto_infraroig_2019, label: ICGC · Territorial IRC · 2019 · mosaic}
+  - {<<: *irc, year: 2018, layer: ortofoto_25cm_infraroig_2018, label: ICGC · Territorial IRC · 2018 · 25 cm}
+  - {<<: *irc, year: 2018, layer: ortofoto_infraroig_2018, label: ICGC · Territorial IRC · 2018 · mosaic}
+  - {<<: *irc, year: 2017, layer: ortofoto_25cm_infraroig_2017, label: ICGC · Territorial IRC · 2017 · 25 cm}
+  - {<<: *irc, year: 2017, layer: ortofoto_infraroig_2017, label: ICGC · Territorial IRC · 2017 · mosaic}
+  - {<<: *irc, year: 2016, layer: ortofoto_25cm_infraroig_2016, label: ICGC · Territorial IRC · 2016 · 25 cm}
+  - {<<: *irc, year: 2016, layer: ortofoto_infraroig_2016, label: ICGC · Territorial IRC · 2016 · mosaic}
+  - {<<: *irc, year: 2015, layer: ortofoto_25cm_infraroig_2015, label: ICGC · Territorial IRC · 2015 · 25 cm}
+  - {<<: *irc, year: 2015, layer: ortofoto_infraroig_2015, label: ICGC · Territorial IRC · 2015 · mosaic}
+  - {<<: *irc, year: 2014, layer: ortofoto_25cm_infraroig_2014, label: ICGC · Territorial IRC · 2014 · 25 cm}
+  - {<<: *irc, year: 2014, layer: ortofoto_infraroig_2014, label: ICGC · Territorial IRC · 2014 · mosaic}
+  - {<<: *irc, year: 2013, layer: ortofoto_25cm_infraroig_2013, label: ICGC · Territorial IRC · 2013 · 25 cm}
+  - {<<: *irc, year: 2013, layer: ortofoto_infraroig_2013, label: ICGC · Territorial IRC · 2013 · mosaic}
+  - {<<: *irc, year: 2012, layer: ortofoto_25cm_infraroig_2012, label: ICGC · Territorial IRC · 2012 · 25 cm}
+  - {<<: *irc, year: 2012, layer: ortofoto_infraroig_2012, label: ICGC · Territorial IRC · 2012 · mosaic}
+  - {<<: *irc, year: 2011, layer: ortofoto_25cm_infraroig_2011, label: ICGC · Territorial IRC · 2011 · 25 cm}
+  - {<<: *irc, year: 2011, layer: ortofoto_infraroig_2011, label: ICGC · Territorial IRC · 2011 · mosaic}
+  - {<<: *irc, year: 2010, layer: ortofoto_25cm_infraroig_2010, label: ICGC · Territorial IRC · 2010 · 25 cm}
+  - {<<: *irc, year: 2010, layer: ortofoto_infraroig_2010, label: ICGC · Territorial IRC · 2010 · mosaic}
+  - {<<: *irc, year: 2009, layer: ortofoto_25cm_infraroig_2009, label: ICGC · Territorial IRC · 2009 · 25 cm}
+  - {<<: *irc, year: 2009, layer: ortofoto_infraroig_2009, label: ICGC · Territorial IRC · 2009 · mosaic}
+  - {<<: *irc, year: 2008, layer: ortofoto_50cm_infraroig_2008, label: ICGC · Territorial IRC · 2008 · 50 cm}
+  - {<<: *irc, year: 2008, layer: ortofoto_infraroig_2008, label: ICGC · Territorial IRC · 2008 · mosaic}
+  - {<<: *irc, year: 2007, layer: ortofoto_50cm_infraroig_2007, label: ICGC · Territorial IRC · 2007 · 50 cm}
+  - {<<: *irc, year: 2007, layer: ortofoto_infraroig_2007, label: ICGC · Territorial IRC · 2007 · mosaic}
+  - {<<: *irc, layer: ortofoto_infraroig_1996-1997, label: ICGC · Territorial IRC · 1996–1997 · mosaic}
+  - {<<: *irc, year: 1997, layer: ortofoto_2.5m_infraroig_1997, label: ICGC · Territorial IRC · 1997 · 2.5 m}
+  - {<<: *irc, year: 1996, layer: ortofoto_2.5m_infraroig_1996, label: ICGC · Territorial IRC · 1996 · 2.5 m}
+  - {<<: *irc, layer: ortofoto_infraroig_vigent, label: ICGC · Territorial IRC · vigent}
+  - {<<: *irc, layer: ortofoto_infraroig_provisional, label: ICGC · Territorial IRC · provisional}
+
+  - {<<: *local_rgb, year: 2024, layer: orto-local-rgb-2024, label: ICGC · Local RGB · 2024}
+  - {<<: *local_irc, year: 2024, layer: orto-local-irc-2024, label: ICGC · Local IRC · 2024}
+  - {<<: *local_rgb, year: 2023, layer: orto-local-rgb-2023, label: ICGC · Local RGB · 2023}
+  - {<<: *local_irc, year: 2023, layer: orto-local-irc-2023, label: ICGC · Local IRC · 2023}
+  - {<<: *local_rgb, year: 2022, layer: orto-local-rgb-2022, label: ICGC · Local RGB · 2022}
+  - {<<: *local_irc, year: 2022, layer: orto-local-irc-2022, label: ICGC · Local IRC · 2022}
+  - {<<: *local_rgb, year: 2021, layer: orto-local-rgb-2021, label: ICGC · Local RGB · 2021}
+  - {<<: *local_irc, year: 2021, layer: orto-local-irc-2021, label: ICGC · Local IRC · 2021}
+  - {<<: *local_rgb, layer: orto-local-rgb-vigents, label: ICGC · Local RGB · vigent}
+  - {<<: *local_irc, layer: orto-local-irc-vigents, label: ICGC · Local IRC · vigent}
+
+  - {<<: *costa, year: 2026, layer: orto-costa-rgb-10cm-202602-202602, label: ICGC · Costa RGB · febrer 2026 · 10 cm}
+  - {<<: *costa, year: 2026, layer: orto-costa-rgb-10cm-202601-202601-temporal-harry, label: ICGC · Costa RGB · Harry · gener 2026 · 10 cm}
+  - {<<: *costa, year: 2025, layer: orto-costa-rgb-10cm-202512-202512-temporal-desembre, label: ICGC · Costa RGB · temporal · desembre 2025 · 10 cm}
+  - {<<: *costa, year: 2025, layer: orto-costa-rgb-10cm-202510-202511, label: ICGC · Costa RGB · octubre–novembre 2025 · 10 cm}
+  - {<<: *costa, year: 2025, layer: orto-costa-rgb-10cm-202501-202504, label: ICGC · Costa RGB · gener–abril 2025 · 10 cm}
+  - {<<: *costa, year: 2024, layer: orto-costa-rgb-10cm-202410-202411, label: ICGC · Costa RGB · octubre–novembre 2024 · 10 cm}
+  - {<<: *costa, year: 2024, layer: orto-costa-rgb-10cm-202404-202404-temporal-nelson, label: ICGC · Costa RGB · Nelson · abril 2024 · 10 cm}
+  - {<<: *costa, year: 2024, layer: orto-costa-rgb-10cm-202403-202404, label: ICGC · Costa RGB · març–abril 2024 · 10 cm}
+  - {<<: *costa, year: 2023, layer: orto-costa-rgb-10cm-202311-202312, label: ICGC · Costa RGB · novembre–desembre 2023 · 10 cm}
+  - {<<: *costa, year: 2023, layer: orto-costa-rgb-10cm-202303-202304, label: ICGC · Costa RGB · març–abril 2023 · 10 cm}
+  - {<<: *costa, layer: orto-costa-rgb-10cm-202212-202301, label: ICGC · Costa RGB · desembre 2022 – gener 2023 · 10 cm}
+  - {<<: *costa, year: 2022, layer: orto-costa-rgb-5cm-202206-202207-batimetria, label: ICGC · Costa RGB · suport batimetria · juny–juliol 2022 · 5 cm}
+  - {<<: *costa, year: 2022, layer: orto-costa-rgb-10cm-202204-202204-temporal-celia, label: ICGC · Costa RGB · Celia · abril 2022 · 10 cm}
+  - {<<: *costa, year: 2022, layer: orto-costa-rgb-10cm-202201-202201, label: ICGC · Costa RGB · gener 2022 · 10 cm}
+  - {<<: *costa, year: 2021, layer: orto-costa-rgb-10cm-202103-202103, label: ICGC · Costa RGB · març 2021 · 10 cm}
+  - {<<: *costa, year: 2021, layer: orto-costa-rgb-10cm-202101-202101-temporal-filomena, label: ICGC · Costa RGB · Filomena · gener 2021 · 10 cm}
+  - {<<: *costa, year: 2020, layer: orto-costa-rgb-10cm-202005-202005, label: ICGC · Costa RGB · maig 2020 · 10 cm}
+  - {<<: *costa, year: 2020, layer: orto-costa-rgb-10cm-202001-202002-temporal-gloria, label: ICGC · Costa RGB · Gloria · gener–febrer 2020 · 10 cm}
+  - {<<: *costa, year: 2020, layer: orto-costa-rgb-10cm-202001-202001, label: ICGC · Costa RGB · gener 2020 · 10 cm}
+  - {<<: *costa, year: 2019, layer: orto-costa-rgb-10cm-201912-201912-temporal-desembre, label: ICGC · Costa RGB · temporal · desembre 2019 · 10 cm}
+  - {<<: *costa, year: 2019, layer: orto-costa-rgb-25cm-201910-201910-temporal-octubre, label: ICGC · Costa RGB · temporal · octubre 2019 · 25 cm}
+  - {<<: *costa, year: 2019, layer: orto-costa-rgb-10cm-201904-201905-temporal-abril-maig, label: ICGC · Costa RGB · temporal · abril–maig 2019 · 10 cm}
+  - {<<: *costa, year: 2019, layer: orto-costa-rgb-10cm-201902-201902, label: ICGC · Costa RGB · febrer 2019 · 10 cm}
+  - {<<: *costa, year: 2018, layer: orto-costa-rgb-10cm-201809-201812, label: ICGC · Costa RGB · setembre–desembre 2018 · 10 cm}
+  - {<<: *costa, year: 2018, layer: orto-costa-rgb-25cm-201803-201803-temporal-marc, label: ICGC · Costa RGB · temporal · març 2018 · 25 cm}
+  - {<<: *costa, year: 2017, layer: orto-costa-rgb-15cm-201702-201703, label: ICGC · Costa RGB · febrer–març 2017 · 15 cm}
+  - {<<: *costa, year: 2017, layer: orto-costa-rgb-25cm-201701-201701-temporal-gener, label: ICGC · Costa RGB · temporal · gener 2017 · 25 cm}
+  - {<<: *costa, year: 2016, layer: orto-costa-rgb-15cm-201601-201602, label: ICGC · Costa RGB · gener–febrer 2016 · 15 cm}
+  - {<<: *costa, year: 2015, layer: orto-costa-rgb-15cm-201510-201511, label: ICGC · Costa RGB · octubre–novembre 2015 · 15 cm}
+  - {<<: *costa, year: 2015, layer: orto-costa-rgb-10cm-201502-201504, label: ICGC · Costa RGB · febrer–abril 2015 · 10 cm}
+  - {<<: *costa, year: 2014, layer: orto-costa-rgb-15cm-201401-201406, label: ICGC · Costa RGB · gener–juny 2014 · 15 cm}
+  - {<<: *costa, year: 2013, layer: orto-costa-rgb-10cm-201305-201312, label: ICGC · Costa RGB · maig–desembre 2013 · 10 cm}
+  - {<<: *costa, year: 2012, layer: orto-costa-rgb-10cm-201203-201204, label: ICGC · Costa RGB · març–abril 2012 · 10 cm}
+  - {<<: *costa, year: 2011, layer: orto-costa-rgb-10cm-201102-201111, label: ICGC · Costa RGB · febrer–novembre 2011 · 10 cm}
+  - {<<: *costa, year: 2009, layer: orto-costa-rgb-10cm-200908-200909, label: ICGC · Costa RGB · agost–setembre 2009 · 10 cm}
+  - {<<: *costa, year: 1998, layer: orto-costa-rgb-10cm-199806-199811, label: ICGC · Costa RGB · juny–novembre 1998 · 10 cm}
+
+  # Capes temàtiques d'episodis concrets, incloent-hi les imatges de satèl·lit.
+  - {<<: *temporals, year: 2026, layer: 202610-Temporal-Octubre-orto15cm-rgb, label: ICGC · Temporal RGB · octubre 2026}
+  - {<<: *temporals, year: 2026, layer: 202601-Costa-orto10cm-rgb, label: ICGC · Temporal RGB · Harry · gener 2026}
+  - {<<: *temporals, year: 2025, layer: 202512-Costa-orto10cm-rgb, label: ICGC · Temporal RGB · Nadal 2025}
+  - {<<: *temporals, year: 2024, layer: 202404-Costa-orto10cm-rgb, label: ICGC · Temporal RGB · Nelson · març–abril 2024}
+  - {<<: *temporals, year: 2023, layer: 20230906-Alcanar-orto10cm-rgb, label: ICGC · Temporal RGB · Alcanar · setembre 2023}
+  - {<<: *temporals, year: 2023, layer: 202302-Costa-orto30cm-rgb, label: ICGC · Temporal RGB · Isaak · febrer 2023}
+  - {<<: *temporals, year: 2022, layer: 20220404-Costa-orto10cm-rgb, label: ICGC · Temporal RGB · Celia · abril 2022}
+  - {<<: *temporals, year: 2021, layer: 20210112-Costa-orto15cm-rgb, label: ICGC · Temporal RGB · Filomena · gener 2021}
+  - {<<: *temporals, year: 2020, layer: 20200221-Delta10cm-rgb, label: ICGC · Temporal RGB · Delta de l’Ebre · febrer 2020}
+  - {<<: *temporals, year: 2020, layer: 20200221-Delta10cm-irc, label: ICGC · Temporal IRC · Delta de l’Ebre · febrer 2020}
+  - {<<: *temporals, year: 2020, layer: 20200126-Delta-Sentinel2-rgb, label: ICGC · Temporal Sentinel-2 RGB · Delta de l’Ebre · 26/01/2020}
+  - {<<: *temporals, year: 2020, layer: 20200123-Delta-Sentinel2-rgb, label: ICGC · Temporal Sentinel-2 RGB · Delta de l’Ebre · 23/01/2020}
+  - {<<: *temporals, year: 2020, layer: 20200116-Delta-Sentinel2-rgb, label: ICGC · Temporal Sentinel-2 RGB · Delta de l’Ebre · 16/01/2020}
+  - {<<: *temporals, year: 2020, layer: 202001-Costa10cm-Delta15cm-rgb, label: ICGC · Temporal RGB · Gloria · gener 2020}
+  - {<<: *temporals, year: 2019, layer: 20191207-Costa-orto10cm-rgb, label: ICGC · Temporal RGB · desembre 2019}
+  - {<<: *temporals, year: 2019, layer: 20191029-Costa-orto10cm-rgb, label: ICGC · Temporal RGB · octubre 2019}
+  - {<<: *temporals, year: 2019, layer: 201904-Costa-orto15cm-rgb, label: ICGC · Temporal RGB · abril 2019}
+  - {<<: *temporals, year: 2019, layer: costa201902, label: ICGC · Temporal RGB · febrer 2019}
+  - {<<: *temporals, year: 2018, layer: 201803-Costa-orto25cm-rgb, label: ICGC · Temporal RGB · març 2018}
+  - {<<: *temporals, year: 2017, layer: 20170124-Costa-orto25cm-rgb, label: ICGC · Temporal RGB · gener 2017}
+
+  - {<<: *riuades, year: 2025, layer: 20251015-Montsia-orto-15cm-rgb, label: ICGC · Riuada RGB · Montsià · octubre 2025}
+  - {<<: *riuades, year: 2021, layer: 20210903-Alcanar-orto5cm-rgb, label: ICGC · Riuada RGB · Alcanar · setembre 2021 · 5 cm}
+  - {<<: *riuades, year: 2021, layer: 20210903-RieresMontsia-orto15cm-rgb, label: ICGC · Riuada RGB · rieres del Montsià · setembre 2021 · 15 cm}
+  - {<<: *riuades, year: 2021, layer: 20210903-RieresMontsia-orto-rgb, label: ICGC · Riuada RGB · Alcanar i Montsià · setembre 2021 · mosaic}
+  - {<<: *riuades, year: 2020, layer: 20200203-Llobregat-Orto10cm-rgb, label: ICGC · Riuada RGB · Llobregat · febrer 2020}
+  - {<<: *riuades, year: 2020, layer: 20200203-Llobregat-Orto10cm-irc, label: ICGC · Riuada IRC · Llobregat · febrer 2020}
+  - {<<: *riuades, year: 2020, layer: 20200128-Ter-Orto10cm-rgb, label: ICGC · Riuada RGB · Ter · gener 2020}
+  - {<<: *riuades, year: 2020, layer: 20200124-Tordera-orto10cm-rgb, label: ICGC · Riuada RGB · Tordera · gener 2020}
+  - {<<: *riuades, year: 2020, layer: 20200124-Fluvia-orto10cm-rgb, label: ICGC · Riuada RGB · Fluvià · gener 2020}
+  - {<<: *riuades, year: 2020, layer: 20200123-Ter-Sentinel2-rgb, label: ICGC · Riuada Sentinel-2 RGB · Ter · gener 2020}
+  - {<<: *riuades, year: 2019, layer: 20191029-Francoli-orto10cm-rgb, label: ICGC · Riuada RGB · Francolí · octubre 2019}

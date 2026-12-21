@@ -10,7 +10,7 @@ from typing import Any
 
 from salabret_pipeline.project import run_operators
 from salabret_pipeline.project_test import is_completed_project_manifest
-from .map_preview import workspace_metadata
+from salabret_review.workspace import workspace_metadata
 
 
 def inference_finished(run: dict, models: dict, segmenter: dict) -> bool:
@@ -100,7 +100,7 @@ def stage_permissions(workspace_id: str | None, path: Path | None, reason: str,
                 event = db.execute("SELECT event_id,created_at FROM gr_audit_events WHERE action!='geojson_exported' ORDER BY event_id DESC LIMIT 1").fetchone()
                 revision = json.dumps([path.stat().st_ino, event, total, pending, accepted, proposals])
         except (OSError, sqlite3.Error, ValueError, TypeError, AttributeError):
-            reason = 'No es pot verificar el resultat de la calada.'
+            reason = 'No es pot verificar el resultat de l’eixida.'
     elif not reason:
         reason = 'Falta el GeoPackage de revisió.'
     minimum_reason = (

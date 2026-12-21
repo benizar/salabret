@@ -42,13 +42,20 @@ def test_segmentation_candidate_policy_is_explicit() -> None:
         "minimum_prompt_overlap": 0.75,
         "maximum_mask_to_prompt_area_ratio": 1.25,
     }
+    roi_retry = {
+        "enabled": True,
+        "edge_margin_px": 1.0,
+        "minimum_fragment_coverage": 0.8,
+    }
     assert validate_segmentation({}) == {
         "candidate_policy": "all",
         "quality": quality,
+        "roi_retry": roi_retry,
     }
     assert validate_segmentation({"candidate_policy": "accepted_only"}) == {
         "candidate_policy": "accepted_only",
         "quality": quality,
+        "roi_retry": roi_retry,
     }
     with pytest.raises(ValueError, match="candidate policy"):
         validate_segmentation({"candidate_policy": "accepted"})
@@ -62,6 +69,18 @@ def test_segmentation_candidate_policy_is_explicit() -> None:
         validate_segmentation(
             {"quality": {"maximum_mask_to_prompt_area_ratio": 0}}
         )
+
+
+def test_roi_retry_configuration_is_validated() -> None:
+    """Keep the one-pixel tolerance explicit and allow a plan to disable retry."""
+    setting = {"enabled": False, "edge_margin_px": 0, "minimum_fragment_coverage": 0.9}
+    assert validate_segmentation({"roi_retry": setting})["roi_retry"] == setting
+    with pytest.raises(ValueError, match="boolean enabled"):
+        validate_segmentation({"roi_retry": {"enabled": "false"}})
+    with pytest.raises(ValueError, match="edge_margin_px"):
+        validate_segmentation({"roi_retry": {"edge_margin_px": -1}})
+    with pytest.raises(ValueError, match="minimum_fragment_coverage"):
+        validate_segmentation({"roi_retry": {"minimum_fragment_coverage": 0}})
 
 
 def test_config_exists():

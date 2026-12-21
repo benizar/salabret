@@ -9,6 +9,7 @@ import shutil
 import sqlite3
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 import fiona
 from pyproj import CRS, Transformer
@@ -26,6 +27,8 @@ EVIDENCE_LAYERS = (
     "spatial_context",
     "roi_bounds",
     "chip_bounds",
+    "roi_retry_seeds",
+    "roi_retry_fragments",
     "detections",
     "proposal_masks",
     "consensus",
@@ -33,6 +36,27 @@ EVIDENCE_LAYERS = (
     "sample_installations",
     "installations",
 )
+
+
+def workspace_metadata(workspace: Path, section: str) -> dict[str, Any]:
+    """Read one recorded section without opening the GeoPackage for writes."""
+    try:
+        with closing(sqlite3.connect(f"{workspace.as_uri()}?mode=ro", uri=True)) as db:
+            row = db.execute(
+                "SELECT value_json FROM run_metadata WHERE section = ?", (section,),
+            ).fetchone()
+        value = json.loads(row[0]) if row else None
+    except (sqlite3.DatabaseError, TypeError, ValueError):
+        return {}
+    return value if isinstance(value, dict) else {}
+
+
+def workspace_pixel_size(workspace: Path) -> float | None:
+    """Return the recorded inference pixel size in metres, when known."""
+    value = workspace_metadata(workspace, "imagery").get("resolution_m")
+    if type(value) in {int, float} and math.isfinite(value) and value > 0:
+        return float(value)
+    return None
 
 
 def prepare_review_workspace(

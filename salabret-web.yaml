@@ -33,28 +33,9 @@ workers:
 review:
   minimum_accepted_masks: 1
 # Fons opcionals per dibuixar la regió. El navegador només els consulta a petició.
+reference_map_catalogs:
+  - res/maps/icgc-orto-wms.yaml
 reference_maps:
-  - label: ICGC · 2024 · WMS · Ortofoto Territorial RGB
-    url: https://geoserveis.icgc.cat/servei/catalunya/orto-territorial/wms
-    layer: ortofoto_25cm_color_2024
-    attribution: Institut Cartogràfic i Geològic de Catalunya (ICGC)
-    provider: ICGC
-    product: Ortofoto Territorial RGB
-    year: 2024
-  - label: ICGC · 2023 · WMS · Ortofoto Territorial RGB
-    url: https://geoserveis.icgc.cat/servei/catalunya/orto-territorial/wms
-    layer: ortofoto_25cm_color_2023
-    attribution: Institut Cartogràfic i Geològic de Catalunya (ICGC)
-    provider: ICGC
-    product: Ortofoto Territorial RGB
-    year: 2023
-  - label: ICGC · 2025 · WMS · Ortofoto Territorial RGB
-    url: https://geoserveis.icgc.cat/servei/catalunya/orto-territorial/wms
-    layer: ortofoto_25cm_color_2025
-    attribution: Institut Cartogràfic i Geològic de Catalunya (ICGC)
-    provider: ICGC
-    product: Ortofoto Territorial RGB
-    year: 2025
   - label: IGN · vigent · WMS · Ortofoto PNOA
     url: https://www.ign.es/wms-inspire/pnoa-ma
     layer: OI.OrthoimageCoverage

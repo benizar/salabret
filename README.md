@@ -174,33 +174,33 @@ Al PC receptor: `sudo apt install ./salabret_0.1.0-9_amd64.deb`. APT resol les
 dependències; `salabret --check` comprova l'accés real a Docker, Compose i Buildx.
 La primera obertura necessita xarxa i espai per construir la imatge. Obri Salabret
 al menú d'aplicacions. Per usar CUDA amb una NVIDIA compatible i NVIDIA Container Toolkit, llança `salabret --gpu`.
-Canvia de mode una vegada acabades les calades. Per retirar-lo, usa `salabret --stop` i `sudo apt remove salabret`.
+Canvia de mode una vegada acabades les eixides. Per retirar-lo, usa `salabret --stop` i `sudo apt remove salabret`.
 Els projectes es conserven. Des del checkout, els equivalents són `make install`,
 `make desktop-check`, `make desktop-stop` i `make uninstall`.
 
 La GUI és una aplicació web local presentada amb el motor WebKitGTK d'Ubuntu.
 La [guia de la interfície](docs/web-ui.md) descriu l’organització per vistes i panells.
-**Projecte i dades** és la pantalla inicial (`/projects`). Ací pots obrir, crear,
-importar o clonar un projecte. **Desa projecte** conserva la identitat, l’equip i
-les fonts i obri **Calada**. En tornar a les dades, el botó diu **Projecte desat** i es reactiva quan edites. Pots canviar també l’ortofoto fins que deses el
-primer pla. A partir d’aleshores totes les dades del projecte són de consulta.
-**Clona sense calades…** crea un projecte editable amb les referències a les fonts,
+**Campanyes** és la pantalla inicial (`/projects`). Ací pots obrir, crear,
+importar o clonar una campanya (projecte). **Desa campanya** conserva la identitat, l’equip i
+les fonts i obri **Eixides**. En tornar a les dades, el botó diu **Campanya desada** i es reactiva quan edites. Pots canviar també l’ortofoto fins que deses el
+primer pla. A partir d’aleshores totes les dades de la campanya són de consulta.
+**Clona sense eixides…** crea una campanya editable amb les referències a les fonts,
 sense copiar els píxels, els plans, els resultats ni les decisions. Per a fitxers
 interns de `data/`, el clon enllaça les dades al mateix disc i adapta els descriptors
 VRT; un GeoPackage amb WAL obert continua referenciat a la ubicació original.
 
-**Calada** (`/segment?project=<slug>`) prepara la mostra, els retalls, els models,
-el vocabulari i l’execució sobre les fonts desades. **Nova calada…** obri un
-esborrany. **Desa pla** registra només la configuració; una calada executada queda
-de consulta. El selector **Pla** recupera cada configuració i el seu resultat. Només es pot executar
-una calada alhora per projecte, tant des de la web com del CLI.
+**Eixides** (`/segment?project=<slug>`) prepara la mostra, els retalls, els models,
+el vocabulari i l’execució sobre les fonts desades. **Nova eixida…** obri un
+esborrany. **Desa pla** registra només la configuració; una eixida executada queda
+de consulta. El selector **Eixida** recupera cada configuració i el seu resultat. Només es pot executar
+una eixida alhora per campanya, tant des de la web com del CLI.
 La finestra d’Ubuntu és Tauri/GTK i els controls interiors són HTML/CSS de WebKitGTK.
 La interfície té una aparença fosca fixa; l’ortofoto conserva els colors originals.
-Al peu es veuen el projecte, la calada i els canvis pendents (`*`).
-Les vistes són **Projecte i dades → Calada → Revisió → Anàlisi → Exportació**.
-La navegació és a l’esquerra i **Ajuda** a la dreta. Projecte, Calada, Anàlisi i Exportació tenen
+Al peu es veuen la campanya, l’eixida i els canvis pendents (`*`).
+Les vistes són **Campanyes → Eixides → Revisió → Anàlisi → Exportació**.
+La navegació és a l’esquerra i **Ajuda** a la dreta. Campanyes, Eixides, Anàlisi i Exportació tenen
 una cinta d’eines a l’esquerra, els paràmetres al centre i una guia contextual a la dreta.
-En Projecte, **Elimina…** és al peu de la cinta i demana l’identificador del projecte.
+A **Campanyes**, **Elimina…** és al peu de la cinta i demana l’identificador de la campanya.
 Les tres fonts —llavors, ortofoto i context— es mostren en columnes quan hi ha espai. En finestres
 estretes o baixes **Ajuda** obri un calaix just davall de la barra; el mateix botó el tanca, també amb Esc.
 En escriptori activa o amaga el panell dret. **Quant a** es tanca amb un clic fora del diàleg o amb Esc.
@@ -214,25 +214,25 @@ La inferència ha d’acabar correctament per obrir Revisió; preparar només im
 **Anàlisi** i **Exportació** s’obrin quan hi ha almenys una màscara acceptada per defecte
 (`review.minimum_accepted_masks` a `salabret-web.yaml`). Anàlisi indica el grau de revisió.
 El GeoJSON només inclou les màscares acceptades i bloqueja els solapaments actius.
-Per traslladar un projecte en qualsevol fase, usa **Projecte i dades → Crea un paquet…**.
-L’esborrany pendent queda a la sessió de la pestanya; recuperar-lo no valida ni executa la calada.
+Per traslladar una campanya en qualsevol fase, usa **Campanyes → Crea un paquet…**.
+L’esborrany pendent queda a la sessió de la pestanya; recuperar-lo no valida ni executa l’eixida.
 En Exportació pots desar una instantània `.salabret` (ZIP) a la carpeta de
 projectes, o descarregar les màscares acceptades d'una col·lecció en GeoJSON.
 Indica qui exporta: el nom i l’hora UTC es desen a `salabret_export` del GeoJSON
 o de `salabret-transfer.json` dins del paquet. El GeoPackage de revisió conserva
 el rebut del GeoJSON. Al CLI, `--exported-by` (o `EXPORTED_BY` amb Make) permet
 atribuir l’exportació; els paquets anteriors continuen sent importables.
-En iniciar, **Projecte i dades** mostra un esborrany editable. La plantilla de treball de
+En iniciar, **Campanyes** mostra un esborrany editable. La plantilla de treball de
 `salabret-web.yaml` usa la capa completa `pv_installations_2024` (19.290 registres) del fitxer
 `salabret-inputs/seeds/prosumers-tgn-photointerpretation-2024.gpkg`, el mosaic provincial ICGC de 2024
 i el parcel·lari de Tarragona de 2026. `count: null` proposa tota la capa. Si falta el disc o una de les fonts,
 es demana que tries les dades. Els extractes de Vila-seca i les mostres sintètiques són per a proves explícites.
 L’arrel opcional de mostres es conserva amb `listed: false` per resoldre fonts ja desades en instal·lacions anteriors.
-El nom i la descripció són editables a **Metadades del projecte**.
-La barra d'estat mostra el nom amb `*` mentre el projecte o els canvis no estiguen desats. Aquesta precàrrega no desa, valida
-ni executa res. **Nou projecte** obri un formulari buit. **Obri projecte…** mostra una taula cercable dels
-projectes locals: nom, descripció, llavors, ortofoto, context i selecció de cada calada. Prem una fila per obrir
-el projecte o el nom d’una calada per anar al pla. **Importa paquet…** verifica el `.salabret` i el restaura
+El nom i la descripció són editables a **Campanya (projecte)**.
+La barra d'estat mostra el nom amb `*` mentre la campanya o els canvis no estiguen desats. Aquesta precàrrega no desa, valida
+ni executa res. **Nova campanya** obri un formulari buit. **Obri campanya…** mostra una taula cercable de les
+campanyes locals: nom, descripció, llavors, ortofoto, context i selecció de cada eixida. Prem una fila per obrir
+la campanya o el nom d’una eixida per anar al pla. **Importa paquet…** verifica el `.salabret` i el restaura
 a `projects/<identificador>/`; un identificador existent no se sobreescriu. Els controls d'execució continuen visibles
 però desactivats després d'executar; només es poden eliminar esborranys sense resultats.
 Per obrir el disc de Pantena: `make dev DATA_ROOT=/ruta/al/disc`. La finestra
@@ -246,20 +246,20 @@ el comptador distingeix «disponibles» de «seleccionats». SAM2 segmenta les p
 sense màscara nativa, no és un detector zero-shot més.
 Els pesos dels models seleccionats es carreguen de la memòria cau o es
 descarreguen quan l'adaptador els necessita; instal·lar el programa no els
-descarrega tots. Després de la calada, la configuració es conserva en gris i
+descarrega tots. Després de l’eixida, la configuració es conserva en gris i
 només es pot consultar. L'estat immutable i els errors queden sota Execució.
-En **Metadades del projecte → Persones**, indica la persona que crea el projecte o els noms del seu equip.
-Cada fila només té un nom. Els noms utilitzats en calades, revisions o exportacions locals estan disponibles com a
+Al botó **Persones**, indica l’operador o els noms de l’equip de la campanya.
+Cada fila només té un nom. Els noms utilitzats en eixides, revisions o exportacions locals estan disponibles com a
 suggeriments; els noms registrats al mateix projecte també són visibles quan és de consulta. L’equip explícit
 es desa a `project.team`, i cada operació registra per separat qui la fa.
 
-**Sessió i traçabilitat.** Obrir un projecte des de la biblioteca inicia una sessió **Furtiu**.
-Les fases i les recàrregues de la mateixa pestanya comparteixen sessió. A Projecte pots indicar un àlies
+**Sessió i Quadern de pesca.** Obrir una campanya des de la biblioteca inicia una sessió **Furtiu**.
+Les fases i les recàrregues de la mateixa pestanya comparteixen sessió. A **Persones** pots indicar un àlies
 voluntari, tornar a Furtiu o iniciar una sessió nova. El nom és autodeclarat, no una autenticació.
 `activity.sqlite`, a l’arrel del projecte, conserva l’inici, l’última activitat i el tancament explícit,
-i una fila per operació amb hora UTC, fase, persona efectiva i calada. Tancar el navegador no inventa
+i una fila per operació amb hora UTC, fase, persona efectiva i referència de l’eixida. Tancar el navegador no inventa
 una hora de fi. Les operacions anteriors no canvien de nom. L’historial viatja al paquet sense tokens
-reutilitzables; importar inicia una nova sessió Furtiu. El clon comença un historial propi. Els projectes
+reutilitzables; importar inicia una nova sessió amb Furtiu com a operador anònim. El clon comença un historial propi. Els projectes
 antics no reben activitat retroactiva. Les decisions i versions per màscara continuen a `review.gpkg`;
 el resum general no inclou vots ni notes de les rondes independents. Una sessió no assigna un revisor.
 
@@ -272,7 +272,7 @@ màscara de validesa. En VRTs que declaren rectangles de font a resolució nativ
 les peces directes que toquen la finestra amb marge de remostreig; no implica que cada peça aporte píxels vàlids.
 Repetir una finestra de la mateixa edició i remostreig la compara abans de la inferència. Les finestres noves
 obtenen una nova empremta. **Verifica les empremtes** rellegeix les fonts sense usar la memòria cau ni executar models.
-Les calades antigues sense aquesta empremta es mostren com a no verificades. Per CLI:
+Les eixides antigues sense aquesta empremta es mostren com a no verificades. Per CLI:
 
 ```bash
 # Per a un projecte que té les fonts a /data dins del contenidor:
@@ -350,9 +350,9 @@ La font gràfica és `res/brand/salabret-dock.svg`. `make logos` genera les
 còpies SVG i PNG (32–256 px; requereix Inkscape per construir). El llançador
 d'Ubuntu i la finestra Tauri usen el mateix PNG de 128 px.
 
-**Model de treball de `.salabret`.** La unitat que s'entrega al company és el projecte:
-GeoPackages, calades identificades i la procedència dels retalls d’imatge. Cada
-calada (execució) ha de fixar la configuració efectiva, selecció de llavors, procedència
+**Model de treball de `.salabret`.** La unitat que s'entrega al company és la campanya:
+GeoPackages, eixides identificades i la procedència dels retalls d’imatge. Cada
+eixida (execució) ha de fixar la configuració efectiva, selecció de llavors, procedència
 de les imatges, versions dels pesos, resultats i estat d'execució. Cada decisió
 humana ha d'identificar l'execució i la màscara, sense canviar la inferència
 original. `sandbox/tests` és per a proves. Obri els paquets amb **Importa**.
@@ -360,7 +360,7 @@ original. `sandbox/tests` és per a proves. Obri els paquets amb **Importa**.
 Per passar la revisió a un segon PC amb una rèplica del disc de Pantena, crea un paquet
 **Referències · disc de dades i empremtes** i copia’l al disc. Al segon PC, arranca Salabret
 amb eixe disc com a arrel de dades i importa el paquet a la carpeta local de projectes.
-La importació comprova les fonts referenciades i restaura les calades, les màscares i les
+La importació comprova les fonts referenciades i restaura les eixides, les màscares i les
 decisions. Pots continuar **Revisió** i **Anàlisi** sense descarregar els pesos ni tornar
 a executar els models. Les decisions noves es desen en la còpia local; un paquet és una
 instantània, sense fusió automàtica entre còpies de treball.
@@ -396,18 +396,19 @@ amb el port intern declarat en eixe YAML. Per a GPU, usar
 `make up SERVICE=segmentation` o `make mission-test SERVICE=segmentation ...`.
 El valor habitual és CPU i no necessita una GPU per arrancar.
 
-Una **missió** és un projecte persistent. Les ordres són independents de la
+Una **campanya** és un projecte persistent. Les ordres `mission-*` de Make
+conserven el nom per compatibilitat. Les ordres són independents de la
 classe dels objectes; les llavors, fonts, models, vocabulari i paràmetres es
 declaren al `project.yaml`. Generació FV és el cas actual dels adaptadors
 especialitzats; aquest embolcall operatiu no afegeix generadors d'altres classes.
 
 ```bash
-make mission-init PROJECT=la-meua-missio IMAGERY_SOURCE=geotiff_collection
+make mission-init PROJECT=la-meua-campanya IMAGERY_SOURCE=geotiff_collection
 # Configurar project.yaml o usar el formulari de la web abans d'executar.
-make mission PROJECT=la-meua-missio
-make mission-export PROJECT=la-meua-missio
+make mission PROJECT=la-meua-campanya
+make mission-export PROJECT=la-meua-campanya
 
-# Prova d'una missió, amb un resultat propi sense substituir dist/:
+# Prova d'una campanya, amb un resultat propi sense substituir dist/:
 make mission-test PROJECT=tarragona COUNT=5 TEST_RUN_ID=prova-5
 make mission-export PROJECT=tarragona TEST_RUN_ID=prova-5
 ```
@@ -448,14 +449,14 @@ afegir autenticació i una política d'accés adequada.
 
 El flux del workbench és `projecte editable -> execució -> revisió -> mètriques`:
 
-- **Projecte i dades** desa la configuració persistent de llavors, ortofoto i entorn
+- **Campanyes** desa la configuració persistent de llavors, ortofoto i entorn
   espacial. El selector SIG
   descobreix capes, geometria, CRS i camps de GeoPackage i GeoJSON, o les bandes i
   la resolució del VRT.
-- **Calada** desa cada pla nou a `calades/<id>.yaml` i cada resultat a `dist/calades/<id>/`.
-  Els projectes històrics amb un pla a `project.yaml` conserven la seua calada inicial i `dist/`.
-  Cada calada té una configuració editable fins a l’execució i després
-  conserva els seus resultats. Les calades comparteixen les entrades del projecte.
+- **Eixides** desa cada pla nou a `calades/<id>.yaml` i cada resultat a `dist/calades/<id>/`.
+  Els projectes històrics amb un pla a `project.yaml` conserven la seua eixida inicial i `dist/`.
+  Cada eixida té una configuració editable fins a l’execució i després
+  conserva els seus resultats. Les eixides comparteixen les entrades de la campanya.
   SolarSeg genera propostes amb màscara
   sense vocabulari; els zero-shot del pla comparteixen el vocabulari. El perfil FV inclou
   `solar panel`, `photovoltaic panel`, els plurals, les descripcions aèries, els patrons i els
@@ -464,7 +465,7 @@ El flux del workbench és `projecte editable -> execució -> revisió -> mètriq
   mantenen paràmetres independents, però només avaluen les propostes
   especialitzades i els possibles confusors. La mostra de llavors es configura en un diàleg compacte,
   amb accessos directes a proves de 5 o 10 llavors abans d'ampliar l'experiment.
-- **Revisió** obri només el resultat de la calada seleccionada o un paquet extern triat explícitament.
+- **Revisió** obri només el resultat de l’eixida seleccionada o un paquet extern triat explícitament.
 - **Mètriques** treballa per projecte i resultat; separa geometries originals,
   editades i manuals, i calcula distribucions de confiança contra les decisions
   humanes quan el paquet conserva lineage als scores dels models.
@@ -476,10 +477,10 @@ make mission-init PROJECT=nou-projecte IMAGERY_SOURCE=geotiff_collection
 ```
 
 `make calada-new PROJECT=nou-projecte CALADA=prova-2 CALADA_NAME="Segona prova"` crea
-un pla a partir de la calada inicial. `make mission PROJECT=nou-projecte CALADA=prova-2`
+un pla a partir de l’eixida inicial. `make mission PROJECT=nou-projecte CALADA=prova-2`
 l’executa amb el mateix motor. En projectes nous de la GUI cal indicar `CALADA`;
-en els projectes històrics, sense `CALADA` es conserva la calada inicial.
-`project run --operator` registra l’autoria; una calada finalitzada no es pot sobreescriure.
+en els projectes històrics, sense `CALADA` es conserva l’eixida inicial.
+`project run --operator` registra l’autoria; una eixida finalitzada no es pot sobreescriure.
 El workbench exigeix escriure exactament el slug abans d'eliminar
 tota la carpeta gestionada. L'equivalent no interactiu és
 `make cli ARGS='project delete <slug> --yes'`.
@@ -523,11 +524,11 @@ cel·les necessàries ja siguen vàlides en cache. Una col·lecció d'ortofotos 
 no executa peticions WMS ni consulta aquesta cache remota: llegeix i mosaica els
 fitxers configurats amb el seu catàleg espacial local.
 
-### Calada, dataset i cobertura territorial
+### Eixida, calades i cobertura territorial
 
-En una calada (execució), el flux és: llavors → unitats d'anàlisi → lectura de la
-imatgeria necessària → retalls dels models → màscares. Després podem revisar i
-exportar els resultats d'aquella calada.
+En una eixida (execució), el flux és: llavors → calades (finestres ROI) →
+lectura de la imatgeria → retalls dels models → captures (màscares).
+Després podem revisar i exportar els resultats de l’eixida.
 La preparació d'un dataset d'entrenament és una fase posterior i independent:
 congela les etiquetes revisades i la imatgeria, comprova la cobertura de cada
 finestra amb el seu marge i defineix particions espacials abans de generar
@@ -732,7 +733,7 @@ de ser accessibles dins l’entorn de Make; les rutes relatives al repositori
 funcionen en la configuració estàndard. També existeixen `make project-export`
 i `make project-import`.
 
-A la finestra, **Projecte i dades → Crea un paquet…** i **Exportació**
+A la finestra, **Campanyes → Crea un paquet…** i **Exportació**
 ofereixen quatre còpies. Totes conserven les configuracions, l’historial i els resultats de la revisió.
 
 | Còpia | Què viatja al paquet | Quan convé |

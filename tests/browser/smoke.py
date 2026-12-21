@@ -24,14 +24,15 @@ with webdriver.Chrome(options=options) as browser:
     assert 'Fitxer seleccionat:' in get('context-resource-note').text and '1 registre a la capa' in get('context-resource-note').text
     assert get('plan-view-link').get_attribute('aria-disabled') == 'true'
     assert browser.execute_script('return new Set([...document.querySelectorAll(".source-cards h3 svg")].map(el=>getComputedStyle(el).color)).size') == 3
-    assert browser.find_element(By.CLASS_NAME,'guide-dock').is_displayed()
+    assert get('actions-panel').is_displayed()
     assert not browser.find_elements(By.CSS_SELECTOR,'.suite-header .project-tools')
     assert get('save-project').find_element(By.XPATH, 'ancestor::aside').get_attribute('class') == 'tool-ribbon'
     assert browser.execute_script('''const r=s=>document.querySelector(s).getBoundingClientRect();return r('.tool-navigation').right < r('.about-trigger').left &&
-        r('.tool-ribbon').right <= r('main').left+1 && r('main').right <= r('.guide-dock').left+1 &&
+        r('.tool-ribbon').right <= r('main').left+1 && r('main').right <= r('.actions-dock').left+1 &&
         r('.seed-section').top===r('.imagery-section').top && r('.imagery-section').top===r('.context-section').top''')
     assert get('open-guide').text == 'Ajuda' and browser.find_element(By.CLASS_NAME,'about-trigger').text == 'Quant a'
-    for selector, delta in [('tool-ribbon',48),('guide-dock',-48)]:
+    assert not get('open-map-resources').is_displayed()
+    for selector, delta in [('tool-ribbon',48),('actions-panel',-48)]:
         split = browser.find_element(By.CSS_SELECTOR,f'[role=separator][aria-controls="{selector}"]')
         before = get(selector).size['width']
         ActionChains(browser).move_to_element_with_offset(split,0,-int(split.size['height']/3)).click_and_hold().move_by_offset(delta,0).release().perform()
@@ -39,42 +40,55 @@ with webdriver.Chrome(options=options) as browser:
         split.send_keys(Keys.END); assert split.get_attribute('aria-valuenow') == split.get_attribute('aria-valuemax')
         split.send_keys(Keys.HOME); assert split.get_attribute('aria-valuenow') == split.get_attribute('aria-valuemin')
         ActionChains(browser).double_click(split).perform()
-    get('open-guide').click(); assert not get('guide-dock').is_displayed() and not get('about-dialog').is_displayed()
-    get('open-guide').click(); assert get('guide-dock').is_displayed()
-    assert not get('guide-dock').find_elements(By.TAG_NAME,'button')
+    get('open-guide').click(); assert get('guide-action').is_displayed() and not get('about-action').is_displayed()
+    get('open-guide').click(); assert not get('guide-action').is_displayed()
+    assert 'Tria una acció' in get('actions-panel').text
     get('import-project').click(); assert '.salabret.zip' in get('import-project-dialog').text
     get('cancel-import-project').click()
     for kind, filename in [('seeds','punts.gpkg'),('imagery','ortofoto.vrt'),('context','unitats.gpkg')]:
         get('browse-'+kind).click()
         wait.until(lambda _: next((e for e in get('spatial-entries').find_elements(By.TAG_NAME,'button') if filename in e.text),None)).click()
         wait.until(lambda _: get('spatial-inspection').is_displayed())
+        if kind == 'seeds':
+            assert get('spatial-layer').get_attribute('value') == 'punts'
         if kind == 'context':
+            assert get('parcel-id').is_displayed()
+            assert get('parcel-id').get_attribute('value') == 'provider_key'
             Select(get('context-role')).select_by_value('extent_local')
-            assert Select(get('parcel-id')).first_selected_option.text == 'parcel_ref'
+            assert get('parcel-id').get_attribute('value') == 'provider_key'
         get('use-spatial-dataset').click()
         wait.until(lambda _: not get('spatial-dialog').is_displayed())
-    members = lambda: get('project-team').find_elements(By.CSS_SELECTOR,'tbody input')
-    get('team-add').click(); assert browser.switch_to.active_element == members()[0]
-    members()[0].send_keys('Ada'); get('team-add').click(); members()[1].send_keys(' Ada ')
-    get('save-project').click(); assert '/projects' in browser.current_url and browser.switch_to.active_element == members()[1]
-    assert 'ja figura' in members()[1].get_property('validationMessage')
-    members()[1].clear(); members()[1].send_keys('Bernat'); get('team-add').click()
-    browser.refresh(); wait.until(lambda _: len(members()) == 3)
-    assert [i.get_attribute('value') for i in members()] == ['Ada','Bernat','']
-    get('project-team').find_elements(By.TAG_NAME,'button')[2].click()
     slug = field('slug').get_attribute('value')
     get('save-project').click(); wait.until(lambda _: '/segment?' in browser.current_url and get('project-state').text == 'Pla sense desar')
     record = lambda: next(p for p in json.load(urlopen(base+'/api/control/catalog'))['projects'] if p['slug'] == slug)
-    assert record()['calades'] == [] and record()['team'] == ['Ada','Bernat']
-    get('project-view-link').click(); wait.until(lambda _: get('save-project').text == 'Projecte desat')
-    assert [i.get_attribute('value') for i in members()] == ['Ada','Bernat']
+    assert record()['calades'] == [] and record()['team'] == []
+    members = lambda: get('project-team').find_elements(By.CSS_SELECTOR,'tbody input')
+    close_people = lambda: get('actions-panel').find_element(By.CLASS_NAME, 'actions-close').click()
+    wait.until(lambda _: get('open-people').is_displayed())
+    get('open-people').click()
+    wait.until(lambda _: not get('people-form').get_property('inert'))
+    get('team-add').click(); assert browser.switch_to.active_element == members()[0]
+    members()[0].send_keys('Ada'); get('team-add').click(); members()[1].send_keys(' Ada ')
+    get('team-save').click()
+    assert 'ja figura' in members()[1].get_property('validationMessage')
+    members()[1].clear(); members()[1].send_keys('Bernat'); get('team-save').click()
+    wait.until(lambda _: 'desada' in get('team-message').text)
+    assert record()['team'] == ['Ada','Bernat']
+    close_people()
+    get('project-view-link').click(); wait.until(lambda _: get('save-project').text == 'Campanya desada')
+    assert not get('project-team').is_displayed()
     assert not get('save-project').is_enabled() and get('request-delete').is_enabled()
-    wait.until(lambda _: 'Furtiu' in get('session-summary').text and get('session-controls').is_displayed())
+    get('open-people').click(); wait.until(lambda _: 'Furtiu' in get('session-summary').text)
     history = lambda: json.load(urlopen(f'{base}/api/control/projects/{slug}/activity'))
     observed, = history()['sessions']
     field('alias').send_keys('Observadora',Keys.ENTER); wait.until(lambda _: 'Observadora' in get('session-summary').text)
     assert browser.switch_to.active_element == field('alias')
-    browser.refresh(); wait.until(lambda _: 'Observadora' in get('session-summary').text)
+    close_people()
+    browser.refresh(); wait.until(lambda _: get('open-people').is_displayed())
+    get('open-people').click(); wait.until(lambda _: 'Observadora' in get('session-summary').text)
+    wait.until(lambda _: len(members()) == 2)
+    assert [i.get_attribute('value') for i in members()] == ['Ada','Bernat']
+    close_people()
     assert [s['id'] for s in history()['sessions']] == [observed['id']]
     get('verify-inputs').find_element(By.XPATH,'ancestor::details/summary').click(); get('verify-inputs').click()
     wait.until(lambda _: 'Vectors verificats: 2 · Inventaris VRT: 1 · Finestres RGB: 0' in get('receipt-status').text)
@@ -100,17 +114,19 @@ with webdriver.Chrome(options=options) as browser:
     get('open-projects').click(); get('library-search').send_keys(slug)
     row(slug).find_element(By.TAG_NAME,'button').send_keys(Keys.ENTER)
     wait.until(lambda _: not get('project-picker').is_displayed() and field('slug').get_attribute('value') == slug)
-    assert 'Furtiu' in get('session-summary').text
+    get('open-people').click(); wait.until(lambda _: 'Furtiu' in get('session-summary').text); close_people()
     new, old = history()['sessions']
     assert new['id'] != observed['id'] == old['id'] and old['ended_at'] is not None
     get('package-project').click(); wait.until(lambda _: 'Límit del paquet' in get('backup-options').text)
     get('package-dialog').find_element(By.CSS_SELECTOR,'form[method=dialog] button').click()
-    field('name').send_keys(' editable'); assert get('save-project').text == 'Desa projecte' and get('save-project').is_enabled()
+    field('name').send_keys(' editable'); assert get('save-project').text == 'Desa campanya' and get('save-project').is_enabled()
     get('save-project').click()
     wait.until(lambda _: get('project-state').text == 'Pla sense desar')
     assert not field('name').is_displayed() and not get('browse-seeds').is_displayed()
     assert not get('import-project').is_displayed() and not get('new-project').is_displayed()
-    wait.until(lambda _: 'Mostra i regió' in get('guide-dock').text)
+    get('open-guide').click()
+    wait.until(lambda _: 'Mostra i regió' in get('guide-action').text)
+    get('open-guide').click()
     pos, neg = field('vocabulary_positive_labels'), field('vocabulary_negative_labels')
     assert {'solar panel','photovoltaic panel','solar panel array'} <= set(pos.get_attribute('value').splitlines())
     browser.execute_script('arguments[0].scrollIntoView({block:"center"})',pos)
@@ -124,20 +140,23 @@ with webdriver.Chrome(options=options) as browser:
     for width in [1920,1366,900,390,320]:
         browser.set_window_size(width,820)
         if width <= 1200:
-            get('open-guide').click(); assert get('workspace-guide').is_displayed() and 'Execució' in get('workspace-guide').text
-            wait.until(lambda _: browser.execute_script('return arguments[0].getBoundingClientRect().right<=innerWidth+1',get('workspace-guide')))
+            get('open-guide').click(); assert get('guide-action').is_displayed() and 'Execució' in get('guide-action').text
+            wait.until(lambda _: browser.execute_script('return arguments[0].getBoundingClientRect().right<=innerWidth+1',get('guide-action')))
             if width == 390: browser.save_screenshot('/captures/guia-lateral-390.png')
             if width == 320:
                 get('open-guide').click()
             else:
                 browser.switch_to.active_element.send_keys(Keys.ESCAPE)
-            wait.until(lambda _: not get('workspace-guide').is_displayed()); assert browser.switch_to.active_element == get('open-guide')
+            wait.until(lambda _: not get('guide-action').is_displayed()); assert browser.switch_to.active_element == get('open-guide')
         else:
-            assert browser.find_element(By.CLASS_NAME,'guide-dock').is_displayed() and get('open-guide').get_attribute('aria-expanded') == 'true'
+            assert get('actions-panel').is_displayed() and get('open-guide').get_attribute('aria-expanded') == 'false'
         assert browser.execute_script('return document.documentElement.scrollWidth <= innerWidth+1')
     get('project-view-link').click(); wait.until(lambda _: 'només lectura' in get('project-state').text)
     assert not get('browse-seeds').is_enabled() and not field('name').is_enabled()
-    assert not get('team-add').is_displayed() and all(not i.is_enabled() for i in members())
+    get('open-people').click()
+    wait.until(lambda _: len(members()) == 2 and not get('people-form').get_property('inert'))
+    assert get('team-add').is_enabled()
+    close_people()
     get('view-imagery-resource').click(); assert 'PANTENA.json' in get('resource-detail-dialog').text
     get('close-resource-detail').click()
     get('duplicate-project').click(); get('duplicate-form').find_element(By.CSS_SELECTOR,'[type=submit]').click()

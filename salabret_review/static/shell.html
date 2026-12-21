@@ -1,17 +1,72 @@
 <div class="window-tools">
   <button type="button" id="open-map-resources" aria-haspopup="dialog" aria-controls="map-resources" hidden><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#context"></use></svg><span data-msg="resources"></span></button>
-  <button type="button" class="about-trigger" aria-haspopup="dialog" aria-controls="about-dialog"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#info"></use></svg><span data-msg="about"></span></button>
-  <button type="button" id="open-guide" aria-expanded="false"><svg class="feather-action" aria-hidden="true"><use href="/static/feather.svg#book-open"></use></svg><span data-msg="help"></span></button>
+  <button type="button" id="open-people" aria-expanded="false" aria-controls="people-action" hidden><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#people"></use></svg><span>Persones</span></button>
+  <button type="button" class="about-trigger" aria-expanded="false" aria-controls="about-action"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#info"></use></svg><span data-msg="about"></span></button>
+  <button type="button" id="open-guide" aria-expanded="false" aria-controls="guide-action"><svg class="feather-action" aria-hidden="true"><use href="/static/feather.svg#book-open"></use></svg><span data-msg="help"></span></button>
 </div>
-<dialog id="about-dialog" closedby="any" aria-labelledby="about-title">
-  <img src="/static/salabret.svg" width="112" height="112" alt="">
-  <h2 id="about-title" data-msg="aboutTitle"></h2><p data-msg="aboutText"></p>
-</dialog>
+<aside id="actions-panel" class="workspace-actions actions-dock" aria-label="Accions">
+  <button class="actions-close icon-control" type="button" aria-label="Tanca l’acció" title="Tanca l’acció" hidden><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#close"></use></svg></button>
+  <p class="actions-idle">Tria una acció i apareixerà ací. Per exemple, obri «Ajuda» per consultar la vista actual.</p>
+</aside>
+<section id="about-action" hidden>
+  <h2 id="about-title" tabindex="-1" data-msg="aboutTitle"></h2>
+  <img src="/static/salabret.svg" width="104" height="104" alt="">
+  <p data-msg="aboutText"></p>
+</section>
 <dialog id="map-resources" aria-labelledby="map-resources-title">
-  <form method="dialog"><button class="map-resources-close" autofocus>Tanca</button></form>
-  <h2 id="map-resources-title">Recursos del mapa</h2>
-  <p>Tria el WMS del mapa de context de Revisió en vista partida. El mapa de detall conserva el seu propi fons.</p>
-  <fieldset><legend>Fons de context</legend></fieldset>
-  <output role="status"></output>
+  <header class="map-resource-heading">
+    <h2 id="map-resources-title">Recursos del mapa</h2>
+    <form method="dialog"><button class="map-resources-close icon-control" type="submit" aria-label="Tanca els recursos del mapa" title="Tanca"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#close"></use></svg></button></form>
+  </header>
+  <div class="map-resource-controls">
+    <label class="map-resource-search">
+      <svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#search"></use></svg>
+      <span class="action-sr-only">Cerca al catàleg WMS</span>
+      <input id="map-resource-search" type="search" autofocus placeholder="Cerca per any, nom o tipus (p. ex. 2024 IRC)" autocomplete="off">
+    </label>
+    <button id="new-map-resource" class="icon-control" type="button" aria-controls="map-resource-form" aria-expanded="false" aria-label="Afegeix un WMS a la campanya" title="Afegeix un WMS a la campanya"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#add"></use></svg></button>
+  </div>
+  <p>Serveis web de consulta per als mapes. Les fonts d’anàlisi preparades amb Pantena es trien a Campanyes.</p>
+  <form id="map-resource-form" hidden>
+    <label>Nom <input name="label" required></label>
+    <label>URL del servei <input name="url" type="url" required></label>
+    <label>Capa WMS <input name="layer" required></label>
+    <label>Atribució <input name="attribution" required></label>
+    <label>Proveïdor <input name="provider"></label>
+    <label>Producte <input name="product"></label>
+    <label>Any <input name="year" type="number" min="1" step="1"></label>
+    <button type="submit">Desa el WMS</button>
+    <button id="cancel-map-resource" class="icon-control" type="button" aria-label="Tanca el formulari de WMS" title="Tanca el formulari"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#close"></use></svg></button>
+  </form>
+  <output id="map-resource-save-status" role="status"></output>
+  <label for="resource-context-map">Fons de context de Revisió</label>
+  <select id="resource-context-map"></select>
+  <div class="map-resource-table" role="region" aria-label="Catàleg de serveis WMS" tabindex="0" hidden>
+    <table aria-label="Serveis WMS disponibles">
+      <thead><tr><th scope="col">Recurs</th><th scope="col">Edició</th><th scope="col">Capa WMS</th><th scope="col">Catàleg</th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </div>
+  <output id="map-resource-status" role="status"></output>
 </dialog>
-<aside class="guide-drawer" id="workspace-guide" popover="auto" role="dialog"><div class="guide-scroll" tabindex="0"></div></aside>
+<section id="people-action" aria-labelledby="team-label" hidden>
+  <h2 id="team-label" tabindex="-1">Persones</h2>
+  <p id="session-summary" role="status">Operador: Furtiu (anònim).</p>
+  <form id="session-form">
+    <label>Nom de l’operador <input name="alias" list="team-suggestions" maxlength="120" placeholder="Furtiu (anònim)" autocomplete="off"></label>
+    <button type="submit">Aplica</button><button type="button" id="new-session">Nova sessió</button>
+  </form>
+  <form id="people-form">
+    <h3>Persones de la campanya</h3>
+    <table id="project-team"><thead><tr><th scope="col">Nom de la persona</th></tr></thead><tbody></tbody></table>
+    <p id="team-empty">No s’hi ha afegit cap altra persona.</p>
+    <button id="team-add" class="icon-control" type="button" aria-label="Afegeix una persona" title="Afegeix una persona"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#add"></use></svg></button>
+    <button id="team-save" type="submit">Desa la llista</button>
+    <output id="team-message" role="status"></output>
+    <datalist id="team-suggestions"></datalist>
+    <p id="project-other-people" hidden></p>
+    <template id="team-row"><tr><td><label class="team-name"><span class="visually-hidden"></span><input type="text" required maxlength="120" list="team-suggestions" autocomplete="off"></label>
+      <button class="icon-control" type="button"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#close"></use></svg></button></td></tr></template>
+  </form>
+</section>
+<section id="guide-action" hidden></section>

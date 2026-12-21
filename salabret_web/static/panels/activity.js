@@ -2,14 +2,8 @@
 export function activityPanel(api, text) {
   const el = id => document.getElementById(id), session = window.SalabretSession;
   const details = el('activity-details'), filter = el('activity-filter'), body = el('activity-events');
-  const form = el('session-form'), plan = el('receipt-plan');
-  let project = null, next = null, revision = 0, verification = 0, changing = false;
-  function renderSession() {
-    const current = session.current?.slug === project?.slug ? session.current : null;
-    el('session-controls').hidden = !current;
-    el('session-summary').textContent = current ? `Persona: ${current.actor} · sessió ${current.id.slice(0,8)}` : 'Persona: Furtiu. La sessió començarà quan deses o òbrigues el projecte.';
-    if (current) form.elements.alias.value = current.actor === 'Furtiu' ? '' : current.actor;
-  }
+  const plan = el('receipt-plan');
+  let project = null, next = null, revision = 0, verification = 0;
   async function load(append=false) {
     if (!project || !details.open) return;
     const ticket = ++revision, params = new URLSearchParams({session_id:filter.value,limit:30});
@@ -36,19 +30,6 @@ export function activityPanel(api, text) {
   }
   filter.onchange = () => load(); details.ontoggle = () => load();
   el('refresh-activity').onclick = () => load(); el('more-activity').onclick = () => load(true);
-  async function change(fresh) {
-    if (!project || changing) return;
-    const focus = document.activeElement;
-    changing = true; form.setAttribute('aria-busy','true');
-    try {
-      if (fresh) await session.enter(project.slug,{fresh:true}); else await session.identify(project.slug,form.elements.alias.value);
-      renderSession(); await load();
-    } catch (error) {el('session-summary').textContent = error.message;} finally {
-      changing = false; form.removeAttribute('aria-busy');
-      if (form.contains(focus) && document.activeElement === document.body) focus.focus();
-    }
-  }
-  form.onsubmit = e => {e.preventDefault(); change(false);}; el('new-session').onclick = () => change(true);
   el('verify-inputs').onclick = async () => {
     const ticket = ++verification; const button = el('verify-inputs'); button.disabled = true;
     el('receipt-status').textContent = 'Verificant el contingut des de les fonts…';
@@ -71,14 +52,15 @@ export function activityPanel(api, text) {
     finally {if (ticket === verification) button.disabled = false;}
   };
   plan.onchange = () => {++verification; el('verify-inputs').disabled=false; el('receipt-status').textContent='';el('receipt-digests').replaceChildren();};
-  document.addEventListener('project-session-changed',renderSession);
+  document.addEventListener('project-session-changed', () => load());
   return async (owner, calada) => {
     project = owner; ++revision; ++verification; next = null; filter.replaceChildren(); body.replaceChildren();
     const plans = owner?.calades || [];
-    plan.replaceChildren(...(plans.some(p => p.calada_id === 'inicial') ? [] : [new Option('Dades del projecte','inicial')]),
+    plan.replaceChildren(...(plans.some(p => p.calada_id === 'inicial') ? [] : [new Option('Dades de la campanya','inicial')]),
       ...plans.map(p => new Option(p.calada_name,p.calada_id)));
-    plan.value = calada || 'inicial'; plan.onchange(); renderSession();
-    try { await session.enter(owner?.slug); renderSession(); await load(); }
-    catch(error) {el('session-summary').textContent = error.message;}
+    plan.value = calada || 'inicial'; plan.onchange();
+    el('activity-controls').hidden = !owner;
+    try { await session.enter(owner?.slug); await load(); }
+    catch(error) {el('activity-message').textContent = error.message;}
   };
 }

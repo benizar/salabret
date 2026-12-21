@@ -37,8 +37,10 @@ from .analysis import workspace_statistics
 from .local_inputs import require_local_inputs, require_local_project
 from .startup import initial_draft
 from .config import ReferenceMap, WebConfig, load_project_reference_maps
+from .project_preferences import project_roster, save_preference
 from .device import cuda_available
-from .map_preview import preview_bounds, render_raster_preview, workspace_metadata
+from salabret_review.workspace import workspace_metadata
+from .map_preview import preview_bounds, render_raster_preview
 from .jobs import JobStore
 from .projects import (
     clone_project,
@@ -107,6 +109,7 @@ def create_web_app(config: WebConfig) -> Any:
     input_roots = tuple(root.path for root in config.input_roots)
     named_roots = {root.root_id: root.path for root in config.input_roots}
     catalog_cache_lock = Lock()
+    preference_lock = Lock()
     catalog_cache: tuple[
         tuple[tuple[str, int, int], ...],
         tuple[tuple[str, str, str | None], ...],
@@ -119,6 +122,7 @@ def create_web_app(config: WebConfig) -> Any:
             *config.projects_root.glob("*/dist/run.yaml"),
             *config.projects_root.glob('*/calades/*.yaml'),
             *config.projects_root.glob('*/dist/calades/*/run.yaml'),
+            *config.projects_root.glob('*/resources/people.yaml'),
         ]
         revision = []
         for path in sorted(paths):
@@ -152,18 +156,18 @@ def create_web_app(config: WebConfig) -> Any:
         try:
             return ProjectContext.load(slug, projects_root=config.projects_root, calada_id=calada)
         except FileNotFoundError as error:
-            raise KeyError(f'No s’ha trobat la calada {calada} del projecte {slug}.') from error
+            raise KeyError(f'No s’ha trobat l’eixida {calada} de la campanya {slug}.') from error
 
     register_sessions(app,load_plan)
 
     def require_mutable_execution(context: ProjectContext, action: str) -> None:
         if context.data_only:
-            raise FileExistsError('Desa un pla de calada abans de comprovar-lo o executar-lo.')
+            raise FileExistsError('Desa el pla de l’eixida abans de comprovar-lo o executar-lo.')
         execution = project_execution(context)
         if execution and execution["state"] in _READ_ONLY_EXECUTION_STATES:
             raise FileExistsError(
                 f"Cannot {action} a project with an immutable "
-                f"{execution['state']} execution; crea una nova calada al projecte"
+                f"{execution['state']} execution; crea una nova eixida a la campanya"
             )
 
     @app.exception_handler(KeyError)
@@ -188,10 +192,10 @@ def create_web_app(config: WebConfig) -> Any:
     def editor_page(project_view: bool) -> HTMLResponse:
         """Render route identity before first paint; both pages reuse the spatial widgets."""
         html = (assets / 'segment.html').read_text(encoding='utf-8')
-        for panel in ('project-team', 'seed-selection', 'execution', 'project-library','activity'):
+        for panel in ('seed-selection', 'execution', 'project-library','activity'):
             html = html.replace(f'@{panel}-panel@', (assets / 'panels' / f'{panel}.html').read_text(encoding='utf-8'))
         return HTMLResponse(html.replace('@editor@', 'project' if project_view else 'plan')
-                            .replace('@heading@', 'Projecte i dades' if project_view else 'Calada')
+                            .replace('@heading@', 'Campanyes' if project_view else 'Eixides')
                             .replace('@project-current@', 'aria-current="page"' if project_view else '')
                             .replace('@plan-current@', '' if project_view else 'aria-current="page"'), headers={'Cache-Control':'no-store'})
 
@@ -201,13 +205,13 @@ def create_web_app(config: WebConfig) -> Any:
             flow = flow_state(project, calada, workspace)
             workspace_id = flow['workspace_id']
             if flow['project'] != project or not workspace_id or (workspace and workspace != workspace_id):
-                raise KeyError('No s’ha trobat la calada registrada.')
+                raise KeyError('No s’ha trobat l’eixida registrada.')
             fields = recorded_calada_fields(app.state.catalog.workspace_path(workspace_id))
             summary = (
                 '<dl class="run-record">' + ''.join(
                     f'<div><dt>{escape(label)}</dt><dd>{escape(value)}</dd></div>'
                     for label, value in fields
-                ) + '</dl>' if fields else '<p>El paquet no inclou les metadades de la calada.</p>'
+                ) + '</dl>' if fields else '<p>El paquet no inclou les metadades de l’eixida.</p>'
             )
             page = Template((assets / 'recorded-calada.html').read_text(encoding='utf-8'))
             return HTMLResponse(page.substitute(
@@ -254,21 +258,72 @@ def create_web_app(config: WebConfig) -> Any:
     def model_manifests() -> list[dict[str, Any]]:
         return list(list_model_manifests())
 
-    def reference_maps_for(project_root: Path | None) -> tuple[tuple[ReferenceMap, ...], str | None]:
+    def reference_maps_for(
+        project_root: Path | None,
+    ) -> tuple[tuple[ReferenceMap, ...], tuple[ReferenceMap, ...], str | None]:
+        """Return the effective WMS catalog, its project entries and any load error."""
         if project_root is None:
-            return config.reference_maps, None
+            return config.reference_maps, (), None
         try:
             project_maps = load_project_reference_maps(project_root)
         except ValueError as error:
-            return config.reference_maps, str(error)
+            return config.reference_maps, (), str(error)
         if not project_maps:
-            return config.reference_maps, None
+            return config.reference_maps, (), None
         maps = {(entry.url, entry.layer): entry for entry in (*config.reference_maps, *project_maps)}
-        return tuple(maps.values()), None
+        return tuple(maps.values()), project_maps, None
+
+    @app.get("/api/control/projects/{slug}/map-resources")
+    def project_map_resources(slug: str) -> dict[str, object]:
+        """List web display resources for a saved project, independent of its inputs."""
+        maps, project_maps, warning = reference_maps_for(load_plan(slug).root)
+        return {
+            "reference_maps": [
+                {**asdict(entry), "scope": "project" if entry in project_maps else "server"}
+                for entry in maps
+            ],
+            "reference_map_warning": warning,
+        }
+
+    @app.post("/api/control/projects/{slug}/map-resources", status_code=201)
+    def add_project_map_resource(slug: str, request: Request, payload: dict[str, Any] = Body(...)) -> dict[str, Any]:
+        """Append a display-only resource without modifying any saved calada."""
+        context = load_plan(slug)
+        active_session(request, context)
+        resource = ReferenceMap.from_mapping(payload)
+        with preference_lock:
+            existing = load_project_reference_maps(context.root)
+            if any((entry.url, entry.layer) == (resource.url, resource.layer) for entry in existing):
+                raise FileExistsError("Aquest servei i capa ja són al catàleg de la campanya.")
+            save_preference(context.root, "reference-maps.yaml", {"reference_maps": [
+                {key: value for key, value in asdict(entry).items() if value is not None}
+                for entry in (*existing, resource)
+            ]})
+        return {**asdict(resource), "scope": "project"}
+
+    @app.get("/api/control/projects/{slug}/people")
+    def project_people(slug: str) -> dict[str, list[str]]:
+        """Return the editable roster of one saved project."""
+        return {"team": project_roster(load_plan(slug))}
+
+    @app.put("/api/control/projects/{slug}/people")
+    def update_project_people(slug: str, request: Request, payload: dict[str, Any] = Body(...)) -> dict[str, list[str]]:
+        """Update the roster independently of the run and its recorded actors."""
+        context = load_plan(slug)
+        active_session(request, context)
+        if not isinstance(payload.get("team"), list) or not isinstance(payload.get("previous"), list):
+            raise ValueError("Cal una llista de noms i la versió que s’està editant.")
+        team = list(normalize_operators(payload["team"]))
+        with preference_lock:
+            if project_roster(context) != payload["previous"]:
+                raise FileExistsError("La llista de persones ha canviat. Torna a obrir-la abans de desar.")
+            save_preference(context.root, "people.yaml", {"team": team})
+        invalidate_catalog_cache()
+        return {"team": team}
 
     @app.get("/api/control/spatial/roots")
     def spatial_roots(project: str = "") -> dict[str, object]:
-        maps, warning = reference_maps_for(load_plan(project).root if project else None)
+        maps, _, warning = reference_maps_for(load_plan(project).root if project else None)
         return {
             "roots": spatial_browser.roots(),
             "formats": spatial_browser.formats(),
@@ -365,7 +420,7 @@ def create_web_app(config: WebConfig) -> Any:
                 root = projects_root / relative.parts[0]
                 if (root / "project.yaml").is_file():
                     project_root = root
-        maps, warning = reference_maps_for(project_root)
+        maps, _, warning = reference_maps_for(project_root)
         matches = [
             reference for reference in maps
             if all(
@@ -377,7 +432,7 @@ def create_web_app(config: WebConfig) -> Any:
         ]
         return {
             "local": local, "reference_maps": maps, "reference_map_warning": warning,
-            "matching_reference": matches[0] if len(matches) == 1 else None,
+            "matching_reference": matches[0] if matches else None,
         }
 
     @app.get("/api/control/review-source-seeds/{workspace_id}", response_model=None)
@@ -487,7 +542,7 @@ def create_web_app(config: WebConfig) -> Any:
         from uuid import uuid4
 
         if store.has_active_job(slug):
-            raise FileExistsError('Espera que acabe la calada abans d’empaquetar-la.')
+            raise FileExistsError('Espera que acabe l’eixida abans d’empaquetar la campanya.')
         context = load_plan(slug)
         session = active_session(request,context)
         actor = payload.get('exported_by', (session or {}).get('actor'))
@@ -524,7 +579,7 @@ def create_web_app(config: WebConfig) -> Any:
     def add_calada(slug: str, request: Request, payload: dict[str, Any] = Body(...)) -> dict[str, Any]:
         """Start another saved plan in the same project, leaving prior results in place."""
         if store.has_active_job(slug):
-            raise FileExistsError('Espera que acabe la calada en curs.')
+            raise FileExistsError('Espera que acabe l’eixida en curs.')
         source = load_plan(slug, str(payload.get('source', 'inicial')))
         session = active_session(request,source)
         draft = inference_draft(source, payload['plan']) if 'plan' in payload else source
@@ -550,7 +605,7 @@ def create_web_app(config: WebConfig) -> Any:
         if store.has_active_job(slug):
             raise FileExistsError("Cannot edit a project while it is executing")
         if calada != 'inicial' or project_data_locked(context):
-            raise FileExistsError('Projecte immutable: ja té calades. Clona el projecte sense calades per modificar les dades.')
+            raise FileExistsError('Campanya immutable: ja té eixides. Clona-la sense eixides per modificar les dades.')
         require_local_inputs(payload, context.root, input_roots)
         updated = project_descriptor(save_project_fields(context, payload, input_roots))
         ProjectActivity(context.root).record(session,'project','save_data')
@@ -563,7 +618,7 @@ def create_web_app(config: WebConfig) -> Any:
         context = load_plan(slug, calada)
         session = active_session(request,context)
         if store.has_active_job(slug):
-            raise FileExistsError('El projecte té una calada en curs.')
+            raise FileExistsError('La campanya té una eixida en curs.')
         require_mutable_execution(context, 'edit')
         require_local_project(context, input_roots)
         result = save_inference_plan(context, payload)
@@ -745,16 +800,16 @@ def create_web_app(config: WebConfig) -> Any:
                              project == 'external:' + w['workspace_id'] or not project and workspace == w['workspace_id']), None)
         key = name = run_id = run_name = ''
         wid = None
-        reason = 'Obri un projecte i selecciona una calada.'
+        reason = 'Obri una campanya i selecciona una eixida.'
         if chosen:
             key, name, run_id, run_name = chosen['slug'], project_name, chosen['calada_id'], chosen['calada_name']
             result = chosen['execution'] or {}
             wid = result.get('workspace_id')
-            reason = '' if result.get('reviewable') else ('Aquesta calada només ha preparat les imatges.' if result.get('prepare_only')
+            reason = '' if result.get('reviewable') else ('Aquesta eixida només ha preparat les imatges.' if result.get('prepare_only')
                      else 'Cal acabar la inferència correctament abans de revisar.')
             last_job = next((j for j in store.list_jobs(key) if j.request.get('calada_id', 'inicial') == run_id), None)
             if last_job and last_job.state in {'queued','running','failed','cancelled'}:
-                reason = 'La calada encara no ha acabat correctament.'
+                reason = 'L’eixida encara no ha acabat correctament.'
         elif external:
             wid = external['workspace_id']
             key, name, run_name = 'external:' + wid, external.get('project_name') or external['label'], external.get('run_id') or 'Paquet de revisió'
@@ -763,9 +818,9 @@ def create_web_app(config: WebConfig) -> Any:
             owner = next((p for p in catalog['projects'] if p['slug'] == project), None)
             if owner:
                 key, name = owner['slug'], owner['name']
-                reason = 'Obri el projecte i selecciona un pla desat.'
+                reason = 'Obri la campanya i selecciona un pla desat.'
         if workspace and wid != workspace:
-            reason = 'El resultat no correspon a la calada seleccionada.'
+            reason = 'El resultat no correspon a l’eixida seleccionada.'
         phases = stage_permissions(
             wid, app.state.catalog.workspace_path(wid) if wid else None, reason,
             minimum_accepted=config.minimum_accepted_masks, external=bool(external),
@@ -801,7 +856,7 @@ def create_web_app(config: WebConfig) -> Any:
                 # legacy unscoped calls may address only one unambiguous result.
                 entries = await run_in_threadpool(app.state.catalog.list_workspaces)
                 if len(entries) != 1:
-                    return JSONResponse({'detail':'Selecciona una calada.'}, status_code=409)
+                    return JSONResponse({'detail':'Selecciona una eixida.'}, status_code=409)
                 wid = entries[0].workspace_id
             if wid:
                 flow = await run_in_threadpool(flow_state, '', '', wid)
@@ -906,10 +961,10 @@ def create_web_app(config: WebConfig) -> Any:
             payload = {**payload,'operators':[session['actor']]}
         require_local_project(context, input_roots)
         if not (payload.get('operators') or payload.get('operator')):
-            raise ValueError('Indica qui executa aquesta calada.')
+            raise ValueError('Indica qui executa aquesta eixida.')
         spec = _run_spec(context, payload)
         if not spec.operators:
-            raise ValueError('Indica qui executa aquesta calada.')
+            raise ValueError('Indica qui executa aquesta eixida.')
         preflight = preflight_project(context, spec, (*input_roots, context.root))
         if not preflight["ready"]:
             raise ValueError("Project preflight failed")

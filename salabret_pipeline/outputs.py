@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any
 import json
 
 import geopandas as gpd
+from shapely.geometry import mapping
 
 from .config import project_relative_path
 from .types import Consensus, Detection, PreparedSample, Segmentation
@@ -21,6 +22,7 @@ if TYPE_CHECKING:
     from salabret_masks import DeduplicatedMask, InstallationCandidate
 
     from .project import ProjectContext
+    from .roi_retry import RoiRetry
 
 
 def _feature_collection(features: list[dict[str, Any]], crs: str) -> dict[str, Any]:
@@ -51,6 +53,7 @@ def write_project_outputs(
     manifest: dict[str, Any],
     proposal_models: tuple[str, ...],
     context: ProjectContext | None = None,
+    roi_retries: list[RoiRetry] | None = None,
 ) -> Path:
     """Write canonical GIS outputs and a directly usable review workspace."""
     relative_path = (
@@ -61,14 +64,17 @@ def write_project_outputs(
         proposal_validation_config.get("clear_proposal_score", 0.70)
     )
     output_dir.mkdir(parents=True, exist_ok=True)
+    retries = roi_retries or []
+    retry_crops = [retry.crop for retry in retries if retry.crop is not None]
+    all_samples = [*samples, *retry_crops]
     source_seed_ids_by_sample = {
-        sample.sample_id: sample.source_seed_ids for sample in samples
+        sample.sample_id: sample.source_seed_ids for sample in all_samples
     }
     source_fids_by_sample = {
         sample.sample_id: tuple(
             seed.source_fid for seed in sample.source_seeds
         )
-        for sample in samples
+        for sample in all_samples
     }
 
     def source_lineage(sample_id: str) -> dict[str, str]:
@@ -82,6 +88,25 @@ def write_project_outputs(
         }
 
     layers = sample_layers(samples, source_lineage, relative_path)
+    if retries:
+        retry_layers = sample_layers(retry_crops, source_lineage, relative_path)
+        for layer in ("roi_bounds", "chip_bounds"):
+            layers[layer].extend(retry_layers[layer])
+        layers["roi_retry_seeds"] = [retry.seed_feature() for retry in retries]
+        layers["roi_retry_fragments"] = [
+            {
+                "type": "Feature",
+                "geometry": mapping(mask.geometry),
+                "properties": {
+                    **retry.properties(),
+                    "mask_id": mask.mask_id,
+                    "sample_id": mask.sample_id,
+                    "chip_id": mask.chip_id,
+                    "replaced": mask.mask_id in retry.replaced_mask_ids,
+                },
+            }
+            for retry in retries for mask in retry.fragments
+        ]
     evidence, consensus_grades, consensus_by_id, detection_by_id = model_layers(
         detections, consensuses, segmentations, proposal_models, clear_proposal_score, source_lineage, relative_path,
     )
@@ -110,6 +135,23 @@ def write_project_outputs(
         source_seed_ids_by_sample=source_seed_ids_by_sample,
         source_fids_by_sample=source_fids_by_sample,
     )
+    retry_by_mask = {
+        mask.mask_id: {
+            **retry.properties(),
+            "status": "no_replacement" if retry.status == "recovered" else retry.status,
+        }
+        for retry in retries for mask in retry.fragments
+        if mask.mask_id not in retry.replaced_mask_ids
+    }
+    retry_by_mask.update({
+        retry.replacement.mask_id: retry.properties()
+        for retry in retries if retry.replacement is not None
+    })
+    for item in normalized_review_masks:
+        properties = item["properties"]
+        retry = retry_by_mask.get(properties["representative_mask_id"])
+        if retry is not None:
+            properties["roi_retry"] = retry
 
     filenames = {"cadastral_parcels": "parcels", "candidate_buildings": "buildings",
                  "spatial_context": "context", "chip_bounds": "chips"}

@@ -1,6 +1,8 @@
-import {mountGuide} from './workspace-docs.js';
+import {mountActionDock, mountGuide} from './workspace-docs.js';
+import {workspaceActions} from './workspace-actions.js';
 import {loadMessages} from './i18n.mjs';
 import {mountReferenceMaps} from './reference-maps.js';
+import {mountProjectPeople} from './project-people.js';
 import {mountTooltips} from './tooltips.js';
 
 // Number the workflow itself; section numbers inside a view start anew.
@@ -46,33 +48,33 @@ import {mountTooltips} from './tooltips.js';
     loadMessages(new URL('./locales/',import.meta.url))]);
   const template = document.createElement('template'); template.innerHTML = html;
   for (const node of template.content.querySelectorAll('[data-msg]')) node.textContent = messages[node.dataset.msg];
-  const about = template.content.querySelector('#about-dialog');
-  const drawer = template.content.querySelector('#workspace-guide');
+  const about = template.content.querySelector('#about-action');
+  const guide = template.content.querySelector('#guide-action');
   const tools = template.content.querySelector('.window-tools');
   for (const button of tools.querySelectorAll('button')) button.title = button.textContent.trim();
   const reviewer = bar.querySelector('#reviewer-menu');
   if (reviewer) tools.prepend(reviewer);
-  bar.append(tools); document.body.append(about,drawer);
+  bar.append(tools);
+  if (!document.getElementById('actions-panel')) {
+    mountActionDock(template.content.querySelector('#actions-panel'), messages);
+  }
+  const actions = workspaceActions();
+  actions.root.append(about, guide);
   const resources = tools.querySelector('#open-map-resources');
-  if (['/projects','/segment','/analysis','/export'].includes(location.pathname)) {
+  if (['/projects','/segment','/review','/analysis','/export'].includes(location.pathname)) {
     const dialog = template.content.querySelector('#map-resources');
+    const people = template.content.querySelector('#people-action');
+    const projectSlug = () => window.SalabretFlow?.projectSlug() || '';
     document.body.append(dialog);
-    resources.hidden = false;
-    mountReferenceMaps(resources, dialog);
+    actions.root.append(people);
+    mountReferenceMaps(resources, dialog, projectSlug);
+    mountProjectPeople(tools.querySelector('#open-people'), people, projectSlug, messages.team, actions);
   }
   mountTooltips();
-  tools.querySelector('.about-trigger').onclick = () => about.showModal();
-  // WebKit versions without dialog.closedBy still get native Escape/focus
-  // handling. Only a press and release on the backdrop is an outside click.
-  if (!('closedBy' in about)) {
-    function onBackdrop(event) {
-      const {left,right,top,bottom} = about.getBoundingClientRect();
-      return event.target === about && (event.clientX < left || event.clientX >= right || event.clientY < top || event.clientY >= bottom);
-    }
-    let startedOutside = false;
-    about.onpointerdown = e => { startedOutside = e.button === 0 && onBackdrop(e); };
-    about.onclick = e => { if (startedOutside && onBackdrop(e)) about.close(); startedOutside = false; };
-    about.onpointercancel = about.onclose = () => { startedOutside = false; };
-  }
-  mountGuide(tools.querySelector('#open-guide'),drawer,messages);
+  const info = tools.querySelector('.about-trigger');
+  info.onclick = () => {
+    if (actions.isActive(about) && !actions.root.hidden) actions.close();
+    else actions.open(about, info);
+  };
+  mountGuide(tools.querySelector('#open-guide'), guide, messages, actions);
 })();

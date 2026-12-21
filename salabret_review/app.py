@@ -19,7 +19,9 @@ from .repository import (
     VersionConflictError,
 )
 from .service import ReviewService
-from .workspace import evidence_coverage, evidence_feature_collection, list_evidence_layers
+from .workspace import (
+    evidence_coverage, evidence_feature_collection, list_evidence_layers, workspace_pixel_size,
+)
 
 try:
     from fastapi import Body, FastAPI, Query, Request
@@ -266,7 +268,7 @@ def _create_application(
 
     @app.get("/api/evidence/coverage")
     def coverage() -> dict[str, object]:
-        return evidence_coverage(repository.path)
+        return {**evidence_coverage(repository.path), "pixel_size_m": workspace_pixel_size(repository.path)}
 
     @app.get("/api/evidence/{layer}")
     def evidence_layer(
@@ -413,7 +415,12 @@ def _create_application(
     ) -> dict[str, Any]:
         if not payload.get("crs"):
             raise ValueError("crs is required for manual geometry")
+        accept = payload.get("accept", False)
+        if type(accept) is not bool:
+            raise ValueError("accept must be a boolean")
         if repository.get_collection(collection_id).review_policy != "single":
+            if accept:
+                raise ValueError("En una ronda independent, la captura nova es presenta com a proposta.")
             proposal = service.propose_new_geometry(
                 collection_id,
                 request_reviewer_id(request),
@@ -430,6 +437,7 @@ def _create_application(
             _geometry(payload),
             geometry_crs=str(payload["crs"]),
             properties=dict(payload.get("properties") or {}),
+            accept=accept,
         )
         return service.feature_collection(collection_id, [item])["features"][0]
 
@@ -458,9 +466,20 @@ def _create_application(
         collection_id: str, payload: dict[str, Any] = Body(...)
     ) -> dict[str, Any]:
         """Preview a simpler contour without editing the collection."""
+        operation = str(payload.get("operation", ""))
+        distance = None
+        if operation == "buffer":
+            pixels = payload.get("pixels")
+            if type(pixels) is not int or not 1 <= abs(pixels) <= 1000:
+                raise ValueError("Indica entre 1 i 1.000 píxels per ampliar o reduir el contorn.")
+            size = workspace_pixel_size(repository.path)
+            if size is None:
+                raise ValueError("La calada no té una mida de píxel registrada.")
+            distance = size * pixels
         return service.preview_geometry(
-            collection_id, _geometry(payload), operation=str(payload.get("operation", "")),
+            collection_id, _geometry(payload), operation=operation,
             maximum_vertices=payload.get("maximum_vertices"),
+            angle=payload.get("angle"), buffer_distance_m=distance,
         )
 
     @app.put("/api/collections/{collection_id}/items/batch/geometry")
@@ -471,9 +490,14 @@ def _create_application(
     ) -> dict[str, Any]:
         if not payload.get("crs"):
             raise ValueError("crs is required for edited geometries")
+        accept = payload.get("accept", False)
+        if type(accept) is not bool:
+            raise ValueError("accept must be a boolean")
         selected = _item_versions(payload)
         raw_items = payload["items"]
         if repository.get_collection(collection_id).review_policy != "single":
+            if accept:
+                raise ValueError("En una ronda independent, cal presentar la proposta geomètrica i votar per separat.")
             proposals = service.propose_geometry_edits(
                 collection_id,
                 request_reviewer_id(request),
@@ -494,7 +518,7 @@ def _create_application(
         edited = service.edit_geometries(
             collection_id,
             [
-                (item_id, version, _geometry(raw_item))
+                (item_id, version, None if accept and "geometry" not in raw_item else _geometry(raw_item))
                 for (item_id, version), raw_item in zip(
                     selected,
                     raw_items,
@@ -502,6 +526,7 @@ def _create_application(
                 )
             ],
             geometry_crs=str(payload["crs"]),
+            accept=accept,
         )
         return service.feature_collection(collection_id, edited)
 

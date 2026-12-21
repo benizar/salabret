@@ -51,6 +51,8 @@ def _pantena_metadata(path: Path, root: Path) -> dict[str, Any] | None:
                       if isinstance(doc.get(k), str)}
             result.update({k: product[k] for k in ('year', 'layer', 'feature_count', 'radiometric_transform')
                            if isinstance(product.get(k), (int, str))})
+            if isinstance(product.get("id_attribute"), str) and product["id_attribute"].strip():
+                result["id_attribute"] = product["id_attribute"].strip()
             selection = doc.get('selection')
             if isinstance(selection, dict) and not selection.get('municipalities') and not selection.get('sheets'):
                 provinces = selection.get('provinces')

@@ -64,6 +64,8 @@ def test_geometry_preview_leaves_holes_and_does_not_save(client: TestClient) -> 
     )
     payload = {"geometry": mapping(polygon), "operation": "simplify"}
     endpoint = collection + "/geometry-preview"
+    limits = client.post(endpoint, json={**payload, "operation": "limits"}).json()
+    assert 6 <= limits["minimum_vertices"] <= limits["vertices"] == 9
     assert client.post(endpoint, json={**payload, "maximum_vertices": 3}).status_code == 422
     preview = client.post(endpoint, json={**payload, "maximum_vertices": 8})
     assert preview.status_code == 200
@@ -72,6 +74,82 @@ def test_geometry_preview_leaves_holes_and_does_not_save(client: TestClient) -> 
     preview = client.post(endpoint, json={**payload, "operation": "rectangle"}).json()
     assert preview["vertices"] == 4
     assert shape(preview["geometry"]).area == pytest.approx(polygon.area)
+    assert client.get(collection + "/items").json()["features"] == []
+
+
+def test_save_and_accept_geometry_as_one_audited_edit(client: TestClient) -> None:
+    """A stale item prevents partial writes, and undo restores geometry and decision."""
+    collection = "/api/collections/edits"
+    assert client.post("/api/collections", json={
+        "name": "Edits", "collection_id": "edits", "working_crs": "EPSG:4326",
+    }).status_code == 201
+    before = Polygon([(1, 41), (1.01, 41), (1.01, 41.01), (1, 41.01)])
+    after = Polygon([(1, 41), (1.01, 41), (1.01, 41.01)])
+    features = [{"type": "Feature", "id": item, "geometry": mapping(before)} for item in ("a", "b")]
+    assert client.post(collection + "/items/import", json={
+        "source_crs": "EPSG:4326",
+        "geojson": {"type": "FeatureCollection", "features": features},
+    }).status_code == 201
+    endpoint = collection + "/items/batch/geometry"
+    first = {"item_id": "a", "version": 1, "geometry": mapping(after)}
+    second = {"item_id": "b", "version": 1}
+    payload = {"crs": "EPSG:4326", "accept": True}
+    assert client.put(endpoint, json={**payload, "items": [first, {**second, "version": 2}]}).status_code == 409
+    stored = client.get(collection + "/items/a").json()
+    assert stored["properties"]["_review_state"] == "pending" and shape(stored["geometry"]).equals(before)
+    edited = client.put(endpoint, json={**payload, "items": [first, second]}).json()["features"]
+    assert all(feature["properties"]["_review_state"] == "reviewed" for feature in edited)
+    assert edited[0]["properties"]["_review_geometry_edited"] is True
+    assert edited[1]["properties"]["_review_geometry_edited"] is False
+    assert shape(edited[0]["geometry"]).equals(after)
+    reply = client.post(collection + "/items/batch/undo", json={"items": [{"item_id": "a", "version": 2}]})
+    restored = reply.json()["features"][0]
+    assert restored["properties"]["_review_state"] == "pending" and shape(restored["geometry"]).equals(before)
+
+
+def test_shape_rotation_symmetry_and_pixel_buffer_are_previews(client: TestClient) -> None:
+    """Keep the geometry area for templates and measure a signed buffer in native pixels."""
+    from pyproj import Transformer
+    from shapely.ops import transform
+    from salabret_pipeline.gis_outputs.metadata import write_run_metadata
+
+    workspace = client.app.state.repository.path
+    write_run_metadata(workspace, workspace.with_name("run.yaml"), {"imagery": {"resolution_m": 0.25}})
+    assert client.get("/api/evidence/coverage").json()["pixel_size_m"] == 0.25
+    collection = "/api/collections/tools"
+    assert client.post("/api/collections", json={
+        "name": "Tools", "collection_id": "tools", "working_crs": "EPSG:25831",
+    }).status_code == 201
+    polygon = Polygon([(350000, 4550000), (350008, 4550000), (350008, 4550004), (350000, 4550004)])
+    to_wgs = Transformer.from_crs(25831, 4326, always_xy=True).transform
+    to_native = Transformer.from_crs(4326, 25831, always_xy=True).transform
+    endpoint = collection + "/geometry-preview"
+
+    def preview(geometry: Polygon, operation: str, **parameters: float) -> Polygon:
+        response = client.post(endpoint, json={
+            "geometry": mapping(transform(to_wgs, geometry)), "operation": operation, **parameters,
+        })
+        assert response.status_code == 200, response.text
+        return transform(to_native, shape(response.json()["geometry"]))
+
+    corner = preview(polygon, "l_shape")
+    assert len(corner.exterior.coords) == 7
+    assert corner.area == pytest.approx(polygon.area)
+    assert corner.centroid.distance(polygon.centroid) < 1e-6
+    assert preview(corner, "mirror").symmetric_difference(corner).area > 1
+    for template in ("equilateral", "isosceles", "right", "scalene"):
+        triangle = preview(polygon, f"triangle_{template}")
+        assert len(triangle.exterior.coords) == 4
+        assert triangle.area == pytest.approx(polygon.area)
+        assert triangle.centroid.distance(polygon.centroid) < 1e-6
+    assert preview(polygon, "rotate", angle=90).bounds == pytest.approx(
+        (350002, 4549998, 350006, 4550006), abs=1e-6,
+    )
+    assert preview(polygon, "buffer", pixels=2).area == pytest.approx(45)
+    assert preview(polygon, "buffer", pixels=-2).area == pytest.approx(21)
+    assert client.post(endpoint, json={
+        "geometry": mapping(transform(to_wgs, polygon)), "operation": "buffer", "pixels": -40,
+    }).status_code == 422
     assert client.get(collection + "/items").json()["features"] == []
 
 
@@ -481,14 +559,16 @@ def test_remove_manual_create_export_and_static_ui(client: TestClient) -> None:
     assert 'id="busy"' in index.text
     assert 'id="doubt"' in index.text
     assert 'id="doubt-dialog"' in index.text
-    assert 'id="remove-dialog"' in index.text
+    assert 'id="actions-tab"' in index.text and 'id="remove-action"' in index.text
+    assert 'id="remove-dialog"' not in index.text
+    assert 'value="duplicate"' not in index.text and 'value="outside_area_of_interest"' not in index.text
     assert 'value="false_positive"' in index.text
-    assert 'value="incorrect_segmentation"' in index.text
+    assert 'type="radio" name="removal-reason" value="incorrect_segmentation" checked' in index.text
     assert 'value="other"' in index.text
     assert 'id="multi-select"' in index.text
     assert 'id="box-select"' in index.text
     assert 'id="selection-count"' in index.text
-    assert 'id="edit-save-icon"' in index.text
+    assert 'id="save-geometry"' in index.text and 'id="accept-geometry"' in index.text
     assert 'id="draw-manual-icon"' in index.text
     assert 'id="edit-pencil-icon" class="review-badge review-origin-edited"' in index.text
     assert 'id="goto-form"' in index.text
@@ -580,7 +660,7 @@ def test_remove_manual_create_export_and_static_ui(client: TestClient) -> None:
     assert "reviewDisplayGroup" in script.text
     assert "Màscares en revisió" in layers
     assert "Edificis candidats (referència)" in layers
-    assert "Llavors de la calada" in layers and "Totes les llavors de la font" in layers
+    assert "Llavors de l’eixida" in layers and "Totes les llavors de la font" in layers
     assert '"cadastral_parcels"' in layers
     assert "Geometries d’agrupació/extensió" in layers
     assert "Parcel·les cadastrals" not in layers
@@ -616,9 +696,10 @@ def test_remove_manual_create_export_and_static_ui(client: TestClient) -> None:
     assert "updateAutomaticState(metadata(item))" in script.text
     assert "itemId(item)) updateAutomaticState(properties)" not in script.text
     assert "originalGeometryById" in script.text
-    assert 'storedReasons.join("; ")' in script.text
+    assert 'new FormData(ui["remove-form"]).get("removal-reason")' in script.text
+    assert "snappable: false" in script.text
     assert "window.prompt" not in script.text
-    assert "Zones de revisió (ROI)" in layers
+    assert "Calades (ROI)" in layers
     assert "Tots els xips del model" in layers
     assert 'id="fit-coverage"' in index.text
     assert 'createPane("originalSeeds")' in layers
@@ -680,9 +761,9 @@ def test_static_model_filter_uses_private_loaded_queue(
 
     assert 'aria-label="Filtra per model de màscara"' in index
     assert '<option value="none">Sense model</option>' in index
-    assert '<span id="project-label">Projecte</span>' in index
+    assert '<span id="project-label">Campanya</span>' in index
     assert '<a id="execution-link" href="/segment">' in index
-    assert '>Calada</a>' in index and '>Projecte i dades</a>' in index
+    assert '>Eixides</a>' in index and '>Campanyes</a>' in index
     assert '<a id="review-link" class="active" href="/review" aria-current="page">' in index
     assert '<span>Revisió</span></a>' in index
     assert '<a id="analysis-link" href="/analysis">' in index

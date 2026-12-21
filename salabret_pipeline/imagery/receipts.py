@@ -29,7 +29,10 @@ def _samples(context: ProjectContext) -> list[dict[str, Any]]:
         data = yaml.safe_load(stream)
     if not isinstance(data, dict) or not isinstance(data.get('samples', []), list):
         raise ValueError('Manifest de finestres no vàlid.')
-    return data.get('samples', [])
+    retries = data.get('roi_retry', {})
+    if not isinstance(retries, dict) or not isinstance(retries.get('windows', []), list):
+        raise ValueError('Manifest de finestres de repesca no vàlid.')
+    return [*data.get('samples', []), *retries.get('windows', [])]
 
 
 def recorded_cache_files(plans: Iterable[ProjectContext]) -> set[Path]:

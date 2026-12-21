@@ -157,7 +157,7 @@ export function executionResult({state:getRunState, modelLabel, executionLabel, 
       byId('stage-label').textContent = `${active.message || 'Iniciant el procés'}${measured ? ` · ${active.completed} de ${active.total} fases acabades` : ''}`;
     }
     byId('inspect-frozen').hidden = !frozen;
-    byId('run-title').textContent = frozen ? 'Calada immutable' : 'Estat de la calada';
+    byId('run-title').textContent = frozen ? 'Eixida immutable' : 'Estat de l’eixida';
     const cards = [];
     if (active) {
       cards.push(
@@ -169,7 +169,7 @@ export function executionResult({state:getRunState, modelLabel, executionLabel, 
       const failures = Object.entries(execution.model_results || {}).filter(([,v]) => v.status === 'failed');
       if (failures.length) ui.executionState.textContent = 'Inferència incompleta';
       else if (execution.prepare_only) ui.executionState.textContent = 'Només preparació';
-      cards.push(fact('Configuració', execution.stale ? 'Diferent de la registrada' : 'Només lectura', 'Tria «Nova calada» per provar altres paràmetres.'),
+      cards.push(fact('Configuració', execution.stale ? 'Diferent de la registrada' : 'Només lectura', 'Tria «Nova eixida» per provar altres paràmetres.'),
         ...failures.map(([name,v]) => {
           const errors = (v.errors || []).join(' · ');
           const label = modelLabel(name);

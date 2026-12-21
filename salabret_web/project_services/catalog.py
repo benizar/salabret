@@ -15,6 +15,7 @@ from salabret_pipeline.model_catalog import (
 )
 from salabret_pipeline.project import ProjectContext, list_projects, run_operators
 
+from ..project_preferences import project_roster
 from .results import has_saved_results
 
 
@@ -67,15 +68,19 @@ def project_descriptor(context: ProjectContext) -> dict[str, Any]:
         },
         "operators": list(run_operators(run)),
     }
+    try:
+        team = project_roster(context)
+    except (OSError, ValueError):
+        team = context.config["project"].get("team", [])
     return {
         "slug": context.project_slug,
         "calada_id": context.layout.calada_id,
-        "calada_name": context.config.get('calada', {}).get('name', 'Calada inicial'),
+        "calada_name": context.config.get('calada', {}).get('name', 'Eixida inicial'),
         "data_only": context.data_only,
         "raster_retention": context.config.get('raster_retention','crops'),
         "imagery_fixed": imagery_identity(context) is not None,
         "name": context.config["project"].get("name"),
-        "team": context.config['project'].get('team', []),
+        "team": team,
         "description": context.config["project"].get("description"),
         "source": pipeline.get("source", {}),
         "input_metadata": pipeline.get('input_metadata', {}),

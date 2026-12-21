@@ -5,6 +5,7 @@ import {coverageLayers, viewportLayers} from './map-layers.js';
 export function mapCoverage(L, map, overview, groups, overviewGroups, originIcon, report) {
   let urls = {};
   let split = false;
+  let matches = () => true;
   const palette = getComputedStyle(map.getContainer());
   const maskFill = palette.getPropertyValue('--fish').trim();
   const roiLine = palette.getPropertyValue('--roi-line').trim();
@@ -22,6 +23,7 @@ export function mapCoverage(L, map, overview, groups, overviewGroups, originIcon
     let timer, pending;
 
     function render(name, doc) {
+      doc = {...doc, features: doc.features.filter(feature => matches(name, feature))};
       const zoom = target.getZoom();
       const isRoi = name === 'roi_bounds';
       const isChip = name === 'chip_bounds';
@@ -135,6 +137,14 @@ export function mapCoverage(L, map, overview, groups, overviewGroups, originIcon
       split = enabled;
       update();
       if (!split) report({message: '', overview: true});
+    },
+    setScope(predicate) {
+      matches = predicate;
+      for (const name of viewportLayers) {
+        groups[name].clearLayers();
+        overviewGroups[name].clearLayers();
+      }
+      update();
     },
   };
 }

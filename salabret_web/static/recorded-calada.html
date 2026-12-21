@@ -16,24 +16,26 @@
 <body>
   <header class="suite-header">
     <nav class="tool-navigation" aria-label="Navegació entre eines">
-      <a data-stage="projects" href="/projects">Projecte i dades</a>
-      <a data-stage="segment" aria-current="page">Calada</a>
+      <a data-stage="projects" href="/projects">Campanyes</a>
+      <a data-stage="segment" aria-current="page">Eixides</a>
       <a data-stage="review">Revisió</a>
       <a data-stage="analysis">Anàlisi</a>
       <a data-stage="export">Exportació</a>
     </nav>
   </header>
+  <div class="documented-workspace without-ribbon">
   <main class="page-shell recorded-calada">
     <div class="page-intro">
       <p class="eyebrow">$project_name</p>
       <h1>$calada_name</h1>
-      <p>Calada registrada al GeoPackage · Només lectura</p>
+      <p>Eixida registrada al GeoPackage · Només lectura</p>
     </div>
     <section class="panel" aria-labelledby="recorded-calada-title">
-      <div class="panel-heading"><h2 id="recorded-calada-title">Fitxa de la calada</h2></div>
+      <div class="panel-heading"><h2 id="recorded-calada-title">Fitxa de l’eixida</h2></div>
       <div class="panel-body">$summary</div>
     </section>
   </main>
+  </div>
   <footer class="desk-status">
     <span class="status-app">Salabret</span><strong id="status-project-name">$project_name</strong>
     <span id="status-calada-name">$calada_name</span><span id="phase-message" role="status"></span>

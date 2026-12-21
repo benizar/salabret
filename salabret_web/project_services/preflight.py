@@ -436,7 +436,7 @@ def preflight_project(context: ProjectContext, spec: RunSpec,
     elif execution is not None:
         output_status = "error"
         output_message = (
-            "Ja hi ha un resultat immutable; crea una nova calada al projecte per "
+            "Ja hi ha un resultat immutable; crea una nova eixida a la campanya per "
             "executar una altra configuració"
         )
     else:

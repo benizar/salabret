@@ -31,6 +31,10 @@ def fixture(root: Path) -> WebConfig:
     data = root / 'inputs'
     data.mkdir()
     seeds = data / 'punts.gpkg'
+    with fiona.open(seeds, 'w', driver='GPKG', layer='punts_auxiliars', crs='EPSG:25831',
+                    schema={'geometry': 'Point', 'properties': {'code': 'int'}}) as dst:
+        dst.write({'geometry': {'type': 'Point', 'coordinates': (350010, 4550010)},
+                   'properties': {'code': 2}})
     with fiona.open(seeds, 'w', driver='GPKG', layer='punts', crs='EPSG:25831',
                     schema={'geometry': 'Point', 'properties': {'code': 'int'}}) as dst:
         dst.write({'geometry': {'type': 'Point', 'coordinates': (350000, 4550000)},
@@ -41,12 +45,14 @@ def fixture(root: Path) -> WebConfig:
         dst.write(np.full((3, 256, 256), 80, dtype='uint8'))
     raster_copy(tile, mosaic, driver='VRT')
     with fiona.open(data / 'unitats.gpkg', 'w', driver='GPKG', layer='context_units', crs='EPSG:25831',
-                    schema={'geometry':'Polygon','properties':{'parcel_ref':'str'}}) as dst:
+                    schema={'geometry':'Polygon','properties':{'parcel_ref':'str','provider_key':'str'}}) as dst:
         dst.write({'geometry': {'type':'Polygon', 'coordinates':[[(349995,4549995),(350005,4549995),
-                   (350005,4550005),(349995,4550005),(349995,4549995)]]}, 'properties':{'parcel_ref':'A'}})
+                   (350005,4550005),(349995,4550005),(349995,4549995)]]},
+                   'properties':{'parcel_ref':'A','provider_key':'source:A'}})
     (data / 'PANTENA.json').write_text(json.dumps({'format':'pantena-package', 'id':'pilot-rgb',
         'provider':'Prova', 'license':'CC0', 'attribution':'Pilot de prova',
-        'products':[{'path':mosaic.name, 'year':2024}, {'path':'unitats.gpkg','layer':'context_units','feature_count':1}]}), encoding='utf-8')
+        'products':[{'path':mosaic.name, 'year':2024}, {'path':seeds.name,'layer':'punts'},
+                    {'path':'unitats.gpkg','layer':'context_units','feature_count':1,'id_attribute':'provider_key'}]}), encoding='utf-8')
     projects = root / 'projects'
     initial = create_project(projects, {
         'slug': 'calada-local', 'name': 'Calada de prova', 'source_path': str(seeds),

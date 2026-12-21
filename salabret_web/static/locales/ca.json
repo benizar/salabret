@@ -1,27 +1,22 @@
 {
   "activity": {
-    "phases":{"project":"Projecte","plan":"Pla","run":"Execució","review":"Revisió","analysis":"Anàlisi","export":"Exportació"},
-    "actions":{"open":"Obertura","create":"Projecte creat","import":"Paquet restaurat","close":"Sessió tancada","identify":"Canvi d’àlies","clone":"Clonació","from_clone":"Projecte clonat","save_data":"Metadades i fonts desades","save_plan":"Pla desat","check_draft":"Esborrany comprovat","check":"Pla comprovat","check_blocked":"Comprovació amb incidències","verify":"Empremtes comprovades","verify_empty":"Consulta sense empremtes desades","launch":"Execució iniciada","finished":"Procés acabat","failed":"Procés fallit","cancel":"Procés cancel·lat","reviewer_added":"Alta de revisor","reviewer_removed":"Baixa de revisor","review_update":"Revisió registrada","geometry":"Operació geomètrica","workflow":"Ronda configurada","analyse":"Anàlisi calculada","geojson":"Dataset exportat","package":"Paquet publicat"}
+    "phases":{"project":"Campanya","plan":"Pla d’eixida","run":"Execució","review":"Revisió","analysis":"Anàlisi","export":"Exportació"},
+    "actions":{"open":"Obertura","create":"Campanya creada","import":"Paquet restaurat","close":"Sessió tancada","identify":"Canvi d’àlies","clone":"Clonació","from_clone":"Campanya clonada","save_data":"Metadades i fonts desades","save_plan":"Pla desat","check_draft":"Esborrany comprovat","check":"Pla comprovat","check_blocked":"Comprovació amb incidències","verify":"Empremtes comprovades","verify_empty":"Consulta sense empremtes desades","launch":"Execució iniciada","finished":"Procés acabat","failed":"Procés fallit","cancel":"Procés cancel·lat","reviewer_added":"Alta de revisor","reviewer_removed":"Baixa de revisor","review_update":"Revisió registrada","geometry":"Operació geomètrica","workflow":"Ronda configurada","analyse":"Anàlisi calculada","geojson":"Dataset exportat","package":"Paquet publicat"}
   },
   "library": {
     "people":"Persones", "plan":"Pla",
-    "open":"Obri projecte", "noPlans":"Sense pla desat", "initial":"Selecció inicial", "unknown":"No registrat", "record":"registre", "records":"registres",
+    "open":"Obri campanya", "noPlans":"Sense pla desat", "initial":"Selecció inicial", "unknown":"No registrat", "record":"registre", "records":"registres",
     "all":"Tota la capa", "filtered":"Totes les elegibles", "upTo":"Fins a", "region":"Regió", "source_order":"ordre de la font", "random":"aleatòria", "maximin":"màxima separació",
-    "randomSeed":"llavor aleatòria", "processed":"seleccionades", "local":"Local", "areaCopy":"còpia de zona", "noContext":"Sense context", "context":"Context configurat", "noMatches":"Cap projecte coincideix amb la cerca.", "empty":"La biblioteca és buida. Crea un projecte o importa un paquet .salabret."
+    "randomSeed":"llavor aleatòria", "processed":"seleccionades", "local":"Local", "areaCopy":"còpia de zona", "noContext":"Sense context", "context":"Context configurat", "noMatches":"Cap campanya coincideix amb la cerca.", "empty":"La biblioteca és buida. Crea una campanya o importa un paquet .salabret."
   },
   "sample": {
     "selected": "Mostra seleccionada", "all": "Totes", "filtered": "Totes les filtrades", "layer": "tota la capa", "region": "regió",
     "pending": "recompte pendent", "counting": "Comptant les llavors…", "eligibleOne": "llavor elegible", "eligibleMany": "llavors elegibles",
-    "recordedOne": "llavor registrada a la calada", "recordedMany": "llavors registrades a la calada",
+    "recordedOne": "llavor registrada a l’eixida", "recordedMany": "llavors registrades a l’eixida",
     "unavailable": "Recompte no disponible", "badResponse": "Resposta de recompte no vàlida.", "invalid": "Revisa la regió i els filtres.",
     "upTo": "Fins a", "seedOne": "llavor", "seedMany": "llavors", "order": "Ordre de la font", "random": "llavor aleatòria",
     "noFids": "Cap FID indicat", "filterOne": "filtre", "filterMany": "filtres", "noFilters": "sense filtres",
     "invalidFilters": "Els filtres han de ser un objecte JSON vàlid.", "invalidRegion": "regió pendent de completar"
-  },
-  "team": {
-    "also": "Altres noms registrats en aquest projecte",
-    "member": "Nom de la persona de la fila", "remove": "Lleva la fila",
-    "missing": "Completa el nom o lleva aquesta fila.", "duplicate": "Aquest nom ja figura a l’equip."
   },
   "vectorSource": {
     "pilot": "Extracte del pilot", "provinces": "Àmbit provincial", "file": "Fitxer seleccionat",

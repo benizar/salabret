@@ -71,6 +71,7 @@ export function createReviewMap(L) {
   ]);
   const evidenceGroups = Object.fromEntries([
     ...coverageLayers, "spatial_context", "cadastral_parcels", "candidate_buildings",
+    "roi_retry_seeds", "roi_retry_fragments",
     "detections", "proposal_masks", "consensus", "masks",
     "sample_installations", "installations",
   ].map((name) => {
@@ -85,10 +86,12 @@ export function createReviewMap(L) {
       ["key-geometry-proposal", "Propostes geomètriques", geometryProposalLayer],
     ]],
     ["coverage", "Cobertura", [
-      ["key-roi", "Zones de revisió (ROI)", evidenceGroups.roi_bounds],
+      ["key-roi", "Calades (ROI)", evidenceGroups.roi_bounds],
       ["key-chips", "Tots els xips del model", evidenceGroups.chip_bounds],
-      ["key-origin", "Llavors de la calada", evidenceGroups.origins],
+      ["key-origin", "Llavors de l’eixida", evidenceGroups.origins],
       ["key-source-origin", "Totes les llavors de la font", evidenceGroups.source_seeds],
+      ["key-retry-seed", "Llavors derivades de repesca", evidenceGroups.roi_retry_seeds],
+      ["key-retry-fragment", "Fragments originals de vora", evidenceGroups.roi_retry_fragments],
     ]],
     ["context", "Entorn", [
       ["key-context", "Entorn espacial", evidenceGroups.spatial_context],
@@ -118,7 +121,15 @@ export function createReviewMap(L) {
     <label>Detall <select id="review-basemap"><option value="">Sense ortofoto</option></select></label>
     <label>Context <select id="overview-basemap"><option value="auto">Automàtic</option></select></label>
   `;
-  layerControl.getContainer().querySelector('.leaflet-control-layers-list').prepend(backgrounds);
+  const scope = document.createElement('label');
+  scope.className = 'legend-scope';
+  scope.innerHTML = `Mostra els elements
+    <select id="review-layer-scope">
+      <option value="all">Tots</option>
+      <option value="capture">De la captura actual</option>
+      <option value="others">De la resta</option>
+    </select>`;
+  layerControl.getContainer().querySelector('.leaflet-control-layers-list').prepend(scope, backgrounds);
 
   return {map, overviewMap, originIcon, reviewStatusLayer, reviewDisplayGroup, geometryProposalLayer,
     sampleScopedEvidence, evidenceGroups, overviewCoverage, layerControl};

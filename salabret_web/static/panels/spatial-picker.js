@@ -11,6 +11,9 @@ export function spatialPicker({request, onMaps, onVector, onRaster, vectorLabels
     spatialInspection: byId("spatial-inspection"),
     spatialMessage: byId("spatial-message"),
   };
+  const contextRole = byId('context-role');
+  const contextId = byId('parcel-id');
+  const useDataset = byId('use-spatial-dataset');
   let browseRevision = 0;
   let spatialCatalog = { roots: [], formats: [] };
   let spatialTarget = null;
@@ -21,18 +24,30 @@ export function spatialPicker({request, onMaps, onVector, onRaster, vectorLabels
     return inspectedDataset?.layers.find((layer) => layer.name === name) || null;
   }
 
-  function renderSpatialLayer() {
+  function updateVectorAvailability() {
+    const layer = selectedInspectedLayer();
+    const extent = spatialTarget === 'context' && contextRole.value === 'extent_local';
+    useDataset.disabled = !layer?.crs || (extent && (!contextId.value || !/polygon/i.test(layer.geometry)));
+  }
+
+  function renderSpatialLayer({preserveId = false} = {}) {
     const layer = selectedInspectedLayer();
     if (!layer) return;
-    byId('use-spatial-dataset').disabled = !layer.crs;
-    const extent = spatialTarget === 'context' && byId('context-role').value === 'extent_local';
-    byId('parcel-id-field').hidden = !extent;
-    if (extent) {
-      const fields = layer.fields.map(f => ({value:f.name, label:f.name}));
-      const preferred = ['parcel_ref','nationalCadastralReference','localId'].find(k => fields.some(f => f.value === k));
-      replaceOptions(byId('parcel-id'), fields, preferred || fields[0]?.value || '');
-      byId('use-spatial-dataset').disabled ||= !fields.length || !/polygon/i.test(layer.geometry);
+    if (spatialTarget === 'context') {
+      const extent = contextRole.value === 'extent_local';
+      const manifest = inspectedDataset.pantena;
+      const declared = manifest?.layer === layer.name ? manifest.id_attribute : undefined;
+      const fields = layer.fields;
+      const preferred = ['feature_id', 'gml_id', 'parcel_ref', 'nationalCadastralReference'];
+      const selected = preserveId ? contextId.value
+        : [declared, ...preferred].find(key => fields.some(f => f.name === key));
+      replaceOptions(contextId, [
+        {value: '', label: extent ? 'Tria l’identificador' : 'Sense atribut explícit · FID'},
+        ...fields.map(f => ({value: f.name, label: f.name})),
+      ], selected);
+      byId('parcel-id-field').hidden = false;
     }
+    updateVectorAvailability();
     byId("spatial-layer-summary").textContent = [
       layer.geometry || "geometria desconeguda",
       layer.crs || "CRS no declarat",
@@ -55,8 +70,8 @@ export function spatialPicker({request, onMaps, onVector, onRaster, vectorLabels
       [payload.pantena.id || payload.pantena.municipality, payload.pantena.provider,
         payload.pantena.year, payload.pantena.attribution].filter(Boolean).join(' · ') : 'Sense manifest de Pantena per a aquest fitxer.';
     byId('vrt-edition').hidden = !payload.raster;
-    byId('context-role').parentElement.hidden = spatialTarget !== 'context';
-    byId('context-role').value = 'local';
+    contextRole.parentElement.hidden = spatialTarget !== 'context';
+    contextRole.value = 'local';
     byId('parcel-id-field').hidden = true;
     if (payload.raster) {
       const raster = payload.raster;
@@ -74,6 +89,7 @@ export function spatialPicker({request, onMaps, onVector, onRaster, vectorLabels
         value: layer.name,
         label: `${layer.name} · ${layer.geometry} · ${layer.crs || "CRS no declarat"}`,
       })),
+      payload.pantena?.layer,
     );
     byId("use-spatial-dataset").disabled = !layers.length;
     if (!layers.length) {
@@ -174,7 +190,7 @@ export function spatialPicker({request, onMaps, onVector, onRaster, vectorLabels
     byId("spatial-formats").textContent = `Formats: ${(formats || []).map((entry) => entry.name).join(" · ")}`;
     inspectedDataset = null;
     byId("spatial-dialog-title").textContent = target === "imagery" ? "Selecciona el mosaic VRT de Pantena" : target === "seeds"
-      ? "Selecciona les llavors"
+      ? "Selecciona el fitxer de llavors"
       : "Selecciona la font d’entorn";
     ui.spatialInspection.hidden = true;
     ui.spatialMessage.textContent = "";
@@ -197,8 +213,9 @@ export function spatialPicker({request, onMaps, onVector, onRaster, vectorLabels
       browseSpatialDirectory(spatialLocation.rootId, spatialLocation.parent);
     }
   });
-  byId("spatial-layer").addEventListener("change", renderSpatialLayer);
-  byId('context-role').addEventListener('change', renderSpatialLayer);
+  byId("spatial-layer").addEventListener("change", () => renderSpatialLayer());
+  contextRole.addEventListener('change', () => renderSpatialLayer({preserveId: true}));
+  contextId.addEventListener('change', updateVectorAvailability);
   byId("use-spatial-dataset").addEventListener("click", () => {
     if (spatialTarget === "imagery" && inspectedDataset?.raster) {
       const edition = ['provider','year','attribution','license'].map(k => byId(`vrt-${k}`));
@@ -212,9 +229,9 @@ export function spatialPicker({request, onMaps, onVector, onRaster, vectorLabels
     const layer = selectedInspectedLayer();
     if (!inspectedDataset || !layer || !spatialTarget) return;
     if (!layer.crs) { ui.spatialMessage.textContent = 'La capa necessita un CRS declarat.'; return; }
-    const extent = spatialTarget === 'context' && byId('context-role').value === 'extent_local';
+    const extent = spatialTarget === 'context' && contextRole.value === 'extent_local';
     if (extent && !/polygon/i.test(layer.geometry)) { ui.spatialMessage.textContent = 'L’agrupació necessita una capa poligonal.'; return; }
-    onVector(spatialTarget, inspectedDataset, layer, extent ? 'extent_local' : 'local', extent ? byId('parcel-id').value : '');
+    onVector(spatialTarget, inspectedDataset, layer, extent ? 'extent_local' : 'local', spatialTarget === 'context' ? contextId.value : '');
     ui.spatialDialog.close();
   });
   return {open:openSpatialBrowser, load:() => loadSpatialCatalog().catch(error => {ui.spatialMessage.textContent = error.message;})};

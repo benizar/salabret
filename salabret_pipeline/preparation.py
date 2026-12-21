@@ -50,6 +50,32 @@ if TYPE_CHECKING:
     from .project import ProjectContext
 
 
+def resolve_imagery_paths(
+    config: dict[str, Any], context: ProjectContext | None,
+) -> dict[str, Any]:
+    """Resolve the same selected imagery and caches for normal and retry crops."""
+    imagery = deepcopy(config)
+    if context is None:
+        return imagery
+    if "path" in imagery:
+        imagery["path"] = str(context.resolve_input_path(imagery["path"]))
+    for source in imagery.get("sources", []):
+        if not isinstance(source, dict):
+            continue
+        if isinstance(source.get("folders"), list):
+            source["folders"] = [
+                str(context.resolve_input_path(folder))
+                for folder in source["folders"]
+            ]
+        if "catalog_path" in source:
+            source["catalog_path"] = str(context.resolve_path(source["catalog_path"]))
+        if "cache_root" in source:
+            source["cache_root"] = str(
+                context.resolve_shared_cache_path(source["cache_root"])
+            )
+    return imagery
+
+
 def prepare_samples(
     config: dict[str, Any],
     *,
@@ -163,28 +189,7 @@ def prepare_samples(
         spatial_context_fingerprint = _dataset_sha256(
             Path(str(spatial_source["path"]))
         )
-    imagery_config = deepcopy(config["imagery"])
-    if context is not None:
-        if "path" in imagery_config:
-            imagery_config["path"] = str(
-                context.resolve_input_path(imagery_config["path"])
-            )
-        for imagery_source in imagery_config.get("sources", []):
-            if not isinstance(imagery_source, dict):
-                continue
-            if isinstance(imagery_source.get("folders"), list):
-                imagery_source["folders"] = [
-                    str(context.resolve_input_path(folder))
-                    for folder in imagery_source["folders"]
-                ]
-            if "catalog_path" in imagery_source:
-                imagery_source["catalog_path"] = str(
-                    context.resolve_path(imagery_source["catalog_path"])
-                )
-            if "cache_root" in imagery_source:
-                imagery_source["cache_root"] = str(
-                    context.resolve_shared_cache_path(imagery_source["cache_root"])
-                )
+    imagery_config = resolve_imagery_paths(config["imagery"], context)
     normalized_imagery_config = normalize_imagery_config(imagery_config)
     normalized_imagery_config['context_size_m'] = effective_context_size(
         float(normalized_imagery_config['context_size_m']), crop_profiles)

@@ -5,18 +5,23 @@ import {createReviewMap, viewportLayers} from './map-layers.js';
 import {evidenceStyle, evidenceLabel, evidencePopup} from './evidence-layers.js';
 import {reviewImagery} from './review-imagery.js';
 import {mapCoverage} from './map-coverage.js';
+import {referenceCatalogChanged} from './reference-maps.js';
 import {splitter} from './split-pane.js';
+import {workspaceActions} from './workspace-actions.js';
+import {evidenceForCapture} from './review-scope.mjs';
+import {geometryHandles, hexagonInView} from './geometry-handles.js';
 
 (() => {
   "use strict";
 
   if (!window.L) {
-    document.getElementById('phase-message').textContent = 'No s’ha pogut carregar el mapa. Pots tornar a Preparació i calada.';
+    document.getElementById('phase-message').textContent = 'No s’ha pogut carregar el mapa. Pots tornar a Eixides.';
     return;
   }
 
   const {map, overviewMap, originIcon, reviewStatusLayer, reviewDisplayGroup, geometryProposalLayer,
     sampleScopedEvidence, evidenceGroups, overviewCoverage, layerControl} = createReviewMap(L);
+  const geometryOptions = { allowSelfIntersection: false, snappable: false };
   map.pm?.setLang("ca", { tooltips: {
     firstVertex: "Fes clic per posar el primer vèrtex",
     continueLine: "Fes clic per continuar dibuixant",
@@ -33,23 +38,30 @@ import {splitter} from './split-pane.js';
     "state", "automatic-state",
     "details", "imagery-details",
     "message", "previous", "next", "accept", "remove", "undo", "edit",
-    "draw", "edit-label", "draw-label", "work-tab", "metadata-tab",
-    "work-panel", "metadata-panel", "status-filter", "model-filter", "grade-filter",
+    "draw", "edit-label", "draw-label", "work-tab", "metadata-tab", "actions-tab",
+    "work-panel", "metadata-panel", "actions-panel", "status-filter", "model-filter", "grade-filter",
     "current-id", "fit-current", "fit-roi", "fit-coverage", "coverage-counts", "coverage-status", "box-zoom",
     "split-view", "comparison-mode", "overview-scale", "overview-scale-field", "temporal-basemap-field",
     "previous-view", "busy", "goto-form", "goto-input", "goto-submit",
     "busy-label", "doubt", "doubt-dialog", "doubt-note", "doubt-description",
     "multi-select", "box-select", "selection-count",
-    "edit-pencil-icon", "edit-save-icon",
-    "remove-dialog", "remove-form", "remove-title", "remove-other-toggle",
-    "remove-other-text", "remove-error", "remove-cancel",
+    "remove-action", "remove-form", "remove-target", "remove-other-toggle",
+    "remove-other-field", "remove-other-text", "remove-error", "remove-cancel",
     "omit-model", "omit-model-dialog", "omit-model-description",
-    "geometry-tools", "simplify-target", "vertex-limit", "simplify-geometry",
+    "geometry-action", "geometry-tools", "simplify-target", "vertex-limit", "vertex-slider",
+    "vertex-range", "simplify-geometry", "save-geometry", "accept-geometry",
     "rectangle-geometry", "cancel-geometry", "geometry-feedback",
+    "reshape-tools", "l-geometry", "mirror-geometry", "rotation-angle", "rotation-dial",
+    "rotation-value", "buffer-tools", "buffer-pixels", "buffer-resolution",
+    "grow-geometry", "shrink-geometry",
+    "geometry-title", "geometry-subtitle", "geometry-hint", "geometry-vertices", "geometry-handles",
+    "geometry-handle-rotate", "geometry-freehand", "triangle-geometry",
     "proposal-section", "proposal-mode", "proposal-list",
     "toggle-mask-summary", "active-mask-summary", "active-mask-data",
     "mask-info", "mask-info-data", "close-mask-info", "open-mask-metadata", "mask-evidence",
   ].map((id) => [id, document.getElementById(id)]));
+  const actions = workspaceActions();
+  const tabs = [ui["work-tab"], ui["metadata-tab"], ui["actions-tab"]];
   if (window.location.pathname === "/review") {
     document.body.classList.add("workbench");
   }
@@ -67,6 +79,7 @@ import {splitter} from './split-pane.js';
   let itemLayer = null;
   let collectionLayer = null;
   let overviewCollectionLayer = null;
+  let loadedCollectionId;
   let splitViewEnabled = false;
   let overviewZoomOffset = Math.log2(Number(ui["overview-scale"].value));
   let resizingSplit = false;
@@ -96,6 +109,24 @@ import {splitter} from './split-pane.js';
   let boxSelectionLayer = null;
   let suppressSelectionClick = false;
   let editingLayers = [];
+  let geometryInput = "vertices";
+  let drawingDraft = false;
+  let draftReference = null;
+  let handlesRotating = false;
+  const draftStyle = { color: selectionColor, weight: 3, fillOpacity: 0.12, className: "review-draft" };
+  const vertexEvents = "pm:markerdragend pm:vertexadded pm:vertexremoved";
+  const transformHandles = geometryHandles(L, map, startGeometryPreview, rotating => {
+    handlesRotating = rotating;
+    ui["geometry-handle-rotate"].setAttribute("aria-pressed", String(rotating));
+    if (geometryInput === "handles") showGeometryHint();
+  });
+  let simplifyBase;
+  let rotationBase, rotationApplied = 0;
+  let pixelSizeM;
+  let removeTargets = [];
+  let layerScope = "all";
+  let scopedItem;
+  let inEvidenceScope = () => true;
   const originalGeometryById = new Map();
 
   const tokens = getComputedStyle(document.documentElement);
@@ -164,6 +195,11 @@ import {splitter} from './split-pane.js';
     (item) => selectedItemIds.has(itemId(item)),
   );
   const selectionSize = () => selectedItems().length;
+  const sameRemovalSelection = () => {
+    const selection = selectedItems();
+    return selection.length === removeTargets.length
+      && selection.every((item, index) => item === removeTargets[index]);
+  };
   const selectionLabel = () => (
     selectionSize() === 1 ? "1 seleccionada" : `${selectionSize()} seleccionades`
   );
@@ -189,6 +225,7 @@ import {splitter} from './split-pane.js';
   };
   const sampleIdsFor = (feature) => {
     const properties = metadata(feature);
+    const retry = properties.roi_retry;
     return [...new Set([
       ...(Array.isArray(properties.source_sample_ids)
         ? properties.source_sample_ids
@@ -197,6 +234,8 @@ import {splitter} from './split-pane.js';
       ...(Array.isArray(properties.source_chip_refs)
         ? properties.source_chip_refs.map((value) => String(value).split(":", 1)[0])
         : []),
+      ...(Array.isArray(retry?.source_sample_ids) ? retry.source_sample_ids : []),
+      ...(retry?.retry_sample_id ? [retry.retry_sample_id] : []),
     ].map(String))];
   };
 
@@ -438,6 +477,7 @@ import {splitter} from './split-pane.js';
           pane: "reviewStatus",
           interactive: false,
           keyboard: false,
+          reviewItemId: itemId(layer.feature),
         },
       ).addTo(reviewStatusLayer);
     });
@@ -463,6 +503,7 @@ import {splitter} from './split-pane.js';
       const active = layerItemId === itemId(current());
       layer.getElement()?.classList.toggle("review-mask-selected", selected);
       layer.getElement()?.classList.toggle("review-mask-active", active);
+      layer.getElement()?.classList.toggle("review-out-of-scope", layerScope === "capture" && !selected);
       if (selected) selectedLayers.push(layer);
       if (active) {
         itemLayer = layer;
@@ -472,6 +513,14 @@ import {splitter} from './split-pane.js';
     if (itemLayer) {
       itemLayer.bringToFront();
     }
+    overviewCollectionLayer?.eachLayer(layer => {
+      layer.getElement()?.classList.toggle("review-out-of-scope",
+        layerScope === "capture" && !selectedItemIds.has(itemId(layer.feature)));
+    });
+    reviewStatusLayer.eachLayer(marker => {
+      marker.getElement()?.classList.toggle("review-out-of-scope",
+        layerScope === "capture" && !selectedItemIds.has(marker.options.reviewItemId));
+    });
   }
 
   async function request(url, options = {}) {
@@ -753,7 +802,11 @@ import {splitter} from './split-pane.js';
     });
 
   async function configureCoverage(unified) {
-    const {layers, bounds, counts} = await request(workspaceApi("/evidence/coverage"));
+    const {layers, bounds, counts, pixel_size_m} = await request(workspaceApi("/evidence/coverage"));
+    pixelSizeM = pixel_size_m;
+    ui["buffer-resolution"].textContent = pixelSizeM
+      ? `1 px = ${pixelSizeM.toLocaleString("ca", {maximumSignificantDigits: 6})} m a l’ortofoto de l’eixida.`
+      : "L’eixida no té una mida de píxel registrada.";
     evidenceLayers = layers;
     const paths = Object.fromEntries(viewportLayers.filter(name => layers.includes(name))
       .map(name => [name, workspaceApi(`/evidence/${name}`)]));
@@ -802,6 +855,25 @@ import {splitter} from './split-pane.js';
     };
     imagery.setSources(local, configured, referenceMaps, matchingReference, warning);
   }
+
+  window.addEventListener(referenceCatalogChanged, () => {
+    availableImagery = undefined;
+    configureImagery();
+  });
+
+  const scopeControl = document.getElementById("review-layer-scope");
+  function applyLayerScope(item, scope = scopeControl.value) {
+    scopeControl.disabled = !item;
+    if (!item) scopeControl.value = scope = "all";
+    if (scope === layerScope && (scope === "all" || scopedItem === item)) return;
+    layerScope = scope;
+    scopedItem = item;
+    const linked = evidenceForCapture(item, sampleIdsFor(item));
+    inEvidenceScope = scope === "all" ? () => true
+      : (layer, feature) => linked(layer, feature) === (scope === "capture");
+    coverage.setScope(inEvidenceScope);
+  }
+  scopeControl.addEventListener("change", () => render());
 
   map.on("overlayadd", (event) => {
     if (
@@ -870,14 +942,30 @@ import {splitter} from './split-pane.js';
     }
     const roiDocument = documents.find(([layer]) => layer === "roi_bounds")?.[1];
     const roiBounds = roiDocument ? L.geoJSON(roiDocument).getBounds() : null;
-    documents.forEach(([layer, document]) => {
+    let display = documents;
+    if (layerScope === "others") {
+      const viewport = map.getBounds().pad(0.1);
+      const viewportQuery = new URLSearchParams({
+        minx: Math.max(-180, viewport.getWest()), miny: Math.max(-90, viewport.getSouth()),
+        maxx: Math.min(180, viewport.getEast()), maxy: Math.min(90, viewport.getNorth()),
+        limit: 25000,
+      });
+      if (viewport.isValid() && map.getZoom() >= 5) {
+        display = await Promise.all(itemLayers.filter(layer => !viewportLayers.includes(layer)).map(async layer => [
+          layer, await request(workspaceApi(`/evidence/${encodeURIComponent(layer)}?${viewportQuery}`)),
+        ]));
+        if (requestId !== evidenceRequest) return;
+      }
+    }
+    display.forEach(([layer, document]) => {
       if (viewportLayers.includes(layer)) return;
       (document.features || []).forEach(normalizeLegacyAutomaticGrade);
-      L.geoJSON(document, {
+      L.geoJSON({...document, features: document.features.filter(feature => inEvidenceScope(layer, feature))}, {
         style: (feature) => evidenceStyle(layer, feature, {maskFill, contextLine}),
         pointToLayer: (_, latlng) => L.circleMarker(latlng, {
           radius: 6, color: "#171c19", weight: 2,
-          fillColor: layer === 'spatial_context' ? contextLine : seedFill, fillOpacity: 0.95,
+          fillColor: {spatial_context: contextLine, roi_retry_seeds: "#e5a56a"}[layer] || seedFill,
+          fillOpacity: 0.95,
         }),
         onEachFeature: (feature, vectorLayer) => {
           const label = evidenceLabel(layer, feature);
@@ -890,15 +978,20 @@ import {splitter} from './split-pane.js';
     });
     focusCurrentLayer();
     if (roiBounds?.isValid()) currentRoiBounds = roiBounds;
-    if (fitRoi && itemBounds.isValid()) {
-      map.fitBounds(currentRoiBounds?.pad(0.06) || itemBounds.pad(2.5), { maxZoom: 22, animate: false });
+    if (fitRoi && !mode && itemBounds.isValid()) {
+      map.fitBounds(currentRoiBounds?.pad(0.06) || itemBounds.pad(2.5), {maxZoom: 22, animate: false});
       historyReady = true;
     }
     updateButtons();
   }
 
+  map.on("moveend", () => {
+    if (layerScope === "others") loadEvidence(current()).catch(error => setMessage(error.message));
+  });
+
   function render({ moveMap = false, fitRoi = false } = {}) {
     const item = current();
+    applyLayerScope(item);
     renderMaskSummary(ui["active-mask-data"], current());
     const pending = items.filter(isPending).length;
     ui["selection-count"].textContent = selectionLabel();
@@ -923,8 +1016,7 @@ import {splitter} from './split-pane.js';
       renderMaskEvidence(ui["mask-evidence"], null);
       focusCurrentLayer();
       updateButtons();
-      loadEvidence(null);
-      return;
+      return loadEvidence(null);
     }
     focusCurrentLayer();
     const properties = metadata(item);
@@ -958,8 +1050,14 @@ import {splitter} from './split-pane.js';
     if (moveMap && bounds.isValid()) {
       map.panTo(bounds.getCenter(), { animate: false });
     }
-    loadEvidence(item, { fitRoi }).catch((error) => setMessage(error.message));
     updateButtons();
+    return loadEvidence(item, {fitRoi}).catch(error => {
+      if (fitRoi && !mode && current() === item && bounds.isValid()) {
+        map.fitBounds(bounds.pad(2.5), {maxZoom: 22, animate: false});
+        historyReady = true;
+      }
+      setMessage(error.message);
+    });
   }
 
   function updateButtons() {
@@ -967,6 +1065,7 @@ import {splitter} from './split-pane.js';
     const selectedCount = selectionSize();
     const disabled = !item || selectedCount === 0 || mode !== null || busy;
     const proposalTriage = currentCollection()?.purpose === "proposal_triage";
+    const geometryReady = collectionLayer && loadedCollectionId === collectionId();
     [ui.previous, ui.next].forEach((button) => {
       button.disabled = disabled;
     });
@@ -976,6 +1075,10 @@ import {splitter} from './split-pane.js';
     [ui.accept, ui.remove].forEach((button) => {
       button.disabled = assignmentDisabled;
     });
+    if (removeTargets.length && (assignmentDisabled || !sameRemovalSelection())) {
+      if (ui["remove-action"].contains(document.activeElement)) ui["actions-tab"].focus();
+      actions.close(false);
+    }
     ui.doubt.disabled = assignmentDisabled || (managedReview() && selectedItems().some(
       (selected) => metadata(selected)._review_assignment_role === "adjudicator",
     ));
@@ -984,20 +1087,31 @@ import {splitter} from './split-pane.js';
     );
     ui.edit.disabled = busy
       || proposalTriage
+      || !geometryReady
       || !map.pm
       || (managedReview() && !activeReviewer)
       || !item
       || selectedCount === 0
-      || mode === "draw";
-    ui.draw.disabled = busy || proposalTriage
+      || mode === "create";
+    ui.draw.disabled = busy || proposalTriage || !geometryReady
       || (managedReview() && !activeReviewer)
       || !map.pm || !collectionId() || mode === "edit";
-    ui["geometry-tools"].hidden = mode !== "edit";
     const singleGeometry = editingLayers.length === 1;
-    ui["simplify-target"].hidden = ui["simplify-geometry"].hidden =
-      ui["rectangle-geometry"].hidden = !singleGeometry;
-    ui["vertex-limit"].disabled = ui["simplify-geometry"].disabled =
-      ui["rectangle-geometry"].disabled = busy || !singleGeometry;
+    const creating = mode === "create";
+    const canAdjust = singleGeometry && !drawingDraft;
+    ui["simplify-target"].hidden = ui["reshape-tools"].hidden = ui["buffer-tools"].hidden = !canAdjust;
+    ui["simplify-target"].disabled = ui["reshape-tools"].disabled = busy || !canAdjust;
+    ui["buffer-tools"].disabled = busy || !canAdjust || !pixelSizeM;
+    ui["geometry-handles"].hidden = ui["geometry-vertices"].hidden = !canAdjust;
+    ui["geometry-handle-rotate"].hidden = !canAdjust || geometryInput !== "handles";
+    ui["geometry-handles"].disabled = ui["geometry-vertices"].disabled = ui["geometry-handle-rotate"].disabled = busy;
+    ui["geometry-freehand"].hidden = !creating;
+    ui["geometry-freehand"].disabled = busy;
+    ui["geometry-freehand"].querySelector("span").textContent = drawingDraft ? "Torna al contorn provisional" : "Dibuixa a mà";
+    ui["accept-geometry"].hidden = managedReview();
+    ui["save-geometry"].querySelector("span").textContent = managedReview()
+      ? "Desa la proposta" : creating ? "Desa la captura" : "Desa el contorn";
+    ui["save-geometry"].disabled = ui["accept-geometry"].disabled = busy || drawingDraft;
     ui["cancel-geometry"].disabled = busy;
     ui["multi-select"].disabled = busy || mode !== null;
     ui["box-select"].disabled = busy || mode !== null;
@@ -1007,7 +1121,7 @@ import {splitter} from './split-pane.js';
     ui["goto-submit"].disabled = busy || mode !== null;
     ui["multi-select"].setAttribute("aria-pressed", String(multiSelectMode));
     ui["box-select"].setAttribute("aria-pressed", String(boxSelectionEnabled()));
-    ui["fit-current"].disabled = busy || !item || mode !== null;
+    ui["fit-current"].disabled = busy || drawingDraft || (!item && !editingLayers.length);
     ui["fit-roi"].disabled = busy || !item || !currentRoiBounds || mode !== null;
     ui["fit-coverage"].disabled = busy || !coverageBounds?.isValid() || mode !== null;
     ui["fit-current"].setAttribute("aria-pressed", String(viewPreset === "current"));
@@ -1033,15 +1147,9 @@ import {splitter} from './split-pane.js';
     [ui["work-tab"], ui["metadata-tab"]].forEach((tab) => {
       tab.disabled = busy || mode !== null;
     });
-    ui["edit-label"].textContent = mode === "edit"
-      ? managedReview() ? "Envia proposta" : "Desa canvis"
-      : managedReview() ? "Proposa edició" : "Edita";
+    ui["edit-label"].textContent = mode === "edit" ? "Eines d’edició" : managedReview() ? "Proposa edició" : "Edita";
     ui.edit.title = ui["edit-label"].textContent;
-    ui["edit-pencil-icon"].hidden = mode === "edit";
-    ui["edit-save-icon"].hidden = mode !== "edit";
-    ui["draw-label"].textContent = mode === "draw"
-      ? "Cancel·la"
-      : managedReview() ? "Proposa nova" : "Crea nova";
+    ui["draw-label"].textContent = creating ? "Eines de creació" : managedReview() ? "Proposa nova" : "Crea nova";
     ui.draw.title = ui["draw-label"].textContent;
     syncSelectionToolState();
   }
@@ -1050,6 +1158,9 @@ import {splitter} from './split-pane.js';
     preferredItemId = null,
     { fitRoi = preferredItemId === null, resetHistory = preferredItemId === null } = {},
   ) {
+    const loadingCollectionId = collectionId();
+    loadedCollectionId = undefined;
+    updateButtons();
     setMessage();
     if (managedReview() && !activeReviewer) {
       allItems = [];
@@ -1064,7 +1175,7 @@ import {splitter} from './split-pane.js';
     }
     const document = await request(
       workspaceApi(
-        `/collections/${encodeURIComponent(collectionId())}/${
+        `/collections/${encodeURIComponent(loadingCollectionId)}/${
           managedReview() ? "review-queue" : "items"
         }`,
       ),
@@ -1084,7 +1195,9 @@ import {splitter} from './split-pane.js';
       historyReady = false;
     }
     rebuildCollectionLayer();
-    render({ fitRoi });
+    await render({ fitRoi });
+    loadedCollectionId = loadingCollectionId;
+    updateButtons();
   }
 
   function move(offset) {
@@ -1372,6 +1485,20 @@ import {splitter} from './split-pane.js';
   mapSizes.observe(overviewMap.getContainer());
 
   const mapActions = document.querySelector(".map-actions");
+  const actionBars = [...mapActions.querySelectorAll("nav")];
+  function fitMapActions() {
+    mapActions.classList.remove("compact");
+    mapActions.classList.add("measuring");
+    const gap = parseFloat(getComputedStyle(mapActions).columnGap);
+    const width = actionBars.reduce((total, bar) => total + bar.getBoundingClientRect().width, gap);
+    mapActions.classList.remove("measuring");
+    mapActions.classList.toggle("compact", width > mapActions.clientWidth);
+  }
+  new ResizeObserver(fitMapActions).observe(mapActions.parentElement);
+  new MutationObserver(fitMapActions).observe(mapActions, {
+    childList: true, characterData: true, subtree: true,
+  });
+  document.fonts?.ready.then(fitMapActions);
   new ResizeObserver(() => mapActions.parentElement.style.setProperty(
     "--map-actions-height", `${mapActions.offsetHeight}px`,
   )).observe(mapActions);
@@ -1425,45 +1552,50 @@ import {splitter} from './split-pane.js';
     "Desfent l’últim canvi…",
   ));
   ui.remove.addEventListener("click", () => {
+    if (ui.remove.disabled || !selectionSize()) return;
+    if (actions.isActive(ui["remove-action"]) && !ui["actions-panel"].hidden) {
+      actions.close();
+      return;
+    }
     ui["remove-form"].reset();
-    ui["remove-other-text"].disabled = true;
+    ui["remove-other-field"].hidden = ui["remove-other-text"].disabled = true;
     ui["remove-error"].textContent = "";
-    ui["remove-title"].textContent = selectionSize() === 1
-      ? "Descarta la màscara"
-      : `Descarta ${selectionSize()} màscares`;
-    ui["remove-dialog"].showModal();
-    ui["remove-form"].querySelector('input[name="removal-reason"]').focus();
+    const targets = selectedItems();
+    ui["remove-target"].textContent = targets.length === 1
+      ? itemId(targets[0])
+      : `${targets.length} captures seleccionades`;
+    actions.open(ui["remove-action"], ui.remove, {
+      focus: ui["remove-form"].querySelector('input[name="removal-reason"]:checked'),
+      onClose: () => { removeTargets = []; },
+    });
+    removeTargets = targets;
   });
-  ui["remove-other-toggle"].addEventListener("change", () => {
+  ui["remove-form"].addEventListener("change", event => {
+    if (event.target.name !== "removal-reason") return;
     const enabled = ui["remove-other-toggle"].checked;
-    ui["remove-other-text"].disabled = !enabled;
+    ui["remove-other-field"].hidden = ui["remove-other-text"].disabled = !enabled;
+    ui["remove-error"].textContent = "";
     if (enabled) ui["remove-other-text"].focus();
     else ui["remove-other-text"].value = "";
   });
   ui["remove-cancel"].addEventListener("click", () => {
-    ui["remove-dialog"].close();
+    actions.close();
   });
   ui["remove-form"].addEventListener("submit", (event) => {
     event.preventDefault();
-    const reasons = [...ui["remove-form"].querySelectorAll(
-      'input[name="removal-reason"]:checked',
-    )].map((input) => input.value);
-    if (!reasons.length) {
-      ui["remove-error"].textContent = "Selecciona almenys un motiu.";
-      return;
-    }
+    if (!removeTargets.length || ui.remove.disabled || !sameRemovalSelection()) return;
+    const reason = new FormData(ui["remove-form"]).get("removal-reason");
+    if (!reason) return;
     const otherReason = ui["remove-other-text"].value.trim();
-    if (reasons.includes("other") && !otherReason) {
+    if (reason === "other" && !otherReason) {
       ui["remove-error"].textContent = "Descriu l’altre motiu.";
       ui["remove-other-text"].focus();
       return;
     }
-    const storedReasons = reasons
-      .filter((reason) => reason !== "other")
-      .concat(reasons.includes("other") ? [`other: ${otherReason}`] : []);
-    ui["remove-dialog"].close();
+    const targets = removeTargets;
+    actions.close();
     guarded(
-      () => mutate("remove", { reason: storedReasons.join("; ") }),
+      () => mutate("remove", { reason: reason === "other" ? `other: ${otherReason}` : reason }, targets),
       "Desant el descart al GeoPackage…",
     );
   });
@@ -1503,65 +1635,219 @@ import {splitter} from './split-pane.js';
   });
 
   function stopGeometryEdit() {
-    editingLayers.forEach((layer) => layer.pm.disable());
+    if (drawingDraft) map.pm.disableDraw("Polygon");
+    drawingDraft = false;
+    pauseGeometryInput();
+    for (const layer of editingLayers) {
+      layer.off(vertexEvents, startGeometryPreview);
+      if (mode === "create") map.removeLayer(layer);
+    }
     editingLayers = [];
+    draftReference = null;
+    simplifyBase = undefined;
+    resetRotation();
     originalGeometryById.clear();
     mode = null;
+    if (actions.isActive(ui["geometry-action"])) actions.close(false);
   }
 
   function cancelGeometry() {
-    if (mode === "draw") {
-      map.pm.disableDraw("Polygon");
-      mode = null;
-      updateButtons();
-    } else if (mode === "edit") {
-      stopGeometryEdit();
-      rebuildCollectionLayer();
-      render();
+    if (!mode) return;
+    const wasEditing = mode === "edit";
+    stopGeometryEdit();
+    if (wasEditing) rebuildCollectionLayer();
+    render();
+  }
+
+  function showGeometryHint() {
+    ui["geometry-hint"].textContent = drawingDraft
+      ? "Marca els vèrtexs al mapa i tanca el polígon per previsualitzar-lo."
+      : geometryInput === "handles"
+      ? `Arrossega el centre per moure i les cantonades per ${handlesRotating ? "girar" : "canviar la mida"}. Doble clic al centre per alternar.`
+      : "Arrossega els vèrtexs al mapa. Els canvis s’apliquen quan els deses.";
+  }
+
+  function pauseGeometryInput() {
+    transformHandles.hide();
+    editingLayers.forEach(layer => layer.pm.disable());
+  }
+
+  function resumeGeometryInput() {
+    if (drawingDraft) return;
+    if (geometryInput === "handles" && editingLayers.length === 1) {
+      transformHandles.show(editingLayers[0]);
+    } else {
+      editingLayers.forEach(layer => layer.pm.enable(geometryOptions));
     }
   }
 
-  async function previewGeometry(operation) {
-    if (busy || mode !== "edit" || editingLayers.length !== 1) return;
+  function setGeometryInput(value) {
+    pauseGeometryInput();
+    geometryInput = value;
+    ui["geometry-vertices"].setAttribute("aria-pressed", String(value === "vertices"));
+    ui["geometry-handles"].setAttribute("aria-pressed", String(value === "handles"));
+    resumeGeometryInput();
+    showGeometryHint();
+    updateButtons();
+  }
+
+  function openGeometryPanel(trigger) {
+    const creating = mode === "create";
+    ui["geometry-title"].textContent = creating ? "Crea una captura" : "Ajusta la captura";
+    ui["geometry-subtitle"].textContent = creating ? "(màscara manual)" : "(edició de geometria)";
+    actions.open(ui["geometry-action"], trigger, {
+      onClose: explicit => { if (explicit && !busy) cancelGeometry(); },
+      onEscape: () => {
+        if (!drawingDraft) return false;
+        endDraftDrawing();
+        return true;
+      },
+    });
+  }
+
+  function geometryPreviewRequest(geometry, operation, options = {}) {
+    return request(workspaceApi(`/collections/${encodeURIComponent(collectionId())}/geometry-preview`), {
+      method: "POST",
+      body: JSON.stringify({geometry, operation, ...options}),
+    });
+  }
+
+  function setVertexRange(minimum, maximum, preferred) {
+    const value = Math.max(minimum, Math.min(maximum, preferred));
+    for (const control of [ui["vertex-slider"], ui["vertex-limit"]]) {
+      control.min = minimum;
+      control.max = maximum;
+      control.value = value;
+    }
+    ui["vertex-range"].textContent = minimum === maximum ? `${maximum} vèrtexs` : `${minimum}–${maximum} vèrtexs`;
+  }
+
+  function resetSimplification() {
+    if (editingLayers.length !== 1) return;
+    const base = editingLayers[0].toGeoJSON(false).geometry;
+    simplifyBase = base;
+    const polygons = base.type === "MultiPolygon" ? base.coordinates : [base.coordinates];
+    const rings = polygons.flat();
+    setVertexRange(rings.length * 3, rings.reduce((total, ring) => total + ring.length - 1, 0), 8);
+    geometryPreviewRequest(base, "limits").then(({minimum_vertices, vertices}) => {
+      if (simplifyBase === base) setVertexRange(minimum_vertices, vertices, ui["vertex-limit"].valueAsNumber || 8);
+    }).catch(() => { /* Keep the topology-based bounds if the exact limits cannot be read. */ });
+  }
+
+  const rotation = ui["rotation-angle"];
+  function showAngle(angle) {
+    rotation.value = angle;
+    ui["rotation-dial"].style.setProperty("--angle", `${angle}deg`);
+    ui["rotation-value"].textContent = `${angle}°`;
+  }
+
+  function resetRotation() {
+    rotationBase = undefined;
+    rotationApplied = 0;
+    showAngle(0);
+  }
+
+  function startGeometryPreview() {
+    resetRotation();
+    resetSimplification();
+  }
+
+  async function previewGeometry(operation, options = {}) {
+    if (busy || drawingDraft || transformHandles.dragging || editingLayers.length !== 1) return;
     const [layer] = editingLayers;
     const before = layer.toGeoJSON(false).geometry;
     ui["geometry-feedback"].textContent = "";
     setBusy(true, "Calculant el contorn…");
-    layer.pm.disable();
+    pauseGeometryInput();
     try {
-      const {geometry, vertices} = await request(
-        workspaceApi(`/collections/${encodeURIComponent(collectionId())}/geometry-preview`),
-        {
-          method: "POST",
-          body: JSON.stringify({
-            geometry: before, operation, maximum_vertices: ui["vertex-limit"].valueAsNumber,
-          }),
-        },
-      );
+      let base = before;
+      if (operation === "simplify") base = simplifyBase || before;
+      if (operation === "rotate") base = rotationBase ??= before;
+      const {geometry, vertices} = await geometryPreviewRequest(base, operation, options);
       if (JSON.stringify(geometry) !== JSON.stringify(before)) {
         const depth = geometry.type === "MultiPolygon" ? 2 : 1;
         layer.setLatLngs(L.GeoJSON.coordsToLatLngs(geometry.coordinates, depth));
       }
       ui["geometry-feedback"].textContent = `${vertices} vèrtexs · previsualització sense desar`;
+      if (operation === "rotate") rotationApplied = options.angle;
+      else resetRotation();
+      if (operation !== "simplify") resetSimplification();
     } catch (error) {
+      if (operation === "rotate") showAngle(rotationApplied);
       ui["geometry-feedback"].textContent = error.message;
     } finally {
-      layer.pm.enable({ allowSelfIntersection: false });
+      resumeGeometryInput();
       hideBusy();
     }
   }
 
   ui["geometry-tools"].addEventListener("submit", (event) => {
     event.preventDefault();
-    previewGeometry("simplify");
+    simplify();
+  });
+  function simplify() {
+    const limit = ui["vertex-limit"];
+    if (limit.reportValidity()) previewGeometry("simplify", {maximum_vertices: limit.valueAsNumber});
+  }
+  ui["vertex-slider"].addEventListener("input", () => {
+    ui["vertex-limit"].value = ui["vertex-slider"].value;
+  });
+  ui["vertex-slider"].addEventListener("change", simplify);
+  ui["vertex-limit"].addEventListener("input", () => {
+    if (ui["vertex-limit"].validity.valid) ui["vertex-slider"].value = ui["vertex-limit"].value;
   });
   ui["rectangle-geometry"].addEventListener("click", () => previewGeometry("rectangle"));
+  ui["l-geometry"].addEventListener("click", () => previewGeometry("l_shape"));
+  ui["mirror-geometry"].addEventListener("click", () => previewGeometry("mirror"));
+  ui["triangle-geometry"].addEventListener("change", (event) => {
+    const operation = event.target.value;
+    event.target.value = "";
+    if (operation) previewGeometry(operation);
+  });
+  ui["geometry-vertices"].addEventListener("click", () => setGeometryInput("vertices"));
+  ui["geometry-handles"].addEventListener("click", () => setGeometryInput("handles"));
+  ui["geometry-handle-rotate"].addEventListener("click", () => transformHandles.setRotationMode(!handlesRotating));
+  for (const [id, sign] of [["grow-geometry", 1], ["shrink-geometry", -1]]) {
+    ui[id].addEventListener("click", () => {
+      const pixels = ui["buffer-pixels"];
+      if (pixels.reportValidity()) previewGeometry("buffer", {pixels: pixels.valueAsNumber * sign});
+    });
+  }
+  function angleAtPointer(event) {
+    const {left, top, width, height} = rotation.getBoundingClientRect();
+    const x = event.clientX - left - width / 2;
+    const y = event.clientY - top - height / 2;
+    const angle = Math.atan2(x, -y) * 180 / Math.PI;
+    showAngle((Math.round(angle) + 360) % 360);
+  }
+  rotation.addEventListener("pointerdown", (event) => {
+    if (event.button !== 0 || rotation.matches(":disabled")) return;
+    event.preventDefault();
+    rotation.focus();
+    rotation.setPointerCapture(event.pointerId);
+    angleAtPointer(event);
+  });
+  rotation.addEventListener("pointermove", (event) => {
+    if (rotation.hasPointerCapture(event.pointerId)) angleAtPointer(event);
+  });
+  rotation.addEventListener("pointerup", (event) => {
+    if (!rotation.hasPointerCapture(event.pointerId)) return;
+    rotation.releasePointerCapture(event.pointerId);
+    previewGeometry("rotate", {angle: rotation.valueAsNumber});
+  });
+  rotation.addEventListener("pointercancel", () => showAngle(rotationApplied));
+  rotation.addEventListener("input", () => showAngle(rotation.valueAsNumber));
+  rotation.addEventListener("change", () => previewGeometry("rotate", {angle: rotation.valueAsNumber}));
   ui["cancel-geometry"].addEventListener("click", () => {
+    const trigger = mode === "create" ? ui.draw : ui.edit;
     cancelGeometry();
-    ui.edit.focus();
+    trigger.focus();
   });
   ui.edit.addEventListener("click", () => {
+    if (ui.edit.disabled || !collectionLayer || !selectionSize()) return;
     if (mode !== "edit") {
+      hideMaskInfo();
+      map.closePopup();
       if (!map.hasLayer(reviewDisplayGroup)) reviewDisplayGroup.addTo(map);
       mode = "edit";
       editingLayers = [];
@@ -1575,23 +1861,32 @@ import {splitter} from './split-pane.js';
           layerItemId,
           JSON.stringify(layer.toGeoJSON(false).geometry),
         );
-        layer.pm.enable({ allowSelfIntersection: false });
+        layer.on(vertexEvents, startGeometryPreview);
       });
-      updateButtons();
+      transformHandles.setRotationMode(false);
+      setGeometryInput("vertices");
+      startGeometryPreview();
+    }
+    openGeometryPanel(ui.edit);
+  });
+
+  function saveGeometry(accept) {
+    if (busy || drawingDraft || transformHandles.dragging || !editingLayers.length || accept && managedReview()) return;
+    if (mode === "create") {
+      saveDraft(accept);
       return;
     }
     guarded(async () => {
       const edits = editingLayers.flatMap((layer) => {
         const layerItemId = itemId(layer.feature);
         const geometry = layer.toGeoJSON(false).geometry;
-        if (JSON.stringify(geometry) === originalGeometryById.get(layerItemId)) {
-          return [];
-        }
+        const changed = JSON.stringify(geometry) !== originalGeometryById.get(layerItemId);
+        if (!changed && !accept) return [];
         const item = allItems.find((candidate) => itemId(candidate) === layerItemId);
         return [{
           item_id: layerItemId,
           version: metadata(item)._review_version,
-          geometry,
+          ...(changed ? {geometry} : {}),
         }];
       });
       if (!edits.length) {
@@ -1599,7 +1894,7 @@ import {splitter} from './split-pane.js';
         render();
         return;
       }
-      editingLayers.forEach((layer) => layer.pm.disable());
+      pauseGeometryInput();
       let document;
       try {
         document = await request(
@@ -1608,13 +1903,11 @@ import {splitter} from './split-pane.js';
           ),
           {
             method: "PUT",
-            body: JSON.stringify({ items: edits, crs: "EPSG:4326" }),
+            body: JSON.stringify({ items: edits, crs: "EPSG:4326", accept }),
           },
         );
       } catch (error) {
-        editingLayers.forEach((layer) => {
-          layer.pm.enable({ allowSelfIntersection: false });
-        });
+        resumeGeometryInput();
         throw error;
       }
       const activeId = itemId(current());
@@ -1626,57 +1919,122 @@ import {splitter} from './split-pane.js';
       } else {
         (document.features || []).forEach(replaceItem);
         applyFilters({ preferredItemId: activeId });
+        if (accept && location.pathname === "/review") window.SalabretFlow.refresh();
       }
-    }, managedReview()
+      ui.edit.focus({preventScroll: true});
+    }, accept ? "Desant i acceptant la captura…"
+      : managedReview()
       ? "Desant la proposta geomètrica al GeoPackage…"
       : "Desant la geometria al GeoPackage…");
-  });
+  }
+
+  ui["save-geometry"].addEventListener("click", () => saveGeometry(false));
+  ui["accept-geometry"].addEventListener("click", () => saveGeometry(true));
+
+  function replaceDraft(latlngs) {
+    pauseGeometryInput();
+    for (const layer of editingLayers) {
+      layer.off(vertexEvents, startGeometryPreview);
+      map.removeLayer(layer);
+    }
+    const draft = L.polygon(latlngs, draftStyle).addTo(map);
+    draft.on(vertexEvents, startGeometryPreview);
+    editingLayers = [draft];
+    transformHandles.setRotationMode(false);
+    setGeometryInput("handles");
+    startGeometryPreview();
+    ui["geometry-feedback"].textContent = "Contorn provisional · encara no s’ha desat";
+  }
 
   ui.draw.addEventListener("click", () => {
-    if (mode === "draw") {
-      cancelGeometry();
-    } else {
-      mode = "draw";
-      map.pm.enableDraw("Polygon", { allowSelfIntersection: false });
+    if (ui.draw.disabled) return;
+    const fresh = mode !== "create";
+    if (fresh) {
+      hideMaskInfo();
+      map.closePopup();
+      mode = "create";
+      draftReference = current();
     }
+    const center = map.getCenter();
+    openGeometryPanel(ui.draw);
+    if (!fresh) return;
+    map.invalidateSize({pan: false});
+    map.panTo(center, {animate: false});
+    replaceDraft(hexagonInView(L, map));
+  });
+
+  function endDraftDrawing() {
+    drawingDraft = false;
+    map.pm.disableDraw("Polygon");
+    editingLayers[0].addTo(map);
+    resumeGeometryInput();
+    showGeometryHint();
+    updateButtons();
+  }
+
+  ui["geometry-freehand"].addEventListener("click", () => {
+    if (drawingDraft) {
+      endDraftDrawing();
+      return;
+    }
+    drawingDraft = true;
+    pauseGeometryInput();
+    map.removeLayer(editingLayers[0]);
+    map.pm.enableDraw("Polygon", {...geometryOptions, pathOptions: draftStyle});
+    showGeometryHint();
     updateButtons();
   });
 
-  map.on("pm:create", (event) => guarded(async () => {
+  map.on("pm:create", event => {
+    if (!drawingDraft || mode !== "create") return;
+    const latlngs = event.layer.getLatLngs();
+    drawingDraft = false;
     map.pm.disableDraw("Polygon");
-    mode = null;
-    const geometry = event.layer.toGeoJSON().geometry;
     map.removeLayer(event.layer);
-    const reference = metadata(current());
-    const created = await request(workspaceApi(
-      `/collections/${encodeURIComponent(collectionId())}/items/manual`,
-    ), {
-      method: "POST",
-      body: JSON.stringify({
-        geometry,
-        crs: "EPSG:4326",
-        properties: {
-          source_sample_ids: sampleIdsFor(current()),
-          source_chip_refs: Array.isArray(reference.source_chip_refs)
-            ? reference.source_chip_refs
-            : [],
-          created_from_review_item_id: reference._review_item_id,
-        },
-      }),
-    });
-    await loadItems(
-      managedReview()
-        ? reference._review_item_id
-        : metadata(created)._review_item_id,
-      { fitRoi: false, resetHistory: false },
-    );
-    if (managedReview()) {
-      await loadGeometryProposals();
-      setMessage("Proposta de màscara nova desada per a la consolidació posterior.");
-    }
-  }, managedReview()
-    ? "Desant la proposta de màscara nova…"
-    : "Creant la nova geometria al GeoPackage…"));
+    replaceDraft(latlngs);
+  });
+
+  async function saveDraft(accept) {
+    await guarded(async () => {
+      const geometry = editingLayers[0].toGeoJSON(false).geometry;
+      const reference = metadata(draftReference);
+      pauseGeometryInput();
+      let created;
+      try {
+        created = await request(workspaceApi(
+          `/collections/${encodeURIComponent(collectionId())}/items/manual`,
+        ), {
+          method: "POST",
+          body: JSON.stringify({
+            geometry, accept, crs: "EPSG:4326",
+            properties: {
+              source_sample_ids: sampleIdsFor(draftReference),
+              source_chip_refs: Array.isArray(reference.source_chip_refs) ? reference.source_chip_refs : [],
+              created_from_review_item_id: reference._review_item_id,
+            },
+          }),
+        });
+      } catch (error) {
+        resumeGeometryInput();
+        throw error;
+      }
+      stopGeometryEdit();
+      if (!managedReview() && !matchesFilters(created)) {
+        for (const id of ["status-filter", "model-filter", "grade-filter"]) ui[id].value = "all";
+      }
+      await loadItems(
+        managedReview() ? reference._review_item_id : metadata(created)._review_item_id,
+        { fitRoi: false, resetHistory: false },
+      );
+      if (managedReview()) {
+        await loadGeometryProposals();
+        setMessage("Proposta de màscara nova desada per a la consolidació posterior.");
+      } else if (accept && location.pathname === "/review") {
+        window.SalabretFlow.refresh();
+      }
+    }, managedReview() ? "Desant la proposta de màscara nova…" : "Desant la captura nova al GeoPackage…");
+    if (!mode) ui.draw.focus({preventScroll: true});
+  }
 
   ui["fit-roi"].addEventListener("click", () => {
     if (!currentRoiBounds) return;
@@ -1693,13 +2051,15 @@ import {splitter} from './split-pane.js';
 
   ui["fit-current"].addEventListener("click", () => {
     const item = current();
-    if (!item) return;
+    if (!item && !editingLayers.length) return;
     const bounds = L.latLngBounds();
-    collectionLayer?.eachLayer((layer) => {
-      if (selectedItemIds.has(itemId(layer.feature))) {
-        bounds.extend(layer.getBounds());
-      }
-    });
+    if (editingLayers.length) {
+      editingLayers.forEach(layer => bounds.extend(layer.getBounds()));
+    } else {
+      collectionLayer?.eachLayer((layer) => {
+        if (selectedItemIds.has(itemId(layer.feature))) bounds.extend(layer.getBounds());
+      });
+    }
     if (!bounds.isValid()) bounds.extend(L.geoJSON(item).getBounds());
     if (bounds.isValid()) {
       viewPreset = "current";
@@ -1858,7 +2218,7 @@ import {splitter} from './split-pane.js';
     await configureImagery();
     await loadWorkflowSummary();
     await loadItems();
-  }));
+  }, "Carregant la col·lecció…"));
   [ui["status-filter"], ui["model-filter"], ui["grade-filter"]].forEach((filter) => {
     filter.addEventListener("change", () => {
       const selectedId = metadata(current())._review_item_id;
@@ -1866,14 +2226,29 @@ import {splitter} from './split-pane.js';
       renderGeometryProposals();
     });
   });
-  [ui["work-tab"], ui["metadata-tab"]].forEach((tab) => {
+  tabs.forEach((tab) => {
     tab.addEventListener("click", () => {
-      [ui["work-tab"], ui["metadata-tab"]].forEach((candidate) => {
+      tabs.forEach((candidate) => {
         const selected = candidate === tab;
         candidate.setAttribute("aria-selected", String(selected));
+        candidate.tabIndex = selected ? 0 : -1;
         ui[candidate.getAttribute("aria-controls")].hidden = !selected;
       });
       if (tab === ui["metadata-tab"]) renderMaskEvidence(ui["mask-evidence"], current());
+    });
+    tab.addEventListener("keydown", (event) => {
+      const available = tabs.filter(candidate => !candidate.disabled);
+      const index = available.indexOf(tab);
+      const next = {
+        ArrowLeft: available.at(index - 1),
+        ArrowRight: available[(index + 1) % available.length],
+        Home: available[0],
+        End: available.at(-1),
+      }[event.key];
+      if (!next) return;
+      event.preventDefault();
+      next.click();
+      next.focus();
     });
   });
 
@@ -1897,10 +2272,16 @@ import {splitter} from './split-pane.js';
   });
 
   document.addEventListener("keydown", (event) => {
-    if (document.querySelector('dialog[open], .guide-drawer:popover-open')) return;
+    if (event.defaultPrevented || document.querySelector('dialog[open]')) return;
+    if (event.key === "Escape" && removeTargets.length && !ui["actions-panel"].hidden) {
+      event.preventDefault();
+      actions.close();
+      return;
+    }
     if (event.key === "Escape" && mode !== null && !busy) {
       event.preventDefault();
-      cancelGeometry();
+      if (drawingDraft) endDraftDrawing();
+      else cancelGeometry();
       return;
     }
     const target = event.target;
@@ -1910,7 +2291,7 @@ import {splitter} from './split-pane.js';
       updateButtons();
       return;
     }
-    if (typing || mode !== null || busy) return;
+    if (typing || target.closest("#actions-panel") || mode !== null || busy) return;
     if (event.key === "Enter" && target.closest("a, button, summary")) return;
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z") {
       event.preventDefault();
@@ -1949,6 +2330,7 @@ import {splitter} from './split-pane.js';
     updateButtons();
   });
 
+  updateButtons();
   guarded(async () => {
     const unified = window.location.pathname === "/review";
     const parameters = new URLSearchParams(window.location.search);
@@ -1956,7 +2338,7 @@ import {splitter} from './split-pane.js';
     const requestedWorkspace = parameters.get("workspace");
     if (unified) {
       const state = await window.reviewFlowReady;
-      if (!state?.review) { setMessage('No es pot obrir aquesta revisió. Torna a la calada.'); return; }
+      if (!state?.review) { setMessage('No es pot obrir aquesta revisió. Torna a Eixides.'); return; }
       workspaceGroups = [{key:state.project, label:state.project_name, workspaces:[{workspace_id:state.workspace_id}]}];
       ui['workbench-navigation'].hidden = false;
     } else {
@@ -1987,7 +2369,7 @@ import {splitter} from './split-pane.js';
     activeWorkspace = activeGroup?.workspaces[0] || null;
     if (!activeWorkspace) {
       setMessage(unified
-        ? "Aquest projecte està configurat però encara no té cap resultat revisable. Executa la configuració del projecte."
+        ? "La campanya encara no té cap resultat revisable. Prepara i executa una eixida."
         : "No s’ha trobat cap paquet de revisió GPKG.");
       render();
       return;

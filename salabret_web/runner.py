@@ -80,7 +80,7 @@ class JobRunner:
             self.store.report(
                 job.job_id,
                 "pipeline",
-                message="Iniciant la preparació de la calada",
+                message="Iniciant la preparació de l’eixida",
             )
             thread = threading.Thread(
                 target=self._wait,

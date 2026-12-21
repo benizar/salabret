@@ -8,7 +8,6 @@ import {samplePresenter} from './panels/sample.js';
 import {runOptions} from './panels/run-options.js';
 import {modelControls} from './panels/model-controls.js';
 import {vectorSourceSummary} from './panels/vector-source.mjs';
-import {projectTeamEditor} from './panels/project-team.js';
 import {projectLibrary} from './panels/project-library.mjs';
 import {activityPanel} from './panels/activity.js';
 import {loadMessages} from '/static/i18n.mjs';
@@ -99,20 +98,22 @@ const messages = await loadMessages(new URL('./locales/',import.meta.url));
     readLog:id => request(`/api/control/jobs/${id}/log`),
     cancelJob:async id => {await request(`/api/control/jobs/${id}/cancel`, {method:'POST'}); await refreshData({preserveForm:true});},
   });
-  const team = projectTeamEditor(byId('team-editor'), messages.team, markDirty);
   const showActivity = activityPanel(request,messages.activity);
   let peopleTicket = 0;
   function refreshPeople() {
     const slug = selectedSlug || '', ticket = ++peopleTicket;
-    function offer(names,participants) {
-      team.suggest(names,participants);
+    function offer(names) {
       byId('launch-team').replaceChildren(...names.map(name=>new Option(name,name)));
     }
-    offer(projectContainer()?.team || [],[]);
-    window.SalabretFlow.people(slug).then(({names,participants}) => {
-      if (ticket === peopleTicket && slug === (selectedSlug || '')) offer(names,participants);
+    offer(projectContainer()?.team || []);
+    window.SalabretFlow.people(slug).then(({names}) => {
+      if (ticket === peopleTicket && slug === (selectedSlug || '')) offer(names);
     }).catch(() => {}); // Free text and the saved roster work without suggestions.
   }
+  window.addEventListener('salabret:people-changed', () => {
+    refreshPeople();
+    refreshData({preserveForm: true}).catch(() => {});
+  });
   const inspectionTokens = { seeds: 0, context: 0, imagery: 0 };
 
   const checkLabels = {
@@ -489,7 +490,7 @@ const messages = await loadMessages(new URL('./locales/',import.meta.url));
     clearLayerOptions("context");
     setContextFieldOptions([], { preserve: false });
     ui.form.reset();
-    fieldValue('draft_plan_name', `Calada ${nextPlanId().split('-')[1]}`);
+    fieldValue('draft_plan_name', `Eixida ${nextPlanId().split('-')[1]}`);
     fieldValue("slug", project.slug);
     ui.form.elements.slug.disabled = true;
     const owner = projectContainer() || project;
@@ -622,7 +623,6 @@ const messages = await loadMessages(new URL('./locales/',import.meta.url));
       input.checked = (project.model_roles?.proposal || []).includes(input.dataset.proposalModel);
     });
     setParameterValues(project);
-    team.load(owner.team);
     refreshPeople();
     runControls.load(project.run);
     byId("seed-dataset-summary").textContent = "Explora un fitxer per descobrir capes i camps.";
@@ -669,7 +669,6 @@ const messages = await loadMessages(new URL('./locales/',import.meta.url));
     for (const [input, initial] of initialHiddenFields) input.value = initial;
     regionPicker.setRaster(null);
     regionPicker.set(null, '');
-    team.load([]);
     refreshPeople();
     ui.form.elements.slug.disabled = false;
     setParameterValues(null);
@@ -679,7 +678,7 @@ const messages = await loadMessages(new URL('./locales/',import.meta.url));
     byId("seed-dataset-summary").textContent = "Explora un fitxer per descobrir capes i camps.";
     byId("context-dataset-summary").textContent = "La font es consulta dins del context de cada mostra més el buffer.";
     byId("legacy-context-summary").hidden = true;
-    ui.message.textContent = 'Tria les fonts i desa el projecte per passar a Calada.';
+    ui.message.textContent = 'Tria les fonts i desa la campanya per passar a Eixides.';
     setConditionalFields();
     updateChipDimensions();
     renderProjects();
@@ -694,7 +693,7 @@ const messages = await loadMessages(new URL('./locales/',import.meta.url));
       const preset = await request('/api/control/startup-draft');
       if (!untouched()) return;
       if (!preset) {
-        ui.message.textContent = 'Tria les fonts del projecte o connecta el disc de dades i torna a obrir aquesta vista.';
+        ui.message.textContent = 'Tria les fonts de la campanya o connecta el disc de dades i torna a obrir aquesta vista.';
         return;
       }
       let slug = preset.slug;
@@ -715,7 +714,7 @@ const messages = await loadMessages(new URL('./locales/',import.meta.url));
       preloadedDraft = true;
       starterSlug = preset.slug;
       ui.message.textContent = preset.fallback ? 'El primer conjunt no està disponible. Revisa les dades de reserva abans de validar.'
-        : 'Revisa les fonts i desa el projecte per preparar el primer pla.';
+        : 'Revisa les fonts i desa la campanya per preparar la primera eixida.';
       setConditionalFields(); updateEditorState();
     } catch (error) {
       if (untouched()) {
@@ -813,7 +812,7 @@ const messages = await loadMessages(new URL('./locales/',import.meta.url));
     const payload = {...resourceConfig('seed_sources'), ...resourceConfig('imagery_sources'), ...resourceConfig('context_sources'),
       slug:selectedSlug || ui.form.elements.slug.value, name:ui.form.elements.name.value, description:ui.form.elements.description.value,
       starter:starterSlug, raster_retention:ui.form.elements.raster_retention.value,
-      team:segmentLogic.normalizeOperators(team.draft()), input_metadata:inputMetadata, building_source:'disabled'};
+       input_metadata:inputMetadata, building_source:'disabled'};
     for (const [valid, message, id] of [
       [/\.(gpkg|geojson)$/i.test(payload.source_path) && payload.source_layer, 'Carrega les llavors de Pantena i tria la capa de punts.', 'browse-seeds'],
       [payload.imagery_type === 'geotiff_collection' && payload.imagery_folders?.length && payload.imagery_folders.every(v => /\.vrt$/i.test(v)), 'Carrega el mosaic VRT local de Pantena.', 'browse-imagery'],
@@ -895,7 +894,7 @@ const messages = await loadMessages(new URL('./locales/',import.meta.url));
     const config = resourceConfig(kind), metadata = inputMetadata[kind] || {};
     byId("resource-detail-kind").textContent = resourceKindLabels[kind];
     byId("resource-detail-title").textContent = resourceLabel(kind);
-    byId("resource-detail-description").textContent = metadata.manifest ? 'Metadades de Pantena i de la capçalera del fitxer.' : 'Metadades locals desades al projecte.';
+    byId("resource-detail-description").textContent = metadata.manifest ? 'Metadades de Pantena i de la capçalera del fitxer.' : 'Metadades locals desades a la campanya.';
     const labels = {...resourceFieldDefinitions[kind]};
     Object.assign(labels,{id:'Paquet de Pantena', manifest:'Manifest', provider:'Proveïdor', year:'Any', layer:'Capa',
       width:'Amplada (px)',height:'Alçada (px)',bands:'Bandes',dependencies:'Fitxers (VRT inclòs)',feature_count:'Geometries',
@@ -933,7 +932,7 @@ const messages = await loadMessages(new URL('./locales/',import.meta.url));
 
   function renderProjects() {
     const title = editorMode === 'create' || selectedProject()
-      ? ui.form.elements.name.value.trim() || (editorMode === 'create' ? 'Projecte nou' : selectedProject().name || selectedSlug)
+      ? ui.form.elements.name.value.trim() || (editorMode === 'create' ? 'Campanya nova' : selectedProject().name || selectedSlug)
       : '';
     const unsaved = projectPage && (dirty || editorMode === 'create');
     const target = byId('status-project-name');
@@ -942,7 +941,7 @@ const messages = await loadMessages(new URL('./locales/',import.meta.url));
       target.textContent = label;
       target.title = target.ariaLabel = title ? `${title} · ${unsaved ? 'pendent de desar' : 'desat'}` : '';
     }
-    byId('status-calada-name').textContent = projectPage ? '' : `${freshPlan ? ui.form.elements.draft_plan_name.value || 'Nou pla' : savedPlan()?.calada_name || ''}${freshPlan || dirty ? ' *' : ''}`;
+    byId('status-calada-name').textContent = projectPage ? '' : `${freshPlan ? ui.form.elements.draft_plan_name.value || 'Nova eixida' : savedPlan()?.calada_name || ''}${freshPlan || dirty ? ' *' : ''}`;
     document.title = ['Salabret', label, byId('status-calada-name').textContent].filter(Boolean).join(' · ');
   }
   const openLibrary = projectLibrary(byId('project-picker'), messages.library,
@@ -953,13 +952,14 @@ const messages = await loadMessages(new URL('./locales/',import.meta.url));
     const navPlan = savedPlan();
     const activeDraft = freshPlan || returnToDraft;
     const canCheck = navPlan?.execution?.reviewable && !activeDraft && !activeJob() && !dirty;
-    const reason = navPlan?.execution?.prepare_only ? 'Cal fer una calada amb inferència; aquesta només ha preparat imatges.'
-      : 'Cal acabar la inferència d’aquesta calada abans de passar a Revisió.';
+    const reason = navPlan?.execution?.prepare_only ? 'Cal fer una eixida amb inferència; aquesta només ha preparat imatges.'
+      : 'Cal acabar la inferència d’aquesta eixida abans de passar a Revisió.';
     const params = new URLSearchParams(); if (projectContainer()) {
       params.set('project',selectedSlug); if (navPlan) params.set('calada',selectedCalada);
       if (activeDraft) params.set('draft','1');
     }
     window.SalabretFlow.set(canCheck ? params.toString() : '', reason, {
+      projectSlug: params.get('project') || '',
       projectUrl:'/projects' + (params.size ? '?' + params : ''),
       planUrl:projectContainer() && !(projectPage && dirty) ? '/segment?' + params : null,
     });
@@ -983,7 +983,7 @@ const messages = await loadMessages(new URL('./locales/',import.meta.url));
     select.disabled = runOptions.length < 2 || savingPlan;
     byId('new-calada').disabled = !project || freshPlan || projectBusy() || dirty || savingPlan;
     byId('draft-plan-name-field').hidden = !freshPlan;
-    byId('new-calada').title = dirty || !project ? 'Desa la configuració abans de crear una altra calada.' : 'Una execució nova dins del projecte obert';
+    byId('new-calada').title = dirty || !project ? 'Desa la configuració abans de crear una altra eixida.' : 'Una execució nova dins de la campanya oberta';
     const editing = Boolean(project) || editorMode === 'create';
     ui.empty.hidden = editing;
     ui.editor.hidden = !editing;
@@ -1002,7 +1002,7 @@ const messages = await loadMessages(new URL('./locales/',import.meta.url));
     });
     Object.keys(resourceControls).forEach(updateResourceControl);
     runControls.refresh(readOnly, catalog.devices?.cuda_available);
-    byId('imagery-binding-note').textContent = project?.imagery?.area_sources?.length ? 'Còpia de zona: només hi ha cobertura a les peces incloses. Per buscar fora de la zona cal obrir el projecte amb el mosaic original.'
+    byId('imagery-binding-note').textContent = project?.imagery?.area_sources?.length ? 'Còpia de zona: només hi ha cobertura a les peces incloses. Per buscar fora de la zona cal obrir la campanya amb el mosaic original.'
       : readOnly ? 'Fonts compartides amb els plans desats.' : 'Tria les fonts que compartiran tots els plans. Pots modificar-les fins que deses el primer pla.';
     if (editorMode === "edit") ui.form.elements.slug.disabled = true;
     if (!projectPage) {
@@ -1012,7 +1012,7 @@ const messages = await loadMessages(new URL('./locales/',import.meta.url));
     const saving = ui.save.getAttribute('aria-busy') === 'true';
     for (const id of ['new-project','import-project','open-projects','duplicate-project','request-delete']) byId(id).disabled = saving;
     byId('request-delete').disabled = !projectPage || !owner || saving || projectBusy() || Boolean(owner.data_locked);
-    byId('request-delete').title = byId('request-delete').disabled ? 'No es pot eliminar un projecte amb plans, resultats o en execució.' : 'Elimina el projecte';
+    byId('request-delete').title = byId('request-delete').disabled ? 'No es pot eliminar una campanya amb eixides, resultats o en execució.' : 'Elimina la campanya';
     ui.validate.disabled = projectPage || readOnly || Boolean(active) || checking || saving;
     ui.save.disabled = readOnly || projectBusy() || checking || saving || (!dirty && !preloadedDraft && !freshPlan);
     if (projectPage) {
@@ -1020,13 +1020,13 @@ const messages = await loadMessages(new URL('./locales/',import.meta.url));
       byId('package-project').hidden = !owner;
       byId('package-project').disabled = saving || projectBusy();
       const saved = Boolean(owner) && !dirty && !saving;
-      const saveLabel = saving ? 'Desant…' : saved ? 'Projecte desat' : 'Desa projecte';
+      const saveLabel = saving ? 'Desant…' : saved ? 'Campanya desada' : 'Desa campanya';
       ui.save.querySelector('span').textContent = ui.save.title = saveLabel;
       ui.save.querySelector('use').setAttribute('href', `/static/workbench.svg#${saved ? 'validate' : 'save'}`);
       byId('project-lock-note').textContent = readOnly ? 'Les dades estan bloquejades perquè ja hi ha calades. Tria «Clona sense calades…» per modificar-les.'
-        : owner ? 'Pots modificar les dades fins que deses el primer pla de calada.' : 'Desa la identitat i les fonts abans de preparar una calada.';
+        : owner ? 'Pots modificar les dades fins que deses el primer pla d’eixida.' : 'Desa la identitat i les fonts abans de preparar una eixida.';
       byId('project-state').hidden = !readOnly;
-      byId('project-state').textContent = readOnly ? 'Projecte amb calades · només lectura' : '';
+      byId('project-state').textContent = readOnly ? 'Campanya amb eixides · només lectura' : '';
       updateToolNavigation(owner); return;
     }
     ui.execute.disabled = projectBusy()
@@ -1035,9 +1035,9 @@ const messages = await loadMessages(new URL('./locales/',import.meta.url));
       || dirty
       || !preflightReady
        || editorMode === "create";
-    byId('execute-hint').textContent = readOnly ? 'Calada tancada.' : active ? 'Execució en curs.' : !ui.execute.disabled ? 'Configuració validada i desada.'
+    byId('execute-hint').textContent = readOnly ? 'Eixida tancada.' : active ? 'Execució en curs.' : !ui.execute.disabled ? 'Configuració validada i desada.'
       : draftValidated ? 'Desa el pla per habilitar «Executa».' : 'Desa el pla i comprova’l abans d’executar.';
-    const stateLabel = active ? executionLabel(project) : readOnly ? 'Calada executada · només lectura'
+    const stateLabel = active ? executionLabel(project) : readOnly ? 'Eixida executada · només lectura'
       : checking ? 'Comprovant…' : saving ? 'Desant…' : ui.actions.dataset.validation === 'blocked' ? 'Cal corregir el pla'
       : draftValidated ? 'Esborrany comprovat' : freshPlan ? 'Pla sense desar' : dirty ? 'Canvis sense desar' : preflightReady ? 'A punt per executar' : 'Pla desat';
     if (byId('project-state').textContent !== stateLabel) byId('project-state').textContent = stateLabel;
@@ -1045,14 +1045,14 @@ const messages = await loadMessages(new URL('./locales/',import.meta.url));
     if (readOnly) {
       const failed = Object.entries(project.execution.model_results || {}).filter(([,v]) => v.status === 'failed');
       const failures = failed.map(([id]) => catalog.models.find(m => m.name === id)?.label || id);
-      ui.message.textContent = failures.length ? `No s’ha completat la inferència de ${failures.join(', ')}. Consulta Execució i tria «Nova calada» per tornar-ho a provar.`
+      ui.message.textContent = failures.length ? `No s’ha completat la inferència de ${failures.join(', ')}. Consulta Execució i tria «Nova eixida» per tornar-ho a provar.`
         : project.execution.prepare_only ? 'S’han preparat les imatges; no s’havia demanat inferència.'
         : project.execution.counts?.review_masks === 0 ? 'Els models han acabat sense proposar màscares amb aquests paràmetres.'
-        : 'Calada finalitzada. Pots consultar-la o crear una nova calada dins del projecte.';
-    } else if (active) ui.message.textContent = 'Calada en curs. Els paràmetres estan bloquejats.';
-    else if (projectBusy()) ui.message.textContent = 'Hi ha una altra calada en curs dins del projecte. Espera que acabe per executar aquesta.';
+        : 'Eixida finalitzada. Pots consultar-la o crear-ne una de nova dins de la campanya.';
+    } else if (active) ui.message.textContent = 'Eixida en curs. Els paràmetres estan bloquejats.';
+    else if (projectBusy()) ui.message.textContent = 'Hi ha una altra eixida en curs dins de la campanya. Espera que acabe per executar aquesta.';
     else if (!dirty && !preflightReady && latestJob()?.state === 'failed' && !ui.actions.dataset.validation) {
-      ui.message.textContent = 'La calada ha fallat. Consulta el registre a Execució i valida abans de tornar-ho a provar.';
+      ui.message.textContent = 'L’eixida ha fallat. Consulta el registre a Execució i valida abans de tornar-ho a provar.';
     }
     const evidence = [...ui.form.querySelectorAll('[data-evidence-model]')];
     byId('zero-shot-model-summary').textContent = `${evidence.length} disponibles · ${evidence.filter(input => input.checked).length} seleccionats`;
@@ -1097,7 +1097,7 @@ const messages = await loadMessages(new URL('./locales/',import.meta.url));
       const key = el.dataset.proposalModel || el.dataset.evidenceModel || (el.dataset.modelParameter && `${el.dataset.modelParameter}:${el.dataset.parameterName}`);
       if (key) models[key] = el.type === 'checkbox' ? el.checked : el.value;
     }
-    try { sessionStorage.setItem(draftKey(), JSON.stringify({values, models, projectTeam:team.draft(), inputMetadata, legacyAuxiliary, starterSlug,
+    try { sessionStorage.setItem(draftKey(), JSON.stringify({values, models, inputMetadata, legacyAuxiliary, starterSlug,
       hash:loadedHash})); } catch {}
   }
   function restoreDraft() {
@@ -1114,7 +1114,7 @@ const messages = await loadMessages(new URL('./locales/',import.meta.url));
       const key = el.dataset.proposalModel || el.dataset.evidenceModel || `${el.dataset.modelParameter}:${el.dataset.parameterName}`;
       if (Object.hasOwn(d.models,key)) { if (el.type === 'checkbox') el.checked = d.models[key]; else el.value = d.models[key]; }
     }
-    inputMetadata = d.inputMetadata; legacyAuxiliary = d.legacyAuxiliary; starterSlug = d.starterSlug || ''; team.load(d.projectTeam);
+    inputMetadata = d.inputMetadata; legacyAuxiliary = d.legacyAuxiliary; starterSlug = d.starterSlug || '';
     dirty = true; setConditionalFields(); updateChipDimensions(); updateEditorState();
     inspectConfiguredValue('seeds', d.values.source_path, d.values.source_layer);
     if (['local','extent_local'].includes(d.values.context_source_type)) inspectConfiguredValue('context', d.values.context_path, d.values.context_layer);
@@ -1125,7 +1125,7 @@ const messages = await loadMessages(new URL('./locales/',import.meta.url));
   byId('calada-select').onchange = async e => { if (!await selectProject(selectedSlug, e.target.value)) e.target.value = freshPlan ? '@draft' : selectedCalada; };
   byId('use-cpu').onclick = () => { fieldValue('device','cpu'); markDirty(); };
   byId('new-calada').onclick = () => {
-    byId('new-calada-form').elements.name.value = `Calada ${nextPlanId().split('-')[1]}`;
+    byId('new-calada-form').elements.name.value = `Eixida ${nextPlanId().split('-')[1]}`;
     byId('new-calada-source').textContent = `${projectContainer().name} · A partir de: ${selectedProject().calada_name}`;
     byId('new-calada-error').textContent = ''; byId('new-calada-dialog').showModal();
   };
@@ -1134,7 +1134,7 @@ const messages = await loadMessages(new URL('./locales/',import.meta.url));
     e.preventDefault(); const name = e.target.elements.name.value.trim(); if (!name) return;
     freshPlan = true; populateProject(selectedProject()); fieldValue('draft_plan_name',name);
     rememberProjectLocation(); markDirty(); byId('new-calada-dialog').close();
-    ui.message.textContent = 'Pla en esborrany. «Desa pla» el registrarà dins del projecte.';
+    ui.message.textContent = 'Pla en esborrany. «Desa pla» el registrarà dins de la campanya.';
   };
   byId('merge-pv-vocabulary').onclick = () => {
     const fv = catalog.vocabularies?.photovoltaic; if (!fv) return;
@@ -1210,7 +1210,7 @@ const messages = await loadMessages(new URL('./locales/',import.meta.url));
     const errors = checks.filter(c => c.status === 'error'), warnings = checks.filter(c => c.status === 'warning');
     const seeds = `${result.selected_seed_count} ${result.selected_seed_count === 1 ? 'llavor seleccionada' : 'llavors seleccionades'}`;
     const verdict = !result.ready ? `No es pot executar. Revisa: ${errors.map(c => checkLabels[c.name] || c.name).join(', ')}.`
-      : `${seeds}. ${draft ? 'Desa l’esborrany per poder executar-lo.' : 'Ja pots executar la calada.'}`;
+      : `${seeds}. ${draft ? 'Desa l’esborrany per poder executar-lo.' : 'Ja pots executar l’eixida.'}`;
     const notices = warnings.length ? ` · ${warnings.length} ${warnings.length === 1 ? 'avís' : 'avisos'}` : '';
     ui.actions.dataset.validation = result.ready ? 'ready' : 'blocked';
     ui.openReport.querySelector('span').textContent = `Informe (${checks.length})`;
@@ -1411,7 +1411,7 @@ const messages = await loadMessages(new URL('./locales/',import.meta.url));
 
   byId("import-project").addEventListener("click", () => {
     if (dirty) {
-      byId("transfer-message").textContent = "Desa els canvis abans d’importar un projecte.";
+      byId("transfer-message").textContent = "Desa els canvis abans d’importar una campanya.";
       return;
     }
     byId("import-project-form").reset();
@@ -1436,20 +1436,20 @@ const messages = await loadMessages(new URL('./locales/',import.meta.url));
     }
     button.disabled = true;
     byId("cancel-import-project").disabled = true;
-    byId("import-project-message").textContent = 'Comprovant el paquet i restaurant el projecte…';
+    byId("import-project-message").textContent = 'Comprovant el paquet i restaurant la campanya…';
     try {
       const response = await fetch("/api/control/projects/import", {
         method: "POST", headers: { "Content-Type": "application/zip" }, body: file,
       });
       const payload = await response.json();
-      if (!response.ok) throw new Error(payload.detail || "No s’ha pogut importar el projecte.");
+      if (!response.ok) throw new Error(payload.detail || "No s’ha pogut importar la campanya.");
       await sessions.enter(payload.slug,{adopt:payload.session});
       editorMode = "edit";
       forgetDraft(); selectedCalada = 'inicial'; returnToDraft = false;
       await refreshData({ selectSlug: payload.slug });
       rememberProjectLocation();
       byId("import-project-dialog").close();
-      byId("transfer-message").textContent = `Paquet importat. El projecte «${payload.name || payload.slug}» ja és a la biblioteca.`;
+      byId("transfer-message").textContent = `Paquet importat. La campanya «${payload.name || payload.slug}» ja és a la biblioteca.`;
     } catch (error) {
       byId("import-project-message").textContent = error.message;
     } finally {
@@ -1671,10 +1671,10 @@ const messages = await loadMessages(new URL('./locales/',import.meta.url));
       startNewProject();
     }
     if (requestedProject && !selectedProject()) {
-      ui.empty.querySelector('.empty-state').textContent = 'Aquesta calada no està disponible. Tria Projectes per obrir-ne una.';
+      ui.empty.querySelector('.empty-state').textContent = 'Aquesta eixida no està disponible. Tria Campanyes per obrir-ne una.';
     } else if ((!action || action === 'projects') && restoreDraft() && !action) return;
     if (projectPage && !requestedProject && !action) suggestOpeningDraft();
-    if (url.searchParams.has('blocked')) ui.message.textContent = 'Aquesta fase encara no està disponible per a la calada seleccionada.';
+    if (url.searchParams.has('blocked')) ui.message.textContent = 'Aquesta fase encara no està disponible per a l’eixida seleccionada.';
     if (!['new','import','clone','projects'].includes(action)) return;
     url.searchParams.delete('action'); history.replaceState(null, '', url);
     byId(({new:'new-project',import:'import-project',clone:'duplicate-project',projects:'open-projects'})[action]).click();

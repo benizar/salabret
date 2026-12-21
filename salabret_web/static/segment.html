@@ -14,8 +14,8 @@
 <body class="workbench-window">
   <header class="suite-header">
     <nav class="tool-navigation" aria-label="Navegació entre eines">
-      <a id="project-view-link" href="/projects" data-stage="projects" @project-current@>Projecte i dades</a>
-      <a id="plan-view-link" data-stage="segment" aria-disabled="true" role="link" tabindex="0" @plan-current@>Calada</a>
+      <a id="project-view-link" href="/projects" data-stage="projects" @project-current@>Campanyes</a>
+      <a id="plan-view-link" data-stage="segment" aria-disabled="true" role="link" tabindex="0" @plan-current@>Eixides</a>
       <a id="segment-open-review" data-stage="review" role="link" tabindex="0" aria-disabled="true"><span>Revisió</span></a>
       <a id="segment-open-analysis" data-stage="analysis" role="link" tabindex="0" aria-disabled="true"><span>Anàlisi</span></a>
       <a id="flow-export" data-stage="export" role="link" tabindex="0" aria-disabled="true">Exportació</a>
@@ -24,16 +24,16 @@
 
   <div class="documented-workspace">
     <aside class="tool-ribbon" aria-label="Eines de la vista">
-      <div class="project-menu project-tools" data-screen="project" aria-label="Operacions del projecte">
-        <button id="new-project" type="button" title="Nou projecte"><span>Nou projecte</span></button>
-        <button id="open-projects" type="button" title="Tria un projecte desat en aquesta biblioteca"><span>Obri projecte…</span></button>
-        <button id="import-project" type="button" title="Restaura un fitxer .salabret a la carpeta de projectes"><span>Importa paquet…</span></button>
-        <button id="save-project" type="submit" form="project-form" class="primary" title="Desa projecte i continua a Calada" disabled><svg class="ui-icon" aria-hidden="true"><use href="/static/workbench.svg#save"></use></svg><span>Desa projecte</span></button>
-        <button id="duplicate-project" type="button" title="Clona sense calades" hidden><span>Clona sense calades…</span></button>
-        <button id="package-project" type="button" data-icon="upload" title="Crea un paquet del projecte" aria-controls="package-dialog" aria-haspopup="dialog" hidden><span>Crea un paquet…</span></button>
+      <div class="project-menu project-tools" data-screen="project" aria-label="Operacions de la campanya">
+        <button id="new-project" type="button" title="Nova campanya"><span>Nova campanya</span></button>
+        <button id="open-projects" type="button" title="Tria una campanya desada en aquesta biblioteca"><span>Obri campanya…</span></button>
+        <button id="import-project" type="button" title="Restaura una campanya des d’un fitxer .salabret"><span>Importa paquet…</span></button>
+        <button id="save-project" type="submit" form="project-form" class="primary" title="Desa la campanya i continua a Eixides" disabled><svg class="ui-icon" aria-hidden="true"><use href="/static/workbench.svg#save"></use></svg><span>Desa campanya</span></button>
+        <button id="duplicate-project" type="button" title="Clona sense eixides" hidden><span>Clona sense eixides…</span></button>
+        <button id="package-project" type="button" data-icon="upload" title="Crea un paquet de la campanya" aria-controls="package-dialog" aria-haspopup="dialog" hidden><span>Crea un paquet…</span></button>
       </div>
       <div data-screen="plan" class="ribbon-group">
-        <button id="new-calada" type="button" disabled><svg class="ui-icon" aria-hidden="true"><use href="/static/workbench.svg#add"></use></svg><span>Nova calada…</span></button>
+        <button id="new-calada" type="button" disabled><svg class="ui-icon" aria-hidden="true"><use href="/static/workbench.svg#add"></use></svg><span>Nova eixida…</span></button>
         <section id="calada-actions" aria-label="Accions d’execució" hidden>
           <button id="validate-project" type="button" title="Comprova el pla"><svg class="ui-icon" aria-hidden="true"><use href="/static/workbench.svg#validate"></use></svg><span>Comprova el pla</span></button>
           <button id="save-plan" class="primary" type="submit" form="project-form" title="Desa pla"><svg class="ui-icon" aria-hidden="true"><use href="/static/workbench.svg#save"></use></svg><span>Desa pla</span></button>
@@ -48,7 +48,7 @@
   <main class="page-shell segment-page">
     <header class="page-intro compact-intro">
       <h1 class="visually-hidden">@heading@</h1>
-      <div class="calada-switch" data-screen="plan"><label for="calada-select">Pla</label> <select id="calada-select" disabled></select></div>
+      <div class="calada-switch" data-screen="plan"><label for="calada-select">Eixida</label> <select id="calada-select" disabled></select></div>
       <span id="project-state" class="status-chip" hidden></span>
     </header>
 
@@ -56,8 +56,8 @@
     <dialog id="import-project-dialog" aria-labelledby="import-project-title">
       <form id="import-project-form">
         <div class="dialog-heading"><h2 id="import-project-title">Importa un paquet a la biblioteca</h2></div>
-        <p>Selecciona un fitxer .salabret o .salabret.zip. Salabret el verifica i restaura el projecte en una carpeta nova dins de projectes. Si l’identificador ja existeix, no el sobreescriu. Per a una còpia vinculada, munta també el disc de l’ortofoto.</p>
-        <label class="field"><span>Paquet del projecte</span><input id="project-archive" type="file" accept=".salabret,.zip,application/zip" required></label>
+        <p>Selecciona un fitxer .salabret o .salabret.zip. Salabret el verifica i restaura la campanya en una carpeta nova. Si l’identificador ja existeix, no el sobreescriu. Per a una còpia vinculada, munta també el disc de l’ortofoto.</p>
+        <label class="field"><span>Paquet de la campanya</span><input id="project-archive" type="file" accept=".salabret,.zip,application/zip" required></label>
         <p id="import-project-message" role="status" aria-live="polite"></p>
         <div class="dialog-actions">
           <button id="cancel-import-project" class="button" type="button">Cancel·la</button>
@@ -69,26 +69,25 @@
     <div class="segment-grid">
       <div class="main-column">
         <section id="empty-panel" class="panel">
-          <div class="empty-state">Obri un projecte desat, crea’n un de nou o importa un fitxer .salabret.</div>
+          <div class="empty-state">Obri una campanya desada, crea’n una de nova o importa un fitxer .salabret.</div>
         </section>
 
         <section id="editor-panel" class="panel" hidden>
           <form id="project-form" novalidate>
             <div class="calada-lane">
             <section class="calada-column identity-section" data-screen="project" aria-labelledby="identity-heading">
-              <h2 id="identity-heading">1. Metadades del projecte</h2>
+              <h2 id="identity-heading">1. Campanya <small>(projecte)</small></h2>
               <div class="identity-fields form-section">
-                <label class="field project-name"><span>Nom del projecte</span><input name="name" required placeholder="Nom de l’estudi"></label>
+                <label class="field project-name"><span>Nom de la campanya</span><input name="name" required placeholder="Nom de l’estudi"></label>
                 <label class="field project-slug"><span>Identificador</span><input name="slug" required pattern="[a-z0-9]+(?:-[a-z0-9]+)*" placeholder="estudi-fv" title="Lletres minúscules, números i guionets"></label>
-                 <label class="field project-description"><span>Descripció del projecte</span><textarea name="description" rows="4"></textarea></label>
+                 <label class="field project-description"><span>Descripció de la campanya</span><textarea name="description" rows="4"></textarea></label>
                </div>
-               @project-team-panel@
                <p id="project-lock-note" class="input-guide"></p>
             </section>
             <section class="calada-column plan-blocks" data-screen="plan" aria-labelledby="models-heading">
               <h2 id="models-heading">Pla d’inferència</h2>
               <section class="form-section sample-block" id="plan-selection"><h3 class="heading-with-icon">1. Mostra i regió</h3>
-                 <label id="draft-plan-name-field" hidden class="field">Nom del pla nou<input name="draft_plan_name" maxlength="120" value="Calada 1"></label>
+                 <label id="draft-plan-name-field" hidden class="field">Nom de l’eixida nova<input name="draft_plan_name" maxlength="120" value="Eixida 1"></label>
                 <div class="seed-selection-strip">
                   <div id="seed-selection-summary" class="seed-selection-summary" aria-live="polite"></div>
                   <button id="configure-seed-selection" class="button compact button-with-icon" type="button" aria-haspopup="dialog" aria-controls="seed-selection-dialog" data-view-control><svg class="ui-icon" aria-hidden="true"><use href="/static/workbench.svg#tune"></use></svg><span>Regió i mostra…</span></button>
@@ -129,8 +128,8 @@
             </div>
             <div class="calada-lane">
             <section class="calada-column input-blocks" data-screen="project" aria-labelledby="inputs-heading">
-              <h2 id="inputs-heading">2. Fonts del projecte</h2>
-                <p class="input-guide" id="imagery-binding-note">Tria les dades de Pantena que compartiran les calades.</p>
+              <h2 id="inputs-heading">2. Fonts de la campanya</h2>
+                <p class="input-guide" id="imagery-binding-note">Tria les dades de Pantena que compartiran les eixides.</p>
                 <label class="field retention-field">Imatges de les calades<select name="raster_retention">
                   <option value="receipts">Conserva referències i empremtes; retalls de treball temporals</option>
                   <option value="crops">Conserva també els retalls i xips utilitzats</option>
@@ -188,7 +187,7 @@
               </div>
               <div id="legacy-context-summary" class="legacy-context-summary" hidden>
                 <b>Context d’una configuració anterior</b>
-                <span>Per preparar una nova calada, carrega la capa local que la substitueix o lleva la font addicional.</span>
+                <span>Per preparar una nova eixida, carrega la capa local que la substitueix o lleva la font addicional.</span>
               </div>
               <div class="form-grid four context-fields resource-backed-fields">
                 <input type="hidden" name="context_source_type" value="disabled">
@@ -218,7 +217,7 @@
     </div>
   </main>
   </div>
-    <footer id="calada-status" class="desk-status" aria-label="Estat del projecte">
+    <footer id="calada-status" class="desk-status" aria-label="Estat de la campanya">
       <span class="status-app">Salabret</span>
       <strong id="status-project-name"></strong>
       <span id="status-calada-name"></span>
@@ -229,25 +228,25 @@
     <div class="report-body"><p id="preflight-caption"></p><ul id="preflight-grid" class="validation-list"></ul>
       <section id="execution-estimate" class="execution-estimate" hidden></section></div>
   </dialog>
-  <dialog id="frozen-dialog" aria-labelledby="frozen-title" class="report-dialog"><header class="dialog-heading"><h2 id="frozen-title">Fitxa de la calada</h2><form method="dialog"><button class="button compact" autofocus>Tanca</button></form></header><div class="report-body"><dl class="run-record"></dl><div id="execution-models" class="execution-model-grid"></div></div></dialog>
+  <dialog id="frozen-dialog" aria-labelledby="frozen-title" class="report-dialog"><header class="dialog-heading"><h2 id="frozen-title">Fitxa de l’eixida</h2><form method="dialog"><button class="button compact" autofocus>Tanca</button></form></header><div class="report-body"><dl class="run-record"></dl><div id="execution-models" class="execution-model-grid"></div></div></dialog>
   @project-library-panel@
   <dialog id="package-dialog" class="confirm-dialog" aria-labelledby="package-title">
     <header class="dialog-heading"><h2 id="package-title">Crea un paquet .salabret</h2><form method="dialog"><button class="button compact">Tanca</button></form></header>
     <p id="backup-context"></p>
-    <form id="backup-project"><label class="field">Qui exporta? <input name="actor" list="team-suggestions" required maxlength="120"></label>
+    <form id="backup-project"><label class="field">Qui exporta? <input name="actor" list="launch-team" required maxlength="120"></label>
       <div id="backup-options"></div><button type="submit" class="button primary" disabled>Desa el paquet .salabret</button><output class="backup-location" role="status"></output></form>
   </dialog>
-  <dialog id="new-calada-dialog" class="confirm-dialog" aria-labelledby="new-calada-title"><form id="new-calada-form"><h2 id="new-calada-title">Nova calada al projecte</h2>
-    <p id="new-calada-source"></p><label class="field">Nom de la calada<input name="name" required maxlength="120" autofocus></label>
-    <p>Reutilitza les fonts del projecte i els paràmetres seleccionats. Tria «Desa pla» quan el tingues a punt.</p>
+  <dialog id="new-calada-dialog" class="confirm-dialog" aria-labelledby="new-calada-title"><form id="new-calada-form"><h2 id="new-calada-title">Nova eixida</h2>
+    <p id="new-calada-source"></p><label class="field">Nom de l’eixida<input name="name" required maxlength="120" autofocus></label>
+    <p>Reutilitza les fonts de la campanya i els paràmetres seleccionats. Tria «Desa pla» quan el tingues a punt.</p>
     <p id="new-calada-error" role="alert"></p><div class="form-actions"><button class="button" type="button" id="cancel-new-calada">Cancel·la</button><button type="submit" class="button primary">Prepara l’esborrany</button></div></form></dialog>
   <script src="/web-static/calada.js?v=20261215.1" defer></script>
 
   <dialog id="launch-dialog" class="confirm-dialog" aria-labelledby="launch-title">
-    <form id="launch-form"><h2 id="launch-title">Executa la calada</h2>
-      <label class="field"><span>Qui executa aquesta calada?</span><input id="launch-actor" list="launch-team" required maxlength="120" autofocus></label>
+    <form id="launch-form"><h2 id="launch-title">Executa l’eixida</h2>
+      <label class="field"><span>Qui executa aquesta eixida?</span><input id="launch-actor" list="launch-team" required maxlength="120" autofocus></label>
       <datalist id="launch-team"></datalist><p>El nom quedarà al registre d’aquesta execució.</p>
-      <div class="form-actions"><button id="cancel-launch" type="button" class="button">Cancel·la</button><button type="submit" class="button primary">Inicia la calada</button></div>
+      <div class="form-actions"><button id="cancel-launch" type="button" class="button">Cancel·la</button><button type="submit" class="button primary">Inicia l’eixida</button></div>
     </form>
   </dialog>
 
@@ -275,7 +274,7 @@
         <div id="spatial-fields" class="field-tags"></div>
         <p id="pantena-preview"></p>
         <label class="field"><span>Ús de la capa</span><select id="context-role"><option value="local">Context informatiu</option><option value="extent_local">Agrupa per parcel·la i amplia el context</option></select></label>
-        <label id="parcel-id-field" class="field" hidden><span>Identificador estable de la parcel·la</span><select id="parcel-id"></select></label>
+        <label id="parcel-id-field" class="field" hidden><span>Identificador estable de la geometria</span><select id="parcel-id"></select></label>
         <div id="vrt-edition" class="form-grid two" hidden>
           <label class="field">Proveïdor<input id="vrt-provider" required></label>
           <label class="field">Any o edició<input id="vrt-year" required></label>
@@ -292,7 +291,7 @@
     <form id="delete-form" method="dialog">
       <p class="eyebrow">Confirmació destructiva</p>
       <h2 id="delete-dialog-title">Eliminar <code id="delete-project-name"></code></h2>
-      <p>Escriu l’identificador del projecte per confirmar. Els projectes amb plans, resultats o una execució en curs no es poden eliminar.</p>
+      <p>Escriu l’identificador de la campanya per confirmar. Les campanyes amb eixides, resultats o una execució en curs no es poden eliminar.</p>
       <label class="field"><span>Identificador</span><input id="delete-confirmation" autocomplete="off"></label>
       <div class="form-actions">
         <button id="cancel-delete" class="button" type="button">Cancel·la</button>
@@ -317,8 +316,8 @@
   <dialog id="duplicate-dialog" class="confirm-dialog" aria-labelledby="duplicate-dialog-title">
     <form id="duplicate-form" method="dialog">
       <p class="eyebrow">Nou experiment</p>
-       <h2 id="duplicate-dialog-title" class="heading-with-icon"><svg class="ui-icon" aria-hidden="true"><use href="/static/workbench.svg#duplicate"></use></svg><span>Clona el projecte sense calades</span></h2>
-        <p>Crea un projecte editable amb les referències a les mateixes fonts i l’equip. No inclou plans, retalls, resultats ni decisions de revisió.</p>
+        <h2 id="duplicate-dialog-title" class="heading-with-icon"><svg class="ui-icon" aria-hidden="true"><use href="/static/workbench.svg#duplicate"></use></svg><span>Clona la campanya sense eixides</span></h2>
+        <p>Crea una campanya editable amb les referències a les mateixes fonts i l’equip. No inclou eixides, retalls, resultats ni decisions de revisió.</p>
        <label class="field"><span>Identificador nou</span><input name="slug" required pattern="[a-z0-9]+(?:-[a-z0-9]+)*" placeholder="estudi-fv-experiment"></label>
       <label class="field"><span>Nom</span><input name="name" required></label>
       <label class="field"><span>Descripció</span><textarea name="description" rows="3"></textarea></label>

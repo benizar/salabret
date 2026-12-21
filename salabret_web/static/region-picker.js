@@ -149,7 +149,7 @@ export function createRegionPicker(form, dialog) {
       updateMaps();
     },
     setRaster(value, project = '', attribution = '') {
-      local = value ? {value, project, attribution, label: 'Ortofoto del projecte · local'} : null;
+      local = value ? {value, project, attribution, label: 'Ortofoto de la campanya · local'} : null;
       updateMaps(local ? 'local' : '');
     },
   };

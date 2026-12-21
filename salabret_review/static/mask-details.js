@@ -1,6 +1,14 @@
 import {metadata, reviewModelLabel, modelList, propertyList, propertyValues, reviewModelLineage, reviewModelContributions, segmenterLabel} from './model-evidence.mjs';
 import {automaticGradeLabel, automaticReviewGrade, humanReviewLabel, removalReasonLabel} from './review-status.mjs';
 
+const retryLabels = {
+  recovered: "Contorn de la repesca, amb un retall recentrat",
+  no_replacement: "Retall de vora: la repesca conserva el fragment original",
+  fragment_does_not_fit: "Retall de vora: el fragment no cap sencer en un xip recentrat",
+  imagery_unavailable: "Retall de vora: no s’ha pogut obtindre un retall amb cobertura completa",
+  inference_failed: "Retall de vora: no s’ha pogut completar la repesca",
+};
+
 /** Show only the evidence needed to make a review decision on the map. */
 export function renderMaskInfo(target, item) {
   const properties = metadata(item);
@@ -21,6 +29,12 @@ export function renderMaskInfo(target, item) {
   ].filter(Boolean).join(" · ");
 
   target.replaceChildren(status, origin);
+  const retryLabel = retryLabels[properties.roi_retry?.status];
+  if (retryLabel) {
+    const note = document.createElement("p");
+    note.textContent = retryLabel;
+    target.append(note);
+  }
   if (propertyValues(properties.segmentation_quality_flags).length) {
     const warning = document.createElement("p");
     warning.className = "mask-evidence-warning";
@@ -54,6 +68,9 @@ export function renderMaskEvidence(target, item) {
     ["Puntuació", score],
     ["Grau", automaticGradeLabel(automaticReviewGrade(properties))],
     ["Qualitat", warning],
+    ["Repesca de vora", retryLabels[properties.roi_retry?.status]],
+    ["Llavor derivada", properties.roi_retry?.retry_id],
+    ["Fragments originals", properties.roi_retry?.source_mask_ids],
   ]);
 
   const geometry = document.createElement("section");
@@ -171,6 +188,7 @@ export function renderMaskSummary(target, item) {
   const generators = reviewModelLineage(properties);
   const score = formatReviewNumber(properties.representative_prompt_score, 3);
   const area = formatReviewNumber(properties.area_m2, 2);
+  const retryLabel = retryLabels[properties.roi_retry?.status];
   const values = item ? {
     "Model de màscara": properties._review_manually_created
       ? "Creació manual" : modelList(generators) || "No registrat",
@@ -182,6 +200,7 @@ export function renderMaskSummary(target, item) {
     "Puntuació": score || "No registrada",
     Confiança: automaticGradeLabel(automaticReviewGrade(properties)),
     Revisió: humanReviewLabel(properties),
+    ...(retryLabel ? {Repesca: retryLabel} : {}),
     ...(properties._review_workflow_policy ? {
       [properties._review_own_decision ? 'Decisió registrada per' : 'Tasca assignada a']: properties._review_reviewer_name,
       Ronda: properties._review_round_no,

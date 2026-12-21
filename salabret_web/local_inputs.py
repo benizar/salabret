@@ -42,13 +42,13 @@ def require_local_inputs(payload: Mapping[str, Any], project: Path, roots: Seque
     if isinstance(rasters, str):
         rasters = rasters.splitlines()
     if payload.get('imagery_type') != 'geotiff_collection' or not isinstance(rasters, list) or not rasters:
-        raise ValueError('Carrega un mosaic VRT local de Pantena per a la calada.')
+        raise ValueError('Carrega un mosaic VRT local de Pantena per a l’eixida.')
     for value in rasters:
         file(value, {'.vrt'}, 'Ortofoto')
     role = payload.get('context_source_type', 'disabled')
     if (role not in {'disabled', 'local', 'extent_local'} or payload.get('building_source', 'disabled') != 'disabled'
             or payload.get('parcel_source', 'disabled') not in {'disabled', 'local'} or payload.get('preserve_legacy_context')):
-        raise ValueError('L’entorn de la calada ha de ser local. Substitueix o lleva la font anterior.')
+        raise ValueError('L’entorn de l’eixida ha de ser local. Substitueix o lleva la font anterior.')
     if role != 'disabled':
         file(payload.get('context_path'), vectors, 'Context')
     if payload.get('parcel_source') == 'local':

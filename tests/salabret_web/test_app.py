@@ -22,6 +22,7 @@ from fastapi.testclient import TestClient
 
 import salabret_web.app as web_app_module
 from salabret_review import GeoPackageReviewRepository, ImportItem, ReviewService
+from salabret_pipeline.calades import new_calada
 from salabret_pipeline.project import ProjectContext, initialize_project
 from salabret_pipeline.gis_outputs.metadata import write_run_metadata
 from salabret_web import WebConfig, create_web_app, load_web_config
@@ -146,7 +147,11 @@ def test_review_uses_project_map_catalog_without_changing_the_calada(tmp_path: P
     with TestClient(create_web_app(config)) as client:
         workspace_id = client.get("/api/workspaces").json()[0]["workspace_id"]
         imagery_url = f"/api/control/review-imagery/{workspace_id}"
+        resources_url = "/api/control/projects/mapes/map-resources"
         assert client.get(imagery_url).json()["matching_reference"] == base
+        assert client.get(resources_url).json() == {
+            "reference_maps": [{**base, "scope": "server"}], "reference_map_warning": None,
+        }
 
         catalog.write_text(yaml.safe_dump({"reference_maps": [project_base, older]}), encoding="utf-8")
         maps = client.get(imagery_url).json()
@@ -155,12 +160,49 @@ def test_review_uses_project_map_catalog_without_changing_the_calada(tmp_path: P
         roots_url = "/api/control/spatial/roots"
         assert client.get(roots_url, params={"project": "mapes"}).json()["reference_maps"] == [project_base, older]
         assert client.get(roots_url).json()["reference_maps"] == [base]
+        assert client.get(resources_url).json()["reference_maps"] == [
+            {**project_base, "scope": "project"}, {**older, "scope": "project"},
+        ]
+        extra = {**base, "layer": "ortho-2017", "year": 2017}
+        assert client.post(resources_url, json=extra).status_code == 201
+        assert client.post(resources_url, json=extra).status_code == 409
+        assert client.get(imagery_url).json()["reference_maps"] == [project_base, older, extra]
+        assert client.get("/api/control/projects/absent/map-resources").status_code == 404
 
         catalog.write_text("reference_maps: {invalid: true}\n", encoding="utf-8")
         maps = client.get(imagery_url).json()
         assert maps["matching_reference"] == base
         assert "catàleg WMS del projecte" in maps["reference_map_warning"]
+        assert client.get(resources_url).json()["reference_map_warning"] == maps["reference_map_warning"]
         assert ProjectContext.load("mapes", projects_root=config.projects_root).config_sha256 == project.config_sha256
+
+
+def test_project_roster_can_change_with_saved_calada(tmp_path: Path) -> None:
+    """Keep immutable plans and recorded sessions while rejecting stale roster edits."""
+    config = _web_config(tmp_path)
+    project = initialize_project("persones", projects_root=config.projects_root)
+    project.config["project"]["team"] = ["Llegat"]
+    project.layout.config_path.write_text(yaml.safe_dump(project.config), encoding="utf-8")
+    calada = new_calada(project, "prova", "Prova")
+    plan_before = calada.layout.config_path.read_bytes()
+    url = "/api/control/projects/persones"
+    with TestClient(create_web_app(config)) as client:
+        assert client.get(f"{url}/people").json() == {"team": ["Llegat"]}
+        opened = client.post(f"{url}/sessions").json()
+        headers = {"X-Salabret-Session": opened["token"]}
+        assert client.patch(f"{url}/sessions/current", headers=headers, json={"actor": "Llegat"}).status_code == 200
+        assert client.put(
+            f"{url}/people", headers=headers, json={"team": ["Ada", " Ada "], "previous": ["Llegat"]},
+        ).status_code == 422
+        assert client.put(
+            f"{url}/people", headers=headers, json={"team": ["Ada"], "previous": ["Llegat"]},
+        ).json() == {"team": ["Ada"]}
+        assert client.put(
+            f"{url}/people", headers=headers, json={"team": ["Bernat"], "previous": ["Llegat"]},
+        ).status_code == 409
+        assert client.get("/api/control/catalog").json()["projects"][0]["team"] == ["Ada"]
+        assert client.get(f"{url}/activity").json()["sessions"][0]["actor"] == "Llegat"
+    assert calada.layout.config_path.read_bytes() == plan_before
 
 
 def test_review_source_seeds_uses_recorded_source_and_viewport(tmp_path: Path) -> None:
@@ -509,12 +551,12 @@ def test_web_app_serves_all_tools_and_workspace_statistics(tmp_path: Path) -> No
 
     with TestClient(app) as client:
         assert client.get("/", follow_redirects=False).headers["location"] == "/projects"
-        assert '<h1 class="visually-hidden">Projecte i dades</h1>' in client.get('/projects').text
+        assert '<h1 class="visually-hidden">Campanyes</h1>' in client.get('/projects').text
         segment = client.get("/segment?project=configured")
         assert segment.status_code == 200
-        assert '<h1 class="visually-hidden">Calada</h1>' in segment.text
+        assert '<h1 class="visually-hidden">Eixides</h1>' in segment.text
         assert "Projectes de segmentació" not in segment.text
-        assert '>Projecte i dades</a>' in segment.text
+        assert '>Campanyes</a>' in segment.text
         assert "Revisió</span></a>" in segment.text
         assert "Anàlisi</span></a>" in segment.text
         assert 'aria-labelledby="identity-heading"' in segment.text
@@ -539,7 +581,7 @@ def test_web_app_serves_all_tools_and_workspace_statistics(tmp_path: Path) -> No
         assert 'id="resource-detail-dialog"' in segment.text
         assert 'data-add-resource=' not in segment.text
         assert "resource-backed-fields" in segment.text
-        assert "Clona el projecte sense calades" in segment.text
+        assert "Clona la campanya sense eixides" in segment.text
         assert 'id="status-project-name"' in segment.text
         assert 'id="segment-open-review"' in segment.text
         assert 'id="segment-open-analysis"' in segment.text
@@ -554,8 +596,9 @@ def test_web_app_serves_all_tools_and_workspace_statistics(tmp_path: Path) -> No
         assert 'id="stratify-field-select"' in segment.text
         assert 'id="filter-attribute" data-transient' in segment.text
         assert 'id="filter-operator" data-transient' in segment.text
-        assert 'id="project-team"' in segment.text
-        assert 'id="team-add"' in segment.text and 'id="team-suggestions"' in segment.text
+        people_shell = client.get("/static/shell.html").text
+        assert 'id="project-team"' in people_shell and 'id="project-team"' not in segment.text
+        assert 'id="team-add"' in people_shell and 'id="team-suggestions"' in people_shell
         assert 'id="filter-boolean-value" data-transient hidden' in segment.text
         assert 'id="context-id-select"' in segment.text
         assert '/web-static/segment.js?v=' in segment.text
@@ -621,10 +664,10 @@ def test_web_app_serves_all_tools_and_workspace_statistics(tmp_path: Path) -> No
         assert analysis.headers["cache-control"] == "no-store"
         for page in (segment, review, analysis):
             assert 'class="suite-header"' in page.text
-            assert '>Calada</a>' in page.text
+            assert '>Eixides</a>' in page.text
             assert "Revisió</span></a>" in page.text
             assert "Anàlisi</span></a>" in page.text
-            assert 'Projecte</span>' in page.text or 'id="status-project-name"' in page.text
+            assert 'Campanya</span>' in page.text or 'id="status-project-name"' in page.text
         assert 'id="reviewer-menu"' in review.text
         assert 'id="reviewer-menu"' not in segment.text
         assert 'id="reviewer-menu"' not in analysis.text
@@ -742,7 +785,7 @@ def test_web_app_serves_all_tools_and_workspace_statistics(tmp_path: Path) -> No
         recorded = client.get(external_flow["segment_url"])
         assert recorded.status_code == 200
         assert "Només lectura" in recorded.text
-        assert "El paquet no inclou les metadades de la calada" in recorded.text
+        assert "El paquet no inclou les metadades de l’eixida" in recorded.text
         assert 'id="execute-project"' not in recorded.text and 'id="project-form"' not in recorded.text
         assert client.get(f'/api/control/workspaces/{external_id}/pending').json() == {'pending': 0}
         assert client.get(f'/api/control/workspaces/{external_id}/statistics').status_code == 409

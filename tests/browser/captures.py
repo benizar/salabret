@@ -47,7 +47,7 @@ with webdriver.Chrome(options=options) as browser:
             picker = wait.until(EC.visibility_of_element_located((By.ID,'project-picker'))); capture('biblioteca')
             picker.find_element(By.CSS_SELECTOR,'form[method=dialog] button').click()
             browser.find_element(By.CLASS_NAME, 'about-trigger').click()
-            wait.until(EC.visibility_of_element_located((By.ID,'about-dialog'))); capture('quant-a')
+            wait.until(EC.visibility_of_element_located((By.ID,'about-action'))); capture('quant-a')
             browser.switch_to.active_element.send_keys(Keys.ESCAPE)
             assert catalog['projects'] == json.load(urlopen(base + '/api/control/catalog'))['projects']
             assert browser.find_element(By.ID, 'plan-view-link').get_attribute('aria-disabled') == 'true'

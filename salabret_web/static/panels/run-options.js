@@ -34,7 +34,7 @@ export function runOptions(form, summary, deviceNames) {
         summaryItem('Models actius', probe ? 'Cap en inferència' : `${labels.length} model${labels.length === 1 ? '' : 's'}`,
           probe ? 'Es prepararan les imatges, el context i els xips.' : labels.join(' · ') || 'Cap model configurat'),
         summaryItem('Revisió', probe ? 'Sense màscares' : 'Màscares candidates', probe
-          ? 'Per generar màscares després de la prova, crea una nova calada amb inferència.'
+          ? 'Per generar màscares després de la prova, crea una nova eixida amb inferència.'
           : 'Si n’hi ha, passaran a revisió independent. La confiança només n’ordena la prioritat.'));
     },
   };

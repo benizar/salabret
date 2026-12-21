@@ -7,7 +7,7 @@ geogràfica, de l’execució ni dels permisos: aquestes regles són al servidor
 
 | Peça | Exemple al repositori |
 | --- | --- |
-| Vista i estils del panell | `salabret_web/static/panels/project-team.html` i `.css` (taula de membres); `seed-selection.html` i `.css`; `execution.html` i `.css` |
+| Vista i estils del panell | `salabret_review/static/shell.html` i `workspace.css` (accions compartides); `salabret_web/static/panels/seed-selection.html` i `.css`; `execution.html` i `.css` |
 | Presentació i interacció | `panels/sample.js` presenta la mostra; `region-picker.js` controla el mapa i `panels/wms-background.js` conserva l’encaix de les imatges; `panels/eligibility.mjs` descarta recomptes anteriors |
 | Lògica sense DOM | `panels/bbox.mjs` interpreta el rectangle; `panels/device.mjs` decideix què presentar a partir de la capacitat del servidor |
 | Model i API | `salabret_web/selection.py` compta amb `iter_seed_candidates()`; les rutes de FastAPI resolen la font del projecte |
@@ -15,7 +15,7 @@ geogràfica, de l’execució ni dels permisos: aquestes regles són al servidor
 | Recursos | `workbench.svg` i `feather.svg` per als símbols compartits; `palette.css` per a llavors, ortofoto, context i màscares; cada paquet web té el seu `static/locales/ca.json` |
 
 La biblioteca (`panels/project-library.*`) presenta les metadades i les seleccions que ja són al catàleg.
-No obri les ortofotos ni recalcula una calada per dibuixar una fila. `salabret_web/people.py` llig noms per a
+No obri les ortofotos ni recalcula una eixida per dibuixar una fila. `salabret_web/people.py` llig noms per a
 suggeriments i separa l’equip desat dels participants; no retorna decisions ni assigna permisos de revisió.
 
 Els controls de navegació i les cintes laterals passen a icones en finestres estretes.
@@ -23,8 +23,8 @@ Les descripcions continuen disponibles en passar-hi el punter i per al lector de
 Revisió ajusta les seues barres a l’amplada del mapa, independentment de l’amplada total de la finestra.
 
 El selector d’ortofota de Revisió ofereix el raster local que consta al resultat si encara
-està accessible sota una arrel d’entrada aprovada. La selecció de regió a Calada ofereix
-l’ortofoto local del projecte. El servidor només llig la finestra visible i, en vistes molt
+està accessible sota una arrel d’entrada aprovada. La selecció de regió a **Eixides** ofereix
+l’ortofoto local de la campanya. El servidor només llig la finestra visible i, en vistes molt
 amples, cal acostar-se o triar un WMS de referència. El fons del visor no modifica la font
 d’inferència ni l’ortofoto registrada al resultat.
 
@@ -37,8 +37,7 @@ mapa fixa l’escala relativa: a 4× es mostra quatre vegades més terreny per p
 En la vista partida, tria **Escala** o **Temps** al mapa auxiliar. Amb **Escala**,
 el mapa auxiliar mostra més context amb el factor seleccionat. Amb **Temps**,
 mostra una altra edició amb el mateix centre i zoom que el mapa principal.
-Tria-la en **Altra data**; el pilot de Tarragona inclou els WMS de l’ICGC
-de 2020 a 2025. La comparació es tanca quan ixes de la
+Tria-la en **Altra data** per consultar una edició del catàleg WMS. La comparació es tanca quan ixes de la
 vista partida. La fletxa de **Vista anterior** continua recuperant
 l’enquadrament anterior, independentment de la data triada.
 
@@ -47,20 +46,60 @@ poden tindre un desplaçament aparent entre edicions; el contorn de la màscara
 conserva les coordenades originals. Els canvis reals entre edicions s’han de
 valorar respecte de la data del resultat:
 veure una instal·lació en una imatge posterior no confirma que ja existira en
-l’ortofoto de la calada.
+l’ortofoto de l’eixida.
 
 La icona de persona obri el selector de revisor i permet afegir un nom amb suggeriments
-de l’equip i dels operadors coneguts. Des de Revisió pots tornar a **Calada**: si has
+de l’equip i dels operadors coneguts. Des de Revisió pots tornar a **Eixides**: si has
 obert un GeoPackage independent, es mostra la fitxa registrada en mode de consulta.
 Per seleccionar diverses màscares, mantín **Ctrl** (o **⌘** al Mac) i fes clic en
 cadascuna. Per seleccionar-ne una zona, mantín **Maj** i arrossega. També pots activar
 els botons corresponents i fer els gestos sense mantindre les tecles.
+**Descarta** obri la pestanya **Accions** i deixa la captura (màscara) visible al
+mapa. **Contorn incorrecte** (segmentació incorrecta) és l’opció inicial.
+**Captura incompleta** indica que falten parts de l’objecte; **Captura aparent**
+(fals positiu), que s’ha confós amb una ombra, una claraboia o un altre element.
+Per deixar de veure altres models durant la revisió, usa **Filtra per model de màscara**.
+Canviar la selecció cancel·la el descart que estaves preparant.
 
 Amb una sola màscara en edició, **Simplifica** redueix el contorn fins al màxim de
-vèrtexs indicat, conservant les parts i els forats. Si eixe màxim no és viable,
-es pot augmentar o usar **Rectangle d’àrea similar** per substituir el contorn per
-un rectangle orientat. Es poden arrossegar els vèrtexs del resultat abans de
-desar-lo. **Cancel·la l’edició** (Esc) recupera el contorn anterior.
+vèrtexs indicat, conservant les parts i els forats. A **Accions**, el lliscador
+parteix de 8 si és possible, i previsualitza el resultat de nou cada vegada que
+el mous. **Rectangle d’àrea similar** substitueix el contorn per un rectangle
+orientat. **Forma en L** crea una plantilla centrada, d’àrea equivalent. El dial
+gira el contorn fins a 360° i **Simetria** n’inverteix dreta i esquerra.
+**− / +** redueix o amplia el marge pel nombre de píxels indicat, segons
+la resolució de l’ortofoto de l’eixida. Es poden arrossegar els vèrtexs sense ajust automàtic a altres
+punts, línies o contorns. **Cancel·la** (Esc) recupera el contorn anterior.
+En revisió individual, quan edites una captura existent, **Desa i accepta**
+registra la geometria i l’acceptació en un sol canvi, que també es pot desfer
+en un pas.
+
+**Crea nova** posa un hexàgon provisional al centre del mapa, d’un quart
+de l’altura visible quan hi ha prou amplada. El panell **Accions** utilitza
+les mateixes eines de geometria, incloses les plantilles de triangle equilàter,
+isòsceles, rectangle i escalè. Amb **Tiradors**, arrossega el centre per moure
+la captura o arrossega una cantonada per canviar-ne la mida. Fes doble clic al
+centre o prem **Gira al mapa** per girar-la des d’una cantonada. **Vèrtexs** torna
+a l’edició punt per punt; **Dibuixa a mà** permet triar un altre contorn inicial.
+La captura provisional només passa al GeoPackage si la deses.
+
+**Repesca a la vora del ROI.** Al final de l’eixida, Salabret revisa els fragments
+que arriben a la vora exterior del seu ROI. Si una captura interior del mateix
+model ja en cobreix almenys el 80%, no fa cap inferència extra. En la resta de
+casos posa una llavor derivada dins del fragment i prova un únic xip recentrat,
+amb la mateixa ortofoto i el mateix model. Un tall que només és a la vora
+interior d’un xip no activa esta repesca.
+
+El contorn nou només passa a Revisió si cobreix almenys el 80% del fragment,
+continua més enllà de l’antic ROI i queda lluny de la vora del xip nou. Si no
+hi ha cobertura d’ortofoto o no apareix un contorn clar, es conserva el
+fragment i se n’indica el motiu. La llegenda permet mostrar les **Llavors
+derivades de repesca** i els **Fragments originals de vora**. El GeoPackage i
+`run.yaml` conserven els identificadors i el resultat de cada intent. Les eixides
+ja tancades no es reescriuen.
+
+La configuració és `pipeline.segmentation.roi_retry`: `enabled` (`true` per
+defecte), `edge_margin_px` (1 píxel natiu) i `minimum_fragment_coverage` (`0.8`).
 
 En triar un model en el filtre de Revisió, **Omet les pendents d’aquest model**
 descarta en bloc les màscares pendents atribuïdes només a eixe model i manté
@@ -81,7 +120,7 @@ dels altres descarts si no tenen també un altre motiu. Els models omesos també
 tenen una categoria pròpia. La geometria manual figura en una fila separada.
 Quan la deduplicació és global, el model que perd el contorn representant no
 apareix en eixe recompte, encara que haja detectat el mateix objecte. La vista
-indica l’abast registrat en la calada i només mostra deltes amb polítiques de
+indica l’abast registrat en l’eixida i només mostra deltes amb polítiques de
 deduplicació coincidents.
 
 Els diagrames de caixa ofereixen IoU i Dice del contorn original respecte al
@@ -105,7 +144,7 @@ dels models, que poden usar escales diferents.
    consolidar-les. Si una instal·lació ix repetida en xips de diverses llavors,
    aplica la mateixa regla de deduplicació **dins de cada model** abans de
    puntuar els resultats (àmbit `pipeline.consolidation.duplicates.scope:
-   proposal_model` si es generen diversos models en una mateixa calada).
+   proposal_model` si es generen diversos models en una mateixa eixida).
    No elimines una predicció perquè un altre model haja detectat el mateix
    objecte. Registra els llindars i quantes repeticions s’han eliminat.
 3. Emparella prediccions i referències un a un **per model**, amb llindars d’IoU
@@ -131,31 +170,53 @@ finestres emergents en fer clic.
 
 **Capes i llegenda → Fons dels mapes** permet triar l’ortofoto del detall i el WMS del
 context de manera independent. El detall obri el raster local si està disponible; el
-context en mode **Automàtic** usa `review.wms` si estava configurat, o el WMS del
-catàleg amb el mateix `provider`, `product` i `year` que l’ortofoto de la calada.
+context en mode **Automàtic** usa `review.wms` si estava configurat, o el primer WMS
+del catàleg amb el mateix `provider`, `product` i `year` que l’ortofoto de l’eixida.
 Els WMS propis del projecte es declaren a `projects/<slug>/resources/reference-maps.yaml`
 amb la mateixa llista `reference_maps` que al fitxer de servidor `salabret-web.yaml`.
 Cada entrada declara `label`, `url`, `layer` i `attribution`; indica també `provider`,
 `product` i `year` per identificar l’edició. El catàleg del projecte complementa
-el del servidor i preval quan coincideixen `url` i `layer`. Editar-lo i recarregar
-la pàgina actualitza les opcions sense modificar les calades executades.
-Les etiquetes segueixen l’ordre **proveïdor · edició · accés · producte**, amb
-**Local (Pantena)** per als rasters catalogats en un paquet de Pantena i **WMS**
-per als serveis remots.
-Si no hi ha una coincidència única, usa el fons del detall. Es pot canviar la preferència
-del navegador també des de **Recursos del mapa** a Projecte i dades.
+el del servidor i preval quan coincideixen `url` i `layer`. El servidor pot carregar
+catàlegs compartits amb `reference_map_catalogs`, com `res/maps/icgc-orto-wms.yaml`:
+edicions RGB i infraroig territorials i locals, vols de costa i imatges de temporals
+i riuades. Les capes locals i temàtiques només cobreixen els àmbits publicats.
+Si no hi ha coincidència, usa el fons del detall. Amb un projecte desat,
+**Recursos del mapa** mostra una taula dels serveis web amb l’edició, la capa, l’enllaç i
+si cada entrada ve del projecte o del servidor. També permet canviar el fons de context
+i afegir un WMS sense modificar les calades executades.
+La cerca de dalt filtra les capes per any, nom o tipus, per exemple `2024 IRC`.
+Per substituir el catàleg compartit o combinar-lo amb un de propi, posa els
+fitxers YAML que vols carregar a `reference_map_catalogs`. Si només vols afegir
+capes a un projecte, usa el botó **+** de la finestra.
+Els WMS d’aquesta taula són per al visor; les fonts locals d’anàlisi continuen a
+**Campanyes → Fonts de la campanya**.
 
-La llegenda separa les zones de revisió (ROI, contorn groc amb vora fosca), els xips del
+La llegenda separa les calades (ROI, contorn groc amb vora fosca), els xips del
 model (contorn blanc discontinu), les llavors preparades i les llavors de la font completa.
+**Mostra els elements** filtra les capes visibles per tota la zona, pels elements
+d’origen de la captura actual o per la resta. El contorn actiu queda visible
+com a referència i les caselles de capes continuen funcionant per separat.
 Un ROI és tot el retall preparat per a una zona; un xip és un tros que s’ha passat al
-model. **Enquadra tota la cobertura de la calada** inclou les zones i xips sense màscares
+model. **Enquadra tota la cobertura de l’eixida** inclou les calades i xips sense màscares
 a la cua. Les capes de cobertura i les de propostes i màscares finals es consulten per
 rectangle de vista. Els runs nous desen els ROI com a capa espacial en `review.gpkg`;
 els antics els recuperen dels límits del retall registrats al mateix fitxer.
 
-El bloc **Sessió i traçabilitat** (`panels/activity.*`) és fora del formulari del projecte: també funciona quan
-les fonts ja són de lectura. `project-session.js` comparteix la sessió entre les fases d’una pestanya. El panell
-consulta l’activitat a demanda i permet verificar les empremtes d’un pla sense iniciar cap execució.
+El botó **Persones** permet triar el nom de l’operador (per defecte, **Furtiu**,
+operador anònim) i editar
+la llista de la campanya, fins i tot si les fonts ja són de lectura. La sessió es manté
+entre les fases d’una pestanya; cada acció conserva l’autoria registrada. El bloc
+**Quadern de pesca** consulta l’activitat a demanda i verifica les empremtes d’un pla.
+**Persones**, **Ajuda** i **Quant a** comparteixen el panell **Accions** amb els
+formularis breus de la vista. En Revisió és la tercera pestanya. Les finestres
+amb contingut més extens, com **Recursos del mapa**, tenen una vista pròpia.
+
+Pantena prepara el **calador** (àmbit i fonts d’entrada). A Salabret, una
+**campanya** (projecte) agrupa **eixides** (execucions) amb un objectiu i unes
+fonts compartides. En cada eixida, les **llavors** (punts de cerca) orienten
+les **calades** (finestres ROI); els models llegeixen els xips i proposen
+**captures** (màscares). Les adreces `?project=…&calada=…`, el CLI i els
+paquets desats continuen sent compatibles.
 
 ## On fer cada canvi
 

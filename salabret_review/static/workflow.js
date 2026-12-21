@@ -4,8 +4,15 @@
   let context = '', ticket = 0, current = null, timer = null;
   let editorLinks = {};
   const stages = ['projects','segment','review','analysis','export'];
+  function projectSlug() {
+    const project = editorLinks.projectSlug ?? current?.project ?? '';
+    return project.startsWith('external:') ? '' : project;
+  }
+
   function apply(state, reason = 'Cal acabar la inferència abans de revisar.') {
+    const previousProject = projectSlug();
     current = state;
+    if (previousProject !== projectSlug()) window.dispatchEvent(new Event('salabret:project-changed'));
     for (const link of document.querySelectorAll('.tool-navigation a')) {
       const stage = link.dataset.stage || (link.getAttribute('href') || '').split('?')[0].slice(1);
       if (!stages.includes(stage)) continue;
@@ -20,7 +27,7 @@
         link.title = label.textContent.trim();
       } else {
         link.removeAttribute('href'); link.setAttribute('role','link'); link.tabIndex = 0;
-        link.setAttribute('aria-disabled','true'); link.title = stage === 'segment' ? 'Obri i desa les dades del projecte abans de preparar un pla.' : state?.reasons?.[stage] || reason;
+        link.setAttribute('aria-disabled','true'); link.title = stage === 'segment' ? 'Obri i desa les dades de la campanya abans de preparar una eixida.' : state?.reasons?.[stage] || reason;
       }
     }
     window.showReviewCount?.(state?.review ? state.workspace_id : null);
@@ -46,10 +53,12 @@
       const stage = location.pathname.slice(1);
       if (['review','analysis','export'].includes(stage) && !state[stage]) location.replace(location.href);
       return state;
-    } catch { if (seq === ticket) apply(null, 'No s’ha pogut verificar l’estat de la calada.'); return null; }
+    } catch { if (seq === ticket) apply(null, 'No s’ha pogut verificar l’estat de l’eixida.'); return null; }
   }
   function set(query, reason, links = {}) {
+    const previousProject = projectSlug();
     editorLinks = links;
+    if (previousProject !== projectSlug()) window.dispatchEvent(new Event('salabret:project-changed'));
     if (context === query && query) return;
     context = query; ++ticket; clearInterval(timer); apply(null, reason);
     if (query) { refresh(); timer = setInterval(() => { if (!document.hidden) refresh(); }, 6000); }
@@ -85,5 +94,5 @@
     if (!response.ok) throw Error(response.statusText);
     return response.json();
   }
-  window.SalabretFlow = {open, set, refresh, people, get current(){return current;}};
+  window.SalabretFlow = {open, set, refresh, people, projectSlug, get current(){return current;}};
 })();

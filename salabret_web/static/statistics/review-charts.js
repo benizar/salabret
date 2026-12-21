@@ -58,7 +58,7 @@ function chartRow(label, figure, count) {
 
 function renderBars(series) {
   if (!series.length) {
-    bars.replaceChildren(node("p", "chart-note", "No hi ha màscares revisables en aquesta calada."));
+    bars.replaceChildren(node("p", "chart-note", "No hi ha màscares revisables en aquesta eixida."));
     return;
   }
   const totals = series.map(({outcomes: counts}) => Object.values(counts).reduce((a, b) => a + b, 0));

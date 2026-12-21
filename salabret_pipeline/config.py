@@ -103,9 +103,23 @@ def validate_segmentation(config: dict[str, Any]) -> dict[str, Any]:
         raise ValueError(
             "Segmentation maximum_mask_to_prompt_area_ratio must be positive"
         )
+    roi_retry = config.get("roi_retry", {})
+    if not isinstance(roi_retry, Mapping) or type(roi_retry.get("enabled", True)) is not bool:
+        raise ValueError("Segmentation roi_retry must be a mapping with a boolean enabled")
+    edge_margin = float(roi_retry.get("edge_margin_px", 1))
+    minimum_coverage = float(roi_retry.get("minimum_fragment_coverage", 0.8))
+    if not math.isfinite(edge_margin) or edge_margin < 0:
+        raise ValueError("ROI retry edge_margin_px must be non-negative")
+    if not 0 < minimum_coverage <= 1:
+        raise ValueError("ROI retry minimum_fragment_coverage must be in (0, 1]")
     return {
         **config,
         "candidate_policy": candidate_policy,
+        "roi_retry": {
+            "enabled": roi_retry.get("enabled", True),
+            "edge_margin_px": edge_margin,
+            "minimum_fragment_coverage": minimum_coverage,
+        },
         "quality": {
             **quality,
             "minimum_prompt_overlap": minimum_prompt_overlap,

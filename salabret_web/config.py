@@ -147,6 +147,11 @@ def _reference_maps(value: object) -> tuple[ReferenceMap, ...]:
     return tuple(ReferenceMap.from_mapping(item) for item in value)
 
 
+def _read_reference_maps(path: Path) -> tuple[ReferenceMap, ...]:
+    data = _mapping(yaml.safe_load(path.read_text(encoding="utf-8")), "reference map catalog")
+    return _reference_maps(data.get("reference_maps"))
+
+
 def load_project_reference_maps(project_root: Path) -> tuple[ReferenceMap, ...]:
     """Read the optional project map catalog independently of the run config."""
     catalog = project_root / "resources" / "reference-maps.yaml"
@@ -154,8 +159,7 @@ def load_project_reference_maps(project_root: Path) -> tuple[ReferenceMap, ...]:
         path = catalog.resolve(strict=True)
         if not path.is_relative_to(project_root.resolve()):
             raise ValueError("El fitxer ha de quedar dins del projecte.")
-        data = _mapping(yaml.safe_load(path.read_text(encoding="utf-8")), "reference map catalog")
-        return _reference_maps(data.get("reference_maps"))
+        return _read_reference_maps(path)
     except FileNotFoundError:
         return ()
     except (OSError, RuntimeError, ValueError, yaml.YAMLError) as error:
@@ -243,6 +247,15 @@ def load_web_config(path: Path) -> WebConfig:
     presets = raw.get('startup_drafts', [])
     if not isinstance(presets, list):
         raise ValueError('startup_drafts must be an ordered list')
+    map_catalogs = raw.get("reference_map_catalogs", [])
+    if not isinstance(map_catalogs, list):
+        raise ValueError("reference_map_catalogs must be a list of YAML paths")
+    reference_maps: dict[tuple[str, str], ReferenceMap] = {}
+    for path in map_catalogs:
+        for entry in _read_reference_maps(_resolved(base, path, "reference map catalog")):
+            reference_maps[entry.url, entry.layer] = entry
+    for entry in _reference_maps(raw.get("reference_maps", [])):
+        reference_maps[entry.url, entry.layer] = entry
     return WebConfig(
         host=host,
         port=port,
@@ -260,7 +273,7 @@ def load_web_config(path: Path) -> WebConfig:
         project_transfer_max_bytes=transfer_max_bytes,
         input_roots=tuple(input_roots),
         startup_drafts=tuple(DraftPreset.from_mapping(item) for item in presets),
-        reference_maps=_reference_maps(raw.get("reference_maps", [])),
+        reference_maps=tuple(reference_maps.values()),
         minimum_accepted_masks=minimum_accepted,
         resource_catalogs=tuple(
             (

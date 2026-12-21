@@ -23,7 +23,7 @@ def runtime_files() -> set[Path]:
         files.update(p.relative_to(ROOT) for p in (ROOT / directory).rglob('*') if p.is_file() and not p.is_symlink()
                      and p.suffix in {'.html', '.css', '.js', '.mjs', '.svg', '.json'})
     files.update(map(Path, ('scripts/desktop.py', 'compose.desktop.yaml', 'compose.desktop-gpu.yaml', 'salabret_provenance.py',
-                            'docs/web-ui.md', 'docs/local-mask-trial.md',
+                             'docs/web-ui.md', 'docs/local-mask-trial.md', 'res/maps/icgc-orto-wms.yaml',
                             'res/samples/preparacio/punts.geojson', 'res/samples/preparacio/unitats.geojson',
                             'res/samples/preparacio/mosaic.vrt', 'res/samples/preparacio/graella.asc',
                             'res/brand/salabret-dock.svg', 'res/brand/generated/salabret-128.png')))

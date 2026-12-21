@@ -21,6 +21,7 @@ from salabret_pipeline.shared_imagery import (
 from salabret_pipeline.calades import project_run_lock
 from .config import DraftPreset
 from .local_inputs import require_local_project
+from .project_preferences import project_roster
 from salabret_pipeline.input_receipts import check_vectors
 from salabret_pipeline.project import (
     ProjectContext,
@@ -152,11 +153,11 @@ def save_project_fields(context: ProjectContext, payload: Mapping[str, Any], roo
     with project_run_lock(context.root):
         current = ProjectContext.load(context.project_slug, projects_root=context.layout.projects_root)
         if project_data_locked(current):
-            raise FileExistsError('El projecte és immutable perquè ja té calades. Clona’l sense calades per modificar-lo.')
+            raise FileExistsError('La campanya és immutable perquè ja té eixides. Clona-la sense eixides per modificar-la.')
         if payload.get('slug', current.project_slug) != current.project_slug:
-            raise ValueError('No es pot canviar l’identificador del projecte.')
+            raise ValueError('No es pot canviar l’identificador de la campanya.')
         if payload.get('base_sha256', current.config_sha256) != current.config_sha256:
-            raise FileExistsError('Aquest projecte ha canviat en una altra finestra. Torna a obrir-lo.')
+            raise FileExistsError('Aquesta campanya ha canviat en una altra finestra. Torna a obrir-la.')
         config = deepcopy(current.config)
         _apply_project_fields(config, payload)
         config['plan_storage'] = 'named'
@@ -182,7 +183,7 @@ def inference_draft(context: ProjectContext, payload: Mapping[str, Any]) -> Proj
               'context_size_m','max_context_width_px','max_context_height_px','proposal_models','models','vocabulary',
               'model_settings','device','prepare_only','visual_limit'}
     if not isinstance(payload, Mapping) or set(payload) - fields:
-        raise ValueError('El pla només admet paràmetres de calada. Les entrades pertanyen a Projecte i dades.')
+        raise ValueError('El pla només admet paràmetres d’eixida. Les fonts es trien a Campanyes.')
     config = deepcopy(context.config)
     config['pipeline']['imagery']['context_size_m'] = _number(payload,'context_size_m',minimum=1,
         default=float(config['pipeline']['imagery'].get('context_size_m',128)))
@@ -200,7 +201,7 @@ def save_inference_plan(context: ProjectContext, payload: Mapping[str, Any]) -> 
     with project_run_lock(context.root):
         current = ProjectContext.load(context.project_slug, projects_root=context.layout.projects_root, calada_id=context.layout.calada_id)
         if current.data_only or (project_execution(current) or {}).get('state') in {'completed','prepared','reviewable','stale'}:
-            raise FileExistsError('No es pot substituir aquesta calada. Crea un pla nou.')
+            raise FileExistsError('No es pot substituir aquesta eixida. Crea un pla nou.')
         return _publish_config(inference_draft(current,payload))
 
 
@@ -236,7 +237,7 @@ def clone_project(
         config = cloned.config
         config['plan_storage'] = 'named'
         config['raster_retention'] = context.config.get('raster_retention','crops')
-        config['project'].update(name=name, description=description, team=list(context.config['project'].get('team', [])))
+        config['project'].update(name=name, description=description, team=project_roster(context))
         base = context.pipeline_config
         for key in ('source','imagery','parcels','buildings','spatial_context','input_metadata'):
             if key in base:
@@ -267,7 +268,7 @@ def clone_project(
                 try:
                     os.link(original,target)
                 except OSError as error:
-                    raise ValueError(f'No es pot enllaçar {original.name} al clon en aquest disc. Obri un projecte amb les fonts externes.') from error
+                    raise ValueError(f'No es pot enllaçar {original.name} al clon en aquest disc. Obri una campanya amb les fonts externes.') from error
 
         def shared(value: str) -> str:
             original = context.resolve_input_path(value)
@@ -368,7 +369,7 @@ def delete_project(projects_root: Path, slug: str) -> None:
     with project_run_lock(layout.root):
         context = ProjectContext.load(slug, projects_root=projects_root)
         if project_data_locked(context):
-            raise FileExistsError('Aquest projecte conté calades o resultats. No es pot eliminar des de Salabret.')
+            raise FileExistsError('Aquesta campanya conté eixides o resultats. No es pot eliminar des de Salabret.')
         os.replace(layout.root, tombstone)
     shutil.rmtree(tombstone)
 

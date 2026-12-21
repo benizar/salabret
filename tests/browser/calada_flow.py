@@ -35,13 +35,14 @@ def exercise(browser: webdriver.Chrome) -> None:
         return js('const s=getComputedStyle(arguments[0]).backgroundColor,c=document.createElement("canvas").getContext("2d");c.fillStyle=s;c.fillRect(0,0,1,1);return Math.max(...c.getImageData(0,0,1,1).data.slice(0,3));',el)
     wait.until(lambda _: lightness(field('vocabulary_negative_labels')) < 128)
     help_button = browser.find_element(By.CLASS_NAME, 'about-trigger'); help_button.click()
-    about = by_id('about-dialog'); assert about.is_displayed() and about.find_element(By.TAG_NAME,'img').size['width'] >= 96
+    about = by_id('about-action'); assert about.is_displayed() and about.find_element(By.TAG_NAME,'img').size['width'] >= 96
     assert not browser.find_elements(By.CSS_SELECTOR,'.suite-header img')
     assert not about.find_elements(By.TAG_NAME,'select')
     browser.execute_cdp_cmd('Emulation.setEmulatedMedia', {'features':[{'name':'prefers-color-scheme','value':'light'}]})
     assert dark_chrome()
     by_id('about-title').click(); assert about.is_displayed()
-    ActionChains(browser).move_to_element_with_offset(about,-int(about.size['width']/2)-5,0).click().perform()
+    assert not browser.find_elements(By.CSS_SELECTOR, 'dialog[open]')
+    about.find_element(By.XPATH, '../button[contains(@class,"actions-close")]').click()
     wait.until(lambda _: not about.is_displayed()); assert browser.switch_to.active_element == help_button
     help_button.click(); browser.switch_to.active_element.send_keys(Keys.ESCAPE)
     wait.until(lambda _: not about.is_displayed()); assert browser.switch_to.active_element == help_button
@@ -59,15 +60,33 @@ def exercise(browser: webdriver.Chrome) -> None:
         wait.until(lambda _: not by_id(dialog).is_displayed())
 
     by_id('open-map-resources').click()
-    wait.until(lambda _: 'WMS d’un any anterior' in by_id('map-resources').text)
-    assert 'WMS de prova' in by_id('map-resources').text
+    table = by_id('map-resources').find_element(By.TAG_NAME, 'table')
+    wait.until(lambda _: 'WMS d’un any anterior' in table.text)
+    entries = table.find_elements(By.CSS_SELECTOR, 'tbody tr')
+    assert any('WMS d’un any anterior' in row.text and 'Campanya' in row.text for row in entries)
+    assert any('WMS de prova' in row.text and 'Servidor' in row.text for row in entries)
+    assert len(Select(by_id('resource-context-map')).options) == len(entries) + 2
+    search = by_id('map-resource-search')
+    search.send_keys('2023')
+    assert 'WMS d’un any anterior' in table.text and 'WMS de prova' not in table.text
+    search.clear()
+    search.send_keys('cap-capa')
+    assert 'Cap capa coincideix' in by_id('map-resource-status').text
+    search.send_keys(Keys.CONTROL, 'a', Keys.NULL, Keys.BACKSPACE)
+    by_id('new-map-resource').click()
+    entry = by_id('map-resource-form')
+    for key, value in {'label': 'WMS afegit', 'url': 'http://web:8000/reference-wms',
+                       'layer': 'extra', 'attribution': 'Prova'}.items():
+        entry.find_element(By.NAME, key).send_keys(value)
+    entry.find_element(By.CSS_SELECTOR, 'button[type=submit]').click()
+    wait.until(lambda _: 'WMS afegit' in table.text)
     close_dialog('map-resources')
 
-    def guide_drawer(view: str) -> None:
+    def guide_panel(view: str) -> None:
         browser.set_window_size(820,768); by_id('open-guide').click()
-        assert view in by_id('workspace-guide').get_attribute('aria-label')
+        assert view in by_id('guide-action').find_element(By.TAG_NAME, 'h2').text
         by_id('open-guide').click()
-        wait.until(lambda _: not by_id('workspace-guide').is_displayed() and by_id('open-guide').get_attribute('aria-expanded') == 'false')
+        wait.until(lambda _: not by_id('guide-action').is_displayed() and by_id('open-guide').get_attribute('aria-expanded') == 'false')
         assert browser.switch_to.active_element == by_id('open-guide')
         browser.set_window_size(1366,768)
 
@@ -385,8 +404,8 @@ def exercise(browser: webdriver.Chrome) -> None:
     ActionChains(browser).move_to_element(legend).perform()
     wait.until(lambda _: by_id('review-basemap').is_displayed())
     Select(by_id('review-basemap')).select_by_value('local')
-    assert not browser.find_elements(By.CSS_SELECTOR,'.guide-dock,.tool-ribbon')
-    by_id('open-guide').click(); assert 'Revisió' in by_id('workspace-guide').get_attribute('aria-label'); close_dialog('workspace-guide')
+    assert not browser.find_elements(By.CSS_SELECTOR,'.actions-dock,.tool-ribbon')
+    by_id('open-guide').click(); assert 'Revisió' in by_id('guide-action').find_element(By.TAG_NAME, 'h2').text; close_dialog('guide-action')
     assert dark_chrome() and by_id('status-calada-name').text == 'Resultat sintètic'
     by_id('execution-link').click()
     wait.until(lambda _: by_id('calada-select').get_attribute('value') == 'resultat-fixture' and by_id('segment-open-analysis').get_attribute('href'))
@@ -413,16 +432,16 @@ def exercise(browser: webdriver.Chrome) -> None:
              'l’abast de la deduplicació és diferent', 'els llindars de deduplicació són diferents']
     wait.until(lambda _: by_id('flow-export').get_attribute('href'))
     assert dark_chrome() and by_id('status-calada-name').text == 'Resultat sintètic'
-    assert browser.find_element(By.CLASS_NAME,'guide-dock').is_displayed()
+    assert browser.find_element(By.CLASS_NAME,'actions-dock').is_displayed()
     responsive_actions()
-    guide_drawer('Anàlisi')
+    guide_panel('Anàlisi')
     screenshot('analisi-calades'); by_id('flow-export').click()
     wait.until(lambda _: by_id('collection').get_attribute('value') == 'masks')
     assert by_id('export-actor').get_attribute('value') == 'Furtiu' and by_id('product').is_enabled()
     assert dark_chrome() and by_id('status-calada-name').text == 'Resultat sintètic'
     responsive_actions()
     by_id('export-actor').clear(); by_id('export-actor').send_keys('Persona que exporta')
-    guide_drawer('Exportació'); assert by_id('export-actor').get_attribute('value') == 'Persona que exporta'
+    guide_panel('Exportació'); assert by_id('export-actor').get_attribute('value') == 'Persona que exporta'
     mode = Select(by_id('export-package-options').find_element(By.TAG_NAME,'select'))
     assert mode.first_selected_option.get_attribute('value') == 'reference'
     wait.until(lambda _: 'que no es copia' in by_id('export-package-options').text)
@@ -447,7 +466,9 @@ def exercise(browser: webdriver.Chrome) -> None:
     browser.get(base + '/projects?project=calada-local')
     wait.until(lambda _: by_id('duplicate-project').is_displayed())
     responsive_actions()
+    by_id('open-people').click()
     wait.until(lambda _: 'Persona que exporta' in by_id('project-other-people').text and 'Segona execució' in by_id('project-other-people').text)
+    close_dialog('people-action')
     by_id('activity-details').find_element(By.TAG_NAME,'summary').click()
     wait.until(lambda _: 'Paquet publicat' in by_id('activity-events').text and 'Anàlisi calculada' in by_id('activity-events').text)
     js('arguments[0].scrollIntoView({block:"start"})',by_id('activity-heading'))
@@ -498,6 +519,7 @@ def exercise_mask_info(browser: webdriver.Chrome) -> None:
         },
         'properties': {
             'sample_id': 'prepared',
+            'source_fids': [1],
             'source_chip_refs': ['prepared:chip-350050'],
             'representative_prompt_model': 'solarseg',
             'representative_prompt_score': 0.858,
@@ -524,6 +546,13 @@ def exercise_mask_info(browser: webdriver.Chrome) -> None:
     by_id = lambda name: browser.find_element(By.ID, name)
     wait.until(lambda _: by_id('fit-roi').is_enabled())
     Select(by_id('model-filter')).select_by_value('solarseg')
+    legend = browser.find_element(By.CSS_SELECTOR, '#map .leaflet-control-layers-toggle')
+    ActionChains(browser).move_to_element(legend).perform()
+    scope = Select(by_id('review-layer-scope'))
+    scope.select_by_value('capture')
+    assert scope.first_selected_option.text == 'De la captura actual'
+    scope.select_by_value('others')
+    scope.select_by_value('all')
     assert not by_id('reviewer').is_displayed()
     assert browser.execute_script("""
         const reviewer = document.getElementById('reviewer-menu');
@@ -549,9 +578,36 @@ def exercise_mask_info(browser: webdriver.Chrome) -> None:
     by_id('reviewer-dialog').find_element(By.CSS_SELECTOR, 'header button').click()
     assert not by_id('reviewer-dialog').is_displayed()
     by_id('remove').click()
-    assert 'Segmentació incorrecta' in by_id('remove-dialog').text
+    assert by_id('actions-tab').get_attribute('aria-selected') == 'true'
+    assert 'segmentació incorrecta' in by_id('remove-action').text
+    assert 'una ombra' in by_id('remove-action').text
+    reason = lambda key: by_id('remove-action').find_element(By.CSS_SELECTOR, f'input[value="{key}"]')
+    assert reason('incorrect_segmentation').is_selected()
+    reason('false_positive').click()
+    assert reason('false_positive').is_selected() and not reason('incorrect_segmentation').is_selected()
+    for width in (1024, 390):
+        browser.set_window_size(width, 820)
+        assert browser.execute_script("""
+            const map = document.getElementById('map').getBoundingClientRect();
+            const inspector = document.querySelector('.inspector').getBoundingClientRect();
+            return map.width > 0 && map.height > 0 &&
+                (map.right <= inspector.left || map.bottom <= inspector.top);
+        """)
+    browser.set_window_size(1024, 600)
     by_id('remove-cancel').click()
+    assert not by_id('remove-action').is_displayed()
+    by_id('remove').click()
+    by_id('work-tab').click()
+    Select(by_id('model-filter')).select_by_value('all')
+    by_id('goto-input').send_keys('accepted', Keys.ENTER)
+    by_id('actions-tab').click()
+    assert not by_id('remove-action').is_displayed()
+    by_id('work-tab').click()
+    by_id('goto-input').clear()
+    by_id('goto-input').send_keys('mask-with-evidence', Keys.ENTER)
+    Select(by_id('model-filter')).select_by_value('solarseg')
     by_id('edit').click()
+    assert by_id('actions-tab').get_attribute('aria-selected') == 'true'
     by_id('reviewer-menu').click()
     assert by_id('reviewer-dialog').is_displayed()
     by_id('reviewer-dialog').find_element(By.CSS_SELECTOR, 'header button').click()
@@ -563,8 +619,31 @@ def exercise_mask_info(browser: webdriver.Chrome) -> None:
     assert int(by_id('geometry-feedback').text.split()[0]) <= 5
     by_id('rectangle-geometry').click()
     wait.until(lambda _: by_id('geometry-feedback').text.startswith('4 vèrtexs'))
+    by_id('l-geometry').click()
+    wait.until(lambda _: by_id('geometry-feedback').text.startswith('6 vèrtexs'))
+    ActionChains(browser).move_to_element_with_offset(by_id('rotation-dial'), 10, 0).click().perform()
+    wait.until(lambda _: by_id('rotation-value').text != '0°' and by_id('mirror-geometry').is_enabled())
+    by_id('mirror-geometry').click()
+    wait.until(lambda _: by_id('rotation-value').text == '0°' and by_id('grow-geometry').is_enabled())
+    by_id('grow-geometry').click()
+    wait.until(lambda _: 'previsualització sense desar' in by_id('geometry-feedback').text)
+    by_id('shrink-geometry').click()
+    wait.until(lambda _: 'previsualització sense desar' in by_id('geometry-feedback').text)
     by_id('cancel-geometry').click()
     assert not by_id('geometry-tools').is_displayed()
+    by_id('edit').click()
+    wait.until(lambda _: by_id('vertex-range').text)
+    assert int(by_id('vertex-slider').get_property('value')) <= 8
+    by_id('vertex-slider').send_keys(Keys.HOME)
+    wait.until(lambda _: 'previsualització sense desar' in by_id('geometry-feedback').text)
+    by_id('accept-geometry').click()
+    wait.until(lambda _: not by_id('geometry-tools').is_displayed() and by_id('undo').is_enabled())
+    with urlopen(f'{project_url}/api/workspaces/{workspace}/collections/masks/items/mask-with-evidence') as response:
+        properties = json.load(response)['properties']
+    assert properties['_review_state'] == 'reviewed' and properties['_review_geometry_edited']
+    by_id('undo').click()
+    wait.until(lambda _: not by_id('undo').is_enabled())
+    by_id('work-tab').click()
     for action, gesture in (('multi-select', 'fes clic'), ('box-select', 'Maj premuda i arrossega')):
         ActionChains(browser).move_to_element(by_id(action)).perform()
         wait.until(lambda _: gesture in by_id('action-tooltip').text)
@@ -610,6 +689,49 @@ def exercise_mask_info(browser: webdriver.Chrome) -> None:
         masks = {item['id']:item['properties'] for item in json.load(response)['features']}
     assert masks['accepted']['_review_decision'] == 'include'
     assert masks['mask-with-evidence']['_review_removal_reason'] == 'model_omitted'
+    by_id('split-view').click()
+    by_id('draw').click()
+    draft = lambda: browser.find_element(By.CSS_SELECTOR, '#map path.review-draft')
+    assert by_id('geometry-title').text == 'Crea una captura'
+    assert abs(draft().size['height'] - by_id('map').size['height'] / 4) <= 3
+    corner = lambda: browser.find_element(By.CSS_SELECTOR, '.geometry-handle-ne')
+    original_height = draft().size['height']
+    ActionChains(browser).drag_and_drop_by_offset(corner(), 25, -25).perform()
+    assert draft().size['height'] > original_height
+    center = browser.find_element(By.CSS_SELECTOR, '.geometry-handle-center')
+    original_left = draft().rect['x']
+    ActionChains(browser).drag_and_drop_by_offset(center, 20, 0).perform()
+    assert abs(draft().rect['x'] - original_left - 20) <= 2
+    ActionChains(browser).double_click(center).perform()
+    assert by_id('geometry-handle-rotate').get_attribute('aria-pressed') == 'true'
+    before_rotate = draft().get_dom_attribute('d')
+    ActionChains(browser).drag_and_drop_by_offset(corner(), 20, 35).perform()
+    assert draft().get_dom_attribute('d') != before_rotate
+    by_id('geometry-freehand').click()
+    assert 'Marca els vèrtexs' in by_id('geometry-hint').text
+    assert not browser.find_elements(By.CSS_SELECTOR, '#map path.review-draft')
+    by_id('geometry-freehand').send_keys(Keys.ESCAPE)
+    assert draft().is_displayed() and by_id('geometry-freehand').text == 'Dibuixa a mà'
+    by_id('geometry-freehand').click()
+    for x, y in ((-40, -30), (40, -30), (40, 30), (-40, -30)):
+        ActionChains(browser).move_to_element_with_offset(by_id('map'), x, y).click().perform()
+    wait.until(lambda _: by_id('geometry-freehand').text == 'Dibuixa a mà')
+    assert draft().is_displayed() and by_id('vertex-slider').get_attribute('max') == '3'
+    by_id('cancel-geometry').click()
+    assert not browser.find_elements(By.CSS_SELECTOR, '#map path.review-draft')
+    items_url = f'{project_url}/api/workspaces/{workspace}/collections/masks/items'
+    with urlopen(items_url) as response:
+        assert len(json.load(response)['features']) == len(masks)
+    by_id('draw').click()
+    Select(by_id('triangle-geometry')).select_by_value('triangle_right')
+    wait.until(lambda _: '3 vèrtexs · previsualització' in by_id('geometry-feedback').text)
+    by_id('accept-geometry').click()
+    wait.until(lambda _: not by_id('geometry-action').is_displayed())
+    with urlopen(items_url) as response:
+        manual, = (item for item in json.load(response)['features']
+                   if item['properties']['_review_manually_created'])
+    assert manual['properties']['_review_state'] == 'reviewed'
+    assert len(manual['geometry']['coordinates'][0]) == 4
 
 
 def exercise_portable_calada(browser: webdriver.Chrome) -> None:

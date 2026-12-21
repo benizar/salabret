@@ -14,8 +14,8 @@
 <body><script src="/static/review-count.js"></script>
   <header class="suite-header">
     <label id="project-field" class="suite-project-selector topbar-field project-field" hidden>
-      <span id="project-label">Projecte</span>
-      <select id="project" aria-label="Projecte"></select>
+      <span id="project-label">Campanya</span>
+      <select id="project" aria-label="Campanya"></select>
     </label>
     <label id="collection-field" class="suite-project-selector topbar-field collection-field" hidden>
       <span>Col·lecció</span>
@@ -25,7 +25,7 @@
       <svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#person"></use></svg>
     </button>
     <nav id="workbench-navigation" class="tool-navigation" aria-label="Navegació entre eines" hidden>
-      <a href="/projects">Projecte i dades</a><a id="execution-link" href="/segment">Calada</a>
+      <a href="/projects">Campanyes</a><a id="execution-link" href="/segment">Eixides</a>
       <a id="review-link" class="active" href="/review" aria-current="page"><span>Revisió</span></a>
       <a id="analysis-link" href="/analysis"><span>Anàlisi</span></a>
       <a id="flow-export" href="/export">Exportació</a>
@@ -88,7 +88,7 @@
         <button id="fit-roi" class="map-view-button" type="button" title="Enquadra la zona de revisió (ROI) de la màscara activa" aria-label="Enquadra la zona de revisió (ROI) de la màscara activa" aria-pressed="false" disabled>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 11a1 1 0 1 0 0 2 1 1 0 1 0 0-2M4 8V6a2 2 0 0 1 2-2h2M4 16v2a2 2 0 0 0 2 2h2M16 4h2a2 2 0 0 1 2 2v2M16 20h2a2 2 0 0 0 2-2v-2"/></svg>
         </button>
-        <button id="fit-coverage" class="map-view-button" type="button" title="Enquadra tota la cobertura de la calada" aria-label="Enquadra tota la cobertura de la calada" disabled>
+        <button id="fit-coverage" class="map-view-button" type="button" title="Enquadra tota la cobertura de l’eixida" aria-label="Enquadra tota la cobertura de l’eixida" disabled>
           <svg viewBox="0 0 24 24" aria-hidden="true"><use href="/static/workbench.svg#fit-seeds"></use></svg>
         </button>
         <button id="box-zoom" class="map-view-button" type="button" title="Zoom per caixa" aria-label="Dibuixa una caixa per ajustar la vista" aria-pressed="false">
@@ -132,7 +132,7 @@
           <svg class="validation-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8 12 2.5 2.5L16 9"/></svg>
           <span>Accepta</span><kbd>Retorn</kbd>
         </button>
-        <button id="remove" class="action-button danger" type="button" title="Descarta (Supr)" aria-keyshortcuts="Delete">
+         <button id="remove" class="action-button danger" type="button" title="Descarta (Supr)" aria-keyshortcuts="Delete" aria-controls="remove-action" aria-expanded="false">
           <svg class="validation-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8.5 8.5 7 7M15.5 8.5l-7 7"/></svg>
           <span>Descarta</span><kbd>Supr</kbd>
         </button>
@@ -144,31 +144,25 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 8H4V3M4.5 7.5A8.5 8.5 0 1 1 4 15"/></svg>
           <span>Desfés</span><kbd>Ctrl+Z</kbd>
         </button>
-        <button id="edit" class="action-button geometry-action" type="button" title="Edita">
+         <button id="edit" class="action-button geometry-action" type="button" title="Edita" aria-controls="geometry-action" aria-expanded="false">
           <svg id="edit-pencil-icon" class="review-badge review-origin-edited" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M8.4 14.2 14.6 8l2.4 2.4-6.2 6.2-3.2.8.8-3.2Z"/></svg>
-          <svg id="edit-save-icon" viewBox="0 0 24 24" aria-hidden="true" hidden><path d="M5 3h12l2 2v16H5zM8 3v6h8V3M8 21v-7h8v7"/></svg>
           <span id="edit-label">Edita</span>
         </button>
-        <button id="draw" class="action-button geometry-action" type="button" title="Crea nova">
+         <button id="draw" class="action-button geometry-action" type="button" title="Crea nova" aria-controls="geometry-action" aria-expanded="false">
           <svg id="draw-manual-icon" class="review-badge review-origin-manual" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 7v10M7 12h10"/></svg>
           <span id="draw-label">Crea nova</span>
         </button>
       </nav>
-      <form id="geometry-tools" class="geometry-tools" aria-label="Eines de geometria" novalidate hidden>
-        <label id="simplify-target">Màxim de vèrtexs <input id="vertex-limit" type="number" min="3" step="1" value="8" required></label>
-        <button id="simplify-geometry" type="submit">Simplifica</button>
-        <button id="rectangle-geometry" type="button" title="Substitueix el contorn per un rectangle orientat d’àrea similar">Rectangle d’àrea similar</button>
-        <button id="cancel-geometry" type="button" title="Ix de l’edició sense desar (Esc)">Cancel·la l’edició</button>
-        <output id="geometry-feedback" aria-live="polite"></output>
-      </form>
       </div>
       </div>
     </section>
     <aside class="inspector">
       <div class="tabs" role="tablist" aria-label="Informació de revisió">
         <button id="work-tab" role="tab" aria-selected="true" aria-controls="work-panel" type="button">Revisió</button>
-        <button id="metadata-tab" role="tab" aria-selected="false" aria-controls="metadata-panel" type="button">Metadades</button>
+        <button id="metadata-tab" role="tab" aria-selected="false" aria-controls="metadata-panel" type="button" tabindex="-1">Metadades</button>
+        <button id="actions-tab" role="tab" aria-selected="false" aria-controls="actions-panel" type="button" tabindex="-1">Accions</button>
       </div>
+      <div id="message" role="status"></div>
       <section id="work-panel" class="tab-panel" role="tabpanel" aria-labelledby="work-tab">
         <section class="inspector-section navigation-section" aria-label="Accés a màscares">
           <p id="coverage-counts" class="coverage-counts"></p>
@@ -184,7 +178,7 @@
               </button>
             </div>
             <div class="current-mask-context" aria-live="polite">
-              <span class="current-mask-label">Màscara actual</span>
+              <span class="current-mask-label">Captura actual <small>(màscara)</small></span>
               <div id="current-id" class="current-id">Cap màscara seleccionada</div>
             </div>
           </form>
@@ -258,7 +252,6 @@
           </label>
           <div id="automatic-state" class="state">Selecciona una col·lecció</div>
         </section>
-        <div id="message" role="status"></div>
       </section>
       <section id="metadata-panel" class="tab-panel" role="tabpanel" aria-labelledby="metadata-tab" hidden>
         <section id="mask-evidence" aria-labelledby="mask-metadata-title" tabindex="-1" hidden>
@@ -278,6 +271,92 @@
           <dl id="imagery-details" class="metadata-data"></dl>
         </details>
       </section>
+      <section id="actions-panel" class="tab-panel workspace-actions" role="tabpanel" aria-labelledby="actions-tab" hidden>
+        <button class="actions-close icon-control" type="button" aria-label="Tanca l’acció" title="Tanca l’acció" hidden><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#close"></use></svg></button>
+        <p class="actions-idle">Tria una acció i apareixerà ací. Per exemple, selecciona una captura <small>(màscara)</small> i prem «Descarta» per indicar per què la tornes a l’aigua.</p>
+        <section id="remove-action" hidden>
+          <form id="remove-form">
+            <h2 id="remove-title" tabindex="-1">Descarta la captura <small>(màscara)</small></h2>
+            <p id="remove-target" class="action-hint"></p>
+            <fieldset class="remove-reasons">
+              <legend class="action-sr-only">Tria el motiu del descart</legend>
+              <label><input type="radio" name="removal-reason" value="incorrect_segmentation" checked><span><b>Contorn incorrecte</b> <small>(segmentació incorrecta)</small><span class="reason-example">Hi ha panells, però la màscara agafa mitja teulada o ajunta dos grups.</span></span></label>
+              <label><input type="radio" name="removal-reason" value="false_positive"><span><b>Captura aparent</b> <small>(fals positiu)</small><span class="reason-example">No hi ha panells: el model hi ha confós una ombra, una claraboia o un altre element.</span></span></label>
+              <label><input type="radio" name="removal-reason" value="partial_installation"><span><b>Captura incompleta</b> <small>(màscara incompleta)</small><span class="reason-example">Hi ha més panells del mateix grup, per exemple més enllà de la vora d’un xip.</span></span></label>
+              <label><input type="radio" name="removal-reason" value="valid_alternative"><span><b>Alternativa vàlida</b><span class="reason-example">El contorn és acceptable i ja n’has triat un altre.</span></span></label>
+              <label><input type="radio" name="removal-reason" value="occluded_or_unclear"><span><b>Captura poc clara</b><span class="reason-example">La vegetació o la falta de detall impedeixen confirmar-la.</span></span></label>
+              <label><input id="remove-other-toggle" type="radio" name="removal-reason" value="other"><span><b>Altre motiu</b></span></label>
+            </fieldset>
+            <label id="remove-other-field" class="action-field" hidden>
+              Descriu el motiu
+              <input id="remove-other-text" type="text" autocomplete="off" disabled>
+            </label>
+            <p id="remove-error" class="action-error" role="alert"></p>
+            <div class="action-buttons-inline">
+              <button id="remove-confirm" class="action-danger" type="submit">Descarta</button>
+              <button id="remove-cancel" type="button">Cancel·la</button>
+            </div>
+          </form>
+        </section>
+        <section id="geometry-action" hidden>
+          <h2 tabindex="-1"><span id="geometry-title">Ajusta la captura</span> <small id="geometry-subtitle">(edició de geometria)</small></h2>
+          <form id="geometry-tools" novalidate>
+            <p id="geometry-hint" class="action-hint"></p>
+            <div class="action-buttons-inline">
+              <button id="geometry-vertices" type="button" aria-pressed="true"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#simplify"></use></svg>Vèrtexs</button>
+              <button id="geometry-handles" type="button" aria-pressed="false"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#scale-corner"></use></svg>Tiradors</button>
+              <button id="geometry-handle-rotate" type="button" aria-pressed="false" hidden><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#rotate"></use></svg>Gira al mapa</button>
+              <button id="geometry-freehand" type="button" hidden><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#draw-rectangle"></use></svg><span>Dibuixa a mà</span></button>
+            </div>
+            <fieldset id="simplify-target" class="geometry-settings">
+              <legend>Simplifica el contorn</legend>
+              <label for="vertex-slider">Màxim de vèrtexs</label>
+              <div class="geometry-range">
+                <input id="vertex-slider" type="range" min="3" max="8" step="1" value="8" aria-describedby="vertex-range">
+                <input id="vertex-limit" type="number" min="3" step="1" value="8" aria-label="Màxim de vèrtexs (valor exacte)" required>
+              </div>
+              <p id="vertex-range" class="action-hint"></p>
+              <button id="simplify-geometry" type="submit"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#simplify"></use></svg>Simplifica</button>
+            </fieldset>
+            <fieldset id="reshape-tools" class="geometry-settings">
+              <legend>Forma i orientació</legend>
+              <div class="action-buttons-inline">
+                <button id="rectangle-geometry" type="button" title="Rectangle orientat d’àrea equivalent"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#rectangle"></use></svg>Rectangle</button>
+                <button id="l-geometry" type="button" title="Contorn orientat en L, d’àrea equivalent"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#l-shape"></use></svg>Forma en L</button>
+                <button id="mirror-geometry" type="button" title="Inverteix la dreta i l’esquerra respecte del centre"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#mirror"></use></svg>Simetria</button>
+                <select id="triangle-geometry" aria-label="Forma de triangle">
+                  <option value="">Triangles…</option>
+                  <option value="triangle_equilateral">Triangle equilàter</option>
+                  <option value="triangle_isosceles">Triangle isòsceles</option>
+                  <option value="triangle_right">Triangle rectangle</option>
+                  <option value="triangle_scalene">Triangle escalè</option>
+                </select>
+              </div>
+              <label class="geometry-rotation">
+                <span class="rotation-dial" id="rotation-dial">
+                  <input id="rotation-angle" type="range" min="0" max="360" step="1" value="0" aria-label="Angle de rotació en graus">
+                </span>
+                <span>Gira <output id="rotation-value" for="rotation-angle">0°</output></span>
+              </label>
+            </fieldset>
+            <fieldset id="buffer-tools" class="geometry-settings">
+              <legend>Amplia o redueix <small>(marge)</small></legend>
+              <div class="action-buttons-inline">
+                <button id="shrink-geometry" class="icon-control" type="button" aria-label="Redueix el contorn" title="Redueix el contorn"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#subtract"></use></svg></button>
+                <label class="buffer-distance"><input id="buffer-pixels" type="number" min="1" max="1000" step="1" value="1" required> píxels</label>
+                <button id="grow-geometry" class="icon-control" type="button" aria-label="Amplia el contorn" title="Amplia el contorn"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#add"></use></svg></button>
+              </div>
+              <p id="buffer-resolution" class="action-hint"></p>
+            </fieldset>
+            <output id="geometry-feedback" aria-live="polite"></output>
+            <div class="action-buttons-inline">
+              <button id="cancel-geometry" type="button" title="Ix de l’edició sense desar (Esc)"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#stop"></use></svg>Cancel·la</button>
+              <button id="save-geometry" type="button"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#save"></use></svg><span>Desa el contorn</span></button>
+              <button id="accept-geometry" type="button" class="action-accept"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#validate"></use></svg>Desa i accepta</button>
+            </div>
+          </form>
+        </section>
+      </section>
     </aside>
   </main>
   <footer class="desk-status"><span class="status-app">Salabret</span><strong id="status-project-name">Paquet de revisió</strong><span id="status-calada-name"></span><span id="phase-message" role="status"></span></footer>
@@ -285,33 +364,6 @@
     document.getElementById('workbench-navigation').hidden = false;
     window.reviewFlowReady = window.SalabretFlow.open();
   }</script>
-  <dialog id="remove-dialog" class="doubt-dialog remove-dialog">
-    <form id="remove-form">
-      <p class="section-label">Motiu del descart</p>
-      <h2 id="remove-title">Descarta la màscara</h2>
-      <p id="remove-description">Selecciona un o més motius per descartar la selecció.</p>
-      <fieldset class="remove-reasons" aria-describedby="remove-description">
-        <legend>Motius</legend>
-        <label><input type="checkbox" name="removal-reason" value="false_positive"><span>Fals positiu</span></label>
-        <label><input type="checkbox" name="removal-reason" value="duplicate"><span>Duplicada</span></label>
-        <label><input type="checkbox" name="removal-reason" value="valid_alternative"><span>Alternativa vàlida a la màscara triada</span></label>
-        <label><input type="checkbox" name="removal-reason" value="incorrect_segmentation"><span>Segmentació incorrecta</span></label>
-        <label><input type="checkbox" name="removal-reason" value="partial_installation"><span>Instal·lació parcial</span></label>
-        <label><input type="checkbox" name="removal-reason" value="occluded_or_unclear"><span>Tapada o poc clara</span></label>
-        <label><input type="checkbox" name="removal-reason" value="outside_area_of_interest"><span>Fora de la zona d’interés</span></label>
-        <label><input id="remove-other-toggle" type="checkbox" name="removal-reason" value="other"><span>Altre motiu</span></label>
-      </fieldset>
-      <label class="remove-other-field">
-        <span>Descriu el motiu</span>
-        <input id="remove-other-text" type="text" autocomplete="off" disabled placeholder="Escriu el motiu del descart">
-      </label>
-      <p id="remove-error" class="dialog-error" role="alert"></p>
-      <div class="dialog-actions">
-        <button id="remove-confirm" class="dialog-danger" type="submit">Descarta</button>
-        <button id="remove-cancel" class="dialog-cancel" type="button">Cancel·la</button>
-      </div>
-    </form>
-  </dialog>
   <dialog id="omit-model-dialog" class="doubt-dialog" aria-labelledby="omit-model-title">
     <form method="dialog">
       <h2 id="omit-model-title">Omet les màscares pendents</h2>

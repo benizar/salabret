@@ -56,8 +56,9 @@ from .project import (
     deep_merge,
 )
 from .runtime.hardware import _hardware_metadata, _refresh_peak_hardware_metadata
+from .roi_retry import RoiRetry, plan_roi_retries, prepare_roi_retries, resolve_roi_retry
 from .segmentation import group_segmentations, run_sam2
-from .types import Segmentation
+from .types import Detection, PreparedSample, Segmentation
 from .visualize import DEFAULT_CHIP_GUIDE_WIDTH_RATIO, render_gallery
 
 
@@ -81,6 +82,8 @@ MANAGED_RUN_OUTPUTS = (
     "run.yaml",
     "qa",
     "raw_masks",
+    "roi_retry_seeds.geojson",
+    "roi_retry_fragments.geojson",
 )
 
 
@@ -434,6 +437,7 @@ def _execute_project(context: ProjectContext, spec: RunSpec,
         config['paths']['cache_dir'] = context.relative_path(temporary_cache)
     seed_priority = validate_seed_priority(config.get("seed_priority", {}))
     segmentation_config = validate_segmentation(config.get("segmentation", {}))
+    retry_config = segmentation_config["roi_retry"]
     consolidation_config = validate_consolidation(
         config.get("consolidation", {})
     )
@@ -565,7 +569,9 @@ def _execute_project(context: ProjectContext, spec: RunSpec,
     # Counts are completed stages, not an estimate of elapsed time or GPU use.
     visualization = config['visualization']
     gallery_limit = spec.visual_limit if spec.visual_limit is not None else int(visualization.get('max_cases', 5))
-    total_stages = 2 + int(gallery_limit > 0) + (0 if spec.prepare_only else 2 + len(zero_shot_models))
+    total_stages = 2 + int(gallery_limit > 0) + (
+        0 if spec.prepare_only else 2 + len(zero_shot_models) + int(retry_config["enabled"])
+    )
     stage_index = 0
 
     def stage(key: str, message: str) -> None:
@@ -607,11 +613,11 @@ def _execute_project(context: ProjectContext, spec: RunSpec,
     display_models = list(dict.fromkeys(selected_models))
     global_installations: list[InstallationCandidate] = []
     deduplicated_segmentations: list[DeduplicatedMask] = []
+    roi_retries: list[RoiRetry] = []
+    retry_model_runs: dict[str, Any] = {}
     if not spec.prepare_only:
         stage('proposals', 'Carregant i aplicant els models de proposta: ' + ', '.join(specialized_models))
-        detections, model_metadata = run_detectors(
-            samples,
-            specialized_models,
+        detector_options = dict(
             model_cache=model_cache,
             device=spec.device,
             prompt_profile=selected_prompt_profile,
@@ -623,21 +629,26 @@ def _execute_project(context: ProjectContext, spec: RunSpec,
             ),
             crop_profiles=run_crop_profiles,
         )
+        detections, model_metadata = run_detectors(samples, specialized_models, **detector_options)
         analysis_detections = [
             item
             for item in detections
             if bool(item.appearance.get("nms_kept", True))
         ]
-        for validator_model in zero_shot_models:
-            stage('evidence', f'Avaluant les propostes amb {validator_model}')
+        def validate_crops(
+            validator_model: str,
+            batch: list[PreparedSample],
+            candidates: list[Detection],
+            proposal_models: list[str],
+        ) -> tuple[list[Detection], dict[str, Any]]:
             validator_settings = effective_model_settings(config, validator_model)
             validator_parameters = validator_settings["parameters"]
-            validation_detections, validation_metadata = validate_proposal_groups(
-                samples,
-                analysis_detections,
+            return validate_proposal_groups(
+                batch,
+                candidates,
                 config={
                     **proposal_validation,
-                    "proposal_models": specialized_models,
+                    "proposal_models": proposal_models,
                     "model": validator_model,
                     "output_model": validator_model,
                     "positive_labels": validator_settings["vocabulary"][
@@ -688,6 +699,12 @@ def _execute_project(context: ProjectContext, spec: RunSpec,
                 model_cache=model_cache,
                 device=spec.device,
             )
+
+        for validator_model in zero_shot_models:
+            stage('evidence', f'Avaluant les propostes amb {validator_model}')
+            validation_detections, validation_metadata = validate_crops(
+                validator_model, samples, analysis_detections, specialized_models,
+            )
             detections.extend(validation_detections)
             analysis_detections.extend(
                 item
@@ -709,15 +726,16 @@ def _execute_project(context: ProjectContext, spec: RunSpec,
             "padding_fraction": float(agreement["sam_box_padding_fraction"]),
             "edge_margin_px": float(agreement.get("chip_edge_margin_px", 2.0)),
         }
-        consensuses = cluster_proposals(
-            analysis_detections,
-            proposal_models=tuple(specialized_models),
+        agreement_options = dict(
             support_models=tuple(zero_shot_models),
             support_labels=tuple(agreement["support_labels"]),
             clear_proposal_score=float(
                 proposal_validation.get("clear_proposal_score", 0.70)
             ),
             **agreement_kwargs,
+        )
+        consensuses = cluster_proposals(
+            analysis_detections, proposal_models=tuple(specialized_models), **agreement_options,
         )
         if seed_priority["strategy"] == "seed_distance":
             reliability_attribute = seed_priority["reliability_attribute"]
@@ -740,17 +758,74 @@ def _execute_project(context: ProjectContext, spec: RunSpec,
                 seed_points,
             )
         stage('segmentation', 'Segmentant i consolidant les màscares')
-        segmentations, segmenter_metadata = run_sam2(
-            samples,
-            consensuses,
+        segmenter_options = dict(
             model_cache=model_cache,
             device=spec.device,
             diagnostics_dir=output_dir / "raw_masks",
-            detections=analysis_detections,
             candidate_policy=segmentation_config["candidate_policy"],
-            prompt_models=tuple(specialized_models),
             segmenter_name=config.get("segmenter"),
         )
+        segmentations, segmenter_metadata = run_sam2(
+            samples, consensuses, detections=analysis_detections,
+            prompt_models=tuple(specialized_models), **segmenter_options,
+        )
+        if retry_config["enabled"]:
+            stage('roi-retry', 'Repescant els fragments a la vora exterior del ROI')
+            resolution = float(config["imagery"]["resolution_m"])
+            edge_margin = resolution * retry_config["edge_margin_px"]
+            matching = dict(
+                edge_margin=edge_margin,
+                minimum_coverage=retry_config["minimum_fragment_coverage"],
+                max_area_ratio=float(consolidation_config["duplicates"].get("max_area_ratio", 4.0)),
+            )
+            roi_retries = plan_roi_retries(samples, segmentations, **matching)
+            if roi_retries:
+                prepare_roi_retries(
+                    roi_retries, samples, context=context, imagery=config["imagery"],
+                    crop_profiles=run_crop_profiles,
+                    cache=context.resolve_path(config["paths"]["cache_dir"]),
+                    edge_margin=edge_margin,
+                )
+            originals = {sample.sample_id: sample for sample in samples}
+            for name in specialized_models:
+                retries = [retry for retry in roi_retries if retry.model == name and retry.crop is not None]
+                crops = [retry.crop for retry in retries if retry.crop is not None]
+                if not crops:
+                    continue
+                retry_detections, retry_metadata = run_detectors(crops, [name], **detector_options)
+                retry_proposals = [item for item in retry_detections if item.appearance.get("nms_kept", True)]
+                retry_model_runs[name] = {"detector": retry_metadata[name], "validators": {}}
+                for validator_model in zero_shot_models:
+                    evidence, metadata = validate_crops(validator_model, crops, retry_proposals, [name])
+                    retry_detections.extend(evidence)
+                    retry_proposals.extend(item for item in evidence if item.appearance.get("nms_kept", True))
+                    retry_model_runs[name]["validators"][validator_model] = metadata
+                retry_consensus = cluster_proposals(
+                    retry_proposals, proposal_models=(name,), **agreement_options,
+                )
+                retry_masks, metadata = run_sam2(
+                    crops, retry_consensus, detections=retry_proposals,
+                    prompt_models=(name,), **segmenter_options,
+                )
+                retry_model_runs[name]["segmenter"] = metadata
+                detections.extend(retry_detections)
+                consensuses.extend(retry_consensus)
+                by_sample: dict[str, list[Segmentation]] = {}
+                for mask in retry_masks:
+                    by_sample.setdefault(mask.sample_id, []).append(mask)
+                for retry in retries:
+                    if retry_metadata[name]["status"] == "failed" or metadata["status"] == "failed":
+                        retry.status = "inference_failed"
+                        continue
+                    resolve_roi_retry(
+                        retry, by_sample.get(retry.retry_id, []), originals,
+                        minimum_extension_area=resolution**2 / 2, **matching,
+                    )
+            replaced_ids = {mask_id for retry in roi_retries for mask_id in retry.replaced_mask_ids}
+            segmentations = [
+                *(item for item in segmentations if item.mask_id not in replaced_ids),
+                *(retry.replacement for retry in roi_retries if retry.replacement is not None),
+            ]
         segmentations = group_segmentations(
             segmentations,
             max_gap_m=installation_max_gap_m,
@@ -764,7 +839,7 @@ def _execute_project(context: ProjectContext, spec: RunSpec,
             config=consolidation_config,
             source_seed_ids_by_sample={
                 sample.sample_id: sample.source_seed_ids
-                for sample in samples
+                for sample in [*samples, *(retry.crop for retry in roi_retries if retry.crop is not None)]
             },
         )
         global_installations = group_installations(
@@ -783,6 +858,22 @@ def _execute_project(context: ProjectContext, spec: RunSpec,
             global_installations
         )
 
+    retry_windows = [
+        {
+            "sample_id": retry.retry_id,
+            "context_path": context.relative_path(retry.crop.context_path),
+            "context_bounds": list(retry.crop.context_geometry.bounds),
+            "imagery": {
+                **retry.imagery_receipt,
+                "derived_chips": [context.relative_path(chip.path) for chip in retry.crop.chips],
+            },
+        }
+        for retry in roi_retries if retry.crop is not None
+    ]
+    if retry_windows and spec.run_kind == "project":
+        manifest["previous_windows_matched"] = compare_previous_windows(
+            context, [*manifest.get("samples", []), *retry_windows],
+        )
     manifest.update(
         {
             "project": {
@@ -797,7 +888,7 @@ def _execute_project(context: ProjectContext, spec: RunSpec,
                     else {}
                 ),
                 "run_kind": spec.run_kind,
-                **({'calada_id': context.layout.calada_id, 'calada_name': context.config.get('calada', {}).get('name', 'Calada inicial')}
+                **({'calada_id': context.layout.calada_id, 'calada_name': context.config.get('calada', {}).get('name', 'Eixida inicial')}
                    if spec.run_kind == 'project' else {}),
                 "created_at": started_at.isoformat(),
                 "started_at": started_at.isoformat(),
@@ -842,6 +933,14 @@ def _execute_project(context: ProjectContext, spec: RunSpec,
                 ])
             },
             "segmenter": segmenter_metadata,
+            "roi_retry": {
+                **retry_config,
+                "count": len(roi_retries),
+                "recovered": sum(retry.replacement is not None for retry in roi_retries),
+                "model_runs": retry_model_runs,
+                "attempts": [retry.properties() for retry in roi_retries],
+                "windows": retry_windows,
+            },
             "hardware": hardware_metadata,
         }
     )
@@ -858,6 +957,7 @@ def _execute_project(context: ProjectContext, spec: RunSpec,
         manifest=manifest,
         context=context,
         proposal_models=tuple(specialized_models),
+        roi_retries=roi_retries,
     )
     gallery_path = None
     if gallery_limit > 0:

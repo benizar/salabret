@@ -1,18 +1,14 @@
 <section class="calada-column" id="project-trace" data-screen="project" aria-labelledby="activity-heading">
-  <h2 id="activity-heading">3. Sessió i traçabilitat</h2>
+  <h2 id="activity-heading">3. Quadern de pesca <small>(traçabilitat)</small></h2>
   <div class="form-section">
-    <p id="session-summary" role="status">Persona: Furtiu. La sessió començarà quan deses o òbrigues el projecte.</p>
-    <div id="session-controls" hidden>
-      <form class="activity-controls" id="session-form"><label class="field">Àlies o nom voluntari<input name="alias" list="team-suggestions" maxlength="120" placeholder="Furtiu" autocomplete="off"></label>
-        <button class="button" type="submit">Aplica a la sessió</button><button class="button" type="button" id="new-session">Nova sessió Furtiu</button></form>
-      <p>El nom s’aplica a partir d’ara. Les accions anteriors conserven l’autoria registrada.</p>
+    <div id="activity-controls" hidden>
       <details id="activity-details"><summary>Sessions i activitat per fase</summary>
         <div class="activity-controls"><label class="field">Sessió<select id="activity-filter"></select></label><button id="refresh-activity" class="button" type="button">Actualitza</button></div>
         <p id="session-dates"></p>
-        <div class="activity-table"><table><thead><tr><th>Quan</th><th>Sessió</th><th>Persona</th><th>Fase</th><th>Acció</th><th>Calada o referència</th></tr></thead><tbody id="activity-events"></tbody></table></div>
+        <div class="activity-table"><table><thead><tr><th>Quan</th><th>Sessió</th><th>Persona</th><th>Fase</th><th>Acció</th><th>Eixida o referència</th></tr></thead><tbody id="activity-events"></tbody></table></div>
         <p id="activity-message" role="status"></p><button id="more-activity" class="button" type="button" hidden>Activitat anterior</button>
       </details>
-      <details><summary>Verifica les dades de la calada</summary><p>Compara els SHA-256 dels vectors i l’inventari VRT. Si el pla té finestres amb empremta, torna a llegir-ne només els píxels i la cobertura des del disc.</p>
+      <details><summary>Verifica les dades de l’eixida</summary><p>Compara els SHA-256 dels vectors i l’inventari VRT. Si el pla té finestres amb empremta, torna a llegir-ne només els píxels i la cobertura des del disc.</p>
         <div class="activity-controls"><label class="field">Dades o pla<select id="receipt-plan"></select></label><button id="verify-inputs" class="button" type="button">Verifica les empremtes</button></div>
         <p id="receipt-status" role="status"></p><dl id="receipt-digests"></dl>
       </details>

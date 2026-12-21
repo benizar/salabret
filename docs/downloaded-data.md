@@ -120,6 +120,70 @@ edició de procedència; conserva els originals i registra els hashes. Els codis
 INE i cadastrals tenen espais d'identificació diferents: no es converteixen
 assumint que el nombre coincideix.
 
+## Llavors i claus vectorials
+
+En obrir un GeoPackage, Salabret mostra les capes compatibles i selecciona
+preferentment la `layer` del producte registrat a `PANTENA.json`, si hi és.
+Per a l’entorn, el selector d’identificador serveix tant per al context informatiu
+com per a l’agrupació. Si el producte indica `id_attribute` per a aquella capa,
+Salabret el proposa quan la columna existeix. També reconeix `feature_id`, `gml_id`
+i les referències cadastrals habituals. La tria queda al projecte; els atributs
+originals es conserven.
+
+Amb `make -C ../pantena seed-prepare` es prepara cada font per separat;
+`seed-merge` les publica en una capa única `seeds` amb `seed_id` i `PANTENA.json`.
+Cal indicar la capa, el CRS de sortida i un identificador de font. Es conserva
+l’identificador original i els atributs, i no s’eliminen punts coincidents de
+fonts o expedients diferents. Un `MultiPoint` d’un sol punt passa a `Point`;
+un polígon o un multipunt amb diversos punts necessita preparació explícita.
+Si el camp del proveïdor no és únic o té buits, `--id-field @fid` només és
+estable dins l’edició immutable del fitxer: qualifica la font amb l’edició.
+`--skip-unlocated` deixa rastre al manifest de les files sense geometria.
+
+```bash
+make -C ../pantena seed-prepare ARGS="--help"
+make -C ../pantena seed-merge DATA_ROOT=/disc/dades \
+  ARGS="/disc/dades/llavors-tarragona-2024 /disc/dades/autoconsum/seeds.gpkg /disc/dades/centrals/seeds.gpkg --project-name 'Tarragona · FV 2024'"
+```
+
+En aquest exemple el resultat és `llavors-tarragona-2024.gpkg`; es pot
+canviar amb `--filename`. El nom de projecte és metadada del paquet.
+
+Per comparar una ortofoto del 2024 amb les llavors, filtra la capa `seeds` per
+`reference_year = 2024` i `presence_status = confirmed_present`. El camp `status`
+conserva l’estat administratiu literal. `project_only` identifica un emplaçament
+amb expedient i sense panells visibles al recinte en el vol; `not_observed`
+indica que no s’hi van veure panells, i `unverified` que no es va poder confirmar.
+L’edició i el mètode consten a `presence_evidence` quan hi ha evidència. Un
+expedient autoritzat o en servei sense evidència datada no determina cap
+d’aquestes classificacions del 2024. La fotointerpretació de la presència no
+aporta contorns de referència per comparar models.
+
+Al pilot de Tarragona s’han combinat dues fonts locals: 19.289 punts del
+conjunt fotointerpretat de [Zaragozí i Salvat-Garcia](https://doi.org/10.5281/zenodo.15000973)
+i 56 registres d’un extracte de centrals grans (en part de l’Hipermapa). De
+l’extracte, 32 registres tenen panells visibles en l’edició ICGC 2024, 12
+són projectes sense panells visibles, 9 no s’han observat i 3 no s’han
+confirmat. Els recomptes són de registres de les fonts. El paquet conserva
+els punts originals: confirmar que es veuen panells no equival a corregir
+la posició de la llavor ni a dibuixar el perímetre del parc.
+
+El fitxer fotointerpretat no és la capa directa del
+[mapa d’autoconsum de l’ICAEN](https://icaen.gencat.cat/ca/energia/autoconsum/Observatori-de-lautoconsum-a-catalunya/localitzacio-dinstallacions/).
+L’ICAEN documenta que els seus punts situen el consumidor associat; quan
+s’incorporen, cal identificar-los com una font de cerca pròpia, amb l’edició
+i la procedència, i mantindre l’evidència visual per separat.
+
+Per normalitzar l’entorn a Pantena, convé separar l’identificador estable de
+l’objecte (`feature_id`), el tipus (`feature_kind`: `parcel`, `building` o
+`land_use`) i, si escau, el codi temàtic (`class_code`) amb el seu sistema de
+classificació (`class_system`). Per exemple, una
+parcel·la pot usar la referència cadastral, un edifici l’identificador propi
+del proveïdor, i una unitat d’usos del sòl l’identificador de l’objecte INSPIRE
+qualificat amb el seu espai de noms. El codi d’ús del sòl descriu la classe;
+diversos polígons poden compartir-lo. Els camps normalitzats són una proposta
+de contracte: els paquets existents encara conserven els camps de cada font.
+
 ## Disc extern, Make i web
 
 ```bash

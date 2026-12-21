@@ -22,7 +22,7 @@ window.packageOptions = (host, project, changed) => {
       ? 'Conserva plans, sessions, resultats i empremtes. Els vectors i el VRT externs es resolen al disc original. Els retalls amb empremta de píxels es tornen a verificar en exportar i importar i no es dupliquen.'
       : select.value === 'linked'
       ? 'Inclou els vectors complets i els resultats. El mosaic extern queda vinculat: per continuar treballant amb tota la cobertura cal el disc original o una rèplica verificada.'
-      : select.value === 'area' ? 'Per treballar sense el disc original: conserva les peces senceres que cobreixen les seleccions de les calades i proves desades. Fora d’aquestes peces cal l’original. Inclou els pesos disponibles.'
+      : select.value === 'area' ? 'Per treballar sense el disc original: conserva les peces senceres que cobreixen les seleccions de les eixides i proves desades. Fora d’aquestes peces cal l’original. Inclou els pesos disponibles.'
       : 'Inclou totes les peces del mosaic i les memòries cau. El ZIP64 admet fitxers grans, però la compressió no garanteix que un mosaic ja comprimit ocupe menys.';
     report.textContent = 'Calculant el volum sense copiar dades…';
     try {

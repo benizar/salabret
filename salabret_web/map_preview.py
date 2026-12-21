@@ -2,14 +2,10 @@
 
 from __future__ import annotations
 
-from contextlib import closing
 from io import BytesIO
-import json
 import math
 from pathlib import Path
 import re
-import sqlite3
-from typing import Any
 
 import numpy as np
 from PIL import Image
@@ -18,20 +14,6 @@ from rasterio.enums import ColorInterp, Resampling
 from rasterio.transform import from_bounds
 from rasterio.warp import reproject, transform_bounds
 from rasterio.windows import from_bounds as window_from_bounds
-
-
-def workspace_metadata(workspace: Path, section: str) -> dict[str, Any]:
-    """Read a recorded section from an existing review GeoPackage."""
-    try:
-        with closing(sqlite3.connect(f"{workspace.as_uri()}?mode=ro", uri=True)) as db:
-            row = db.execute(
-                "SELECT value_json FROM run_metadata WHERE section = ?", (section,),
-            ).fetchone()
-        imagery = json.loads(row[0]) if row else None
-    except (sqlite3.DatabaseError, TypeError, ValueError):
-        return {}
-    return imagery if isinstance(imagery, dict) else {}
-
 
 def preview_bounds(crs: str, bbox: str, width: int, height: int) -> tuple[float, ...]:
     """Validate a small viewport before touching a raster or its dependencies."""

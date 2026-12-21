@@ -3,9 +3,11 @@ import {reviewModelLabel} from './model-evidence.mjs';
 
 const evidenceNames = {
   source_seeds: "Llavor de la font",
-  origins: "Llavor de la calada",
-  roi_bounds: "Zona de revisió",
+  origins: "Llavor de l’eixida",
+  roi_bounds: "Calada (ROI)",
   chip_bounds: "Xip",
+  roi_retry_seeds: "Llavor de repesca",
+  roi_retry_fragments: "Fragment original de vora",
   cadastral_parcels: "Geometria d’agrupació",
   candidate_buildings: "Edifici candidat",
   spatial_context: "Entorn espacial",
@@ -49,6 +51,10 @@ export function evidenceStyle(layer, feature, {maskFill, contextLine}) {
       color: gradeColor(properties, maskFill), fillColor:maskFill, weight: 2.5,
       fillOpacity: 0.20, className: "evidence-vector",
     },
+    roi_retry_fragments: {
+      color: "#e5a56a", weight: 2.5, dashArray: "5 4",
+      fillOpacity: 0.06, className: "evidence-vector",
+    },
     sample_installations: {
       color: "#704e9b", weight: 2.5, fillOpacity: 0.10,
       className: "evidence-vector",
@@ -85,7 +91,7 @@ export function evidenceLabel(layer, feature) {
     validationLabels[properties.validation_status] || properties.validation_status,
     properties.detection_id || properties.mask_id || properties.consensus_id
       || properties.context_id || properties.building_id
-      || properties.installation_id,
+       || properties.installation_id || properties.retry_id,
   ].filter(Boolean).join(" · ");
 }
 

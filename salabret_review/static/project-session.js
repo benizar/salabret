@@ -13,7 +13,8 @@
     try { if (value) sessionStorage.setItem(key,JSON.stringify(value)); else sessionStorage.removeItem(key); } catch {}
     let label = document.querySelector('.desk-status .session-label');
     if (!label) { label = document.createElement('span'); label.className = 'session-label'; document.querySelector('.desk-status')?.append(label); }
-    label.textContent = value ? `Sessió: ${value.actor}` : ''; label.hidden = !value;
+    label.textContent = value ? `Operador: ${value.actor === 'Furtiu' ? 'Furtiu (anònim)' : value.actor}` : '';
+    label.hidden = !value;
     document.dispatchEvent(new Event('project-session-changed'));
   }
   async function result(response) {
@@ -46,7 +47,7 @@
   async function headers(slug) {
     if (!slug || slug.startsWith('external:')) return {};
     const s = await enter(slug);
-    if (s?.slug !== slug || target !== slug) throw Error('Ha canviat el projecte de la sessió.');
+    if (s?.slug !== slug || target !== slug) throw Error('Ha canviat la campanya de la sessió.');
     return header(s);
   }
   async function identify(slug,actor) {
