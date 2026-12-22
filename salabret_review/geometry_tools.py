@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Sequence
+from operator import itemgetter
 from typing import Any
 
 from pyproj import CRS, Transformer
@@ -132,13 +133,19 @@ def cut_parts(
     return parts
 
 
-def _heading(geometry: BaseGeometry) -> float:
-    p0, p1, p2, _, _ = geometry.minimum_rotated_rectangle.exterior.coords
+def _heading(rectangle: Polygon) -> float:
+    p0, p1, p2, _, _ = rectangle.exterior.coords
     start, end = (p0, p1) if math.dist(p0, p1) >= math.dist(p1, p2) else (p1, p2)
     return math.atan2(end[1] - start[1], end[0] - start[0])
 
 
-def _fit_template(template: ShapeTemplate, geometry: BaseGeometry, heading: float) -> BaseGeometry:
+def _fit_template(
+    template: ShapeTemplate,
+    geometry: BaseGeometry,
+    heading: float,
+    *,
+    reflected: bool = False,
+) -> BaseGeometry:
     polygon = template.polygon
     if template.fit_bounds:
         x0, y0, x1, y1 = rotate(geometry, -heading, use_radians=True).bounds
@@ -146,7 +153,10 @@ def _fit_template(template: ShapeTemplate, geometry: BaseGeometry, heading: floa
         polygon = scale(polygon, (x1 - x0) / (right - left), (y1 - y0) / (top - bottom))
     center = polygon.centroid
     ratio = math.sqrt(geometry.area / polygon.area)
-    fitted = rotate(scale(polygon, ratio, ratio, origin=center), heading, origin=center, use_radians=True)
+    fitted = rotate(
+        scale(polygon, -ratio if reflected else ratio, ratio, origin=center),
+        heading, origin=center, use_radians=True,
+    )
     target = geometry.minimum_rotated_rectangle.centroid if template.center_on_bounds else geometry.centroid
     return translate(fitted, target.x - center.x, target.y - center.y)
 
@@ -154,9 +164,10 @@ def _fit_template(template: ShapeTemplate, geometry: BaseGeometry, heading: floa
 def _closest_template(
     geometry: BaseGeometry, templates: dict[str, ShapeTemplate],
 ) -> tuple[ShapeTemplate, BaseGeometry]:
-    heading = _heading(geometry)
-    minx, miny, maxx, maxy = geometry.bounds
-    diagonal = math.hypot(maxx - minx, maxy - miny)
+    rectangle = geometry.minimum_rotated_rectangle
+    heading = _heading(rectangle)
+    corners = rectangle.exterior.coords
+    diagonal = math.dist(corners[0], corners[2])
     boundary = geometry.boundary
 
     def score(candidate: BaseGeometry) -> float:
@@ -165,12 +176,38 @@ def _closest_template(
         distance = hausdorff_distance(boundary, candidate.boundary, densify=0.25)
         return 1 - iou + distance / diagonal
 
-    candidates = (
-        (template, _fit_template(template, geometry, heading + quarter * math.pi / 2))
-        for template in templates.values()
-        for quarter in range(4)
+    angle_count = 24
+    angle_step = math.tau / angle_count
+
+    def best_orientation(template: ShapeTemplate, reflected: bool) -> tuple[float, float, BaseGeometry]:
+        def fit(angle: float) -> tuple[float, float, BaseGeometry]:
+            candidate = _fit_template(template, geometry, angle, reflected=reflected)
+            return score(candidate), angle, candidate
+
+        # Anchor the angular search on the alignment of the two main axes.
+        template_heading = (
+            0.0 if template.fit_bounds else _heading(template.polygon.minimum_rotated_rectangle)
+        )
+        if reflected:
+            template_heading = -template_heading
+        start = heading - template_heading
+        best = min((fit(start + i * angle_step) for i in range(angle_count)), key=itemgetter(0))
+        for refinement in range(1, 8):
+            step = angle_step / (2 ** refinement)
+            angle = best[1]
+            best = min(best, fit(angle - step), fit(angle + step), key=itemgetter(0))
+        return best
+
+    # A full turn of one reflection covers the other reflection too (180° apart).
+    template, (_, _, fitted) = min(
+        (
+            (template, best_orientation(template, reflected))
+            for template in templates.values()
+            for reflected in (False, True)
+        ),
+        key=lambda candidate: candidate[1][0],
     )
-    return min(candidates, key=lambda candidate: score(candidate[1]))
+    return template, fitted
 
 
 def _buffer_geometry(geometry: BaseGeometry, distance_m: float, crs: str) -> BaseGeometry:
@@ -224,7 +261,7 @@ def geometry_preview(
         if operation == "auto_edit" and buffer_distance_m:
             result = _buffer_geometry(result, buffer_distance_m, crs)
     elif operation in templates:
-        result = _fit_template(templates[operation], working, _heading(working))
+        result = _fit_template(templates[operation], working, _heading(working.minimum_rotated_rectangle))
     elif operation == "convex_hull":
         result = working.convex_hull
         attributes = {"shape_label": "Envolupant convexa"}

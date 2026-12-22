@@ -287,6 +287,44 @@ def test_magic_shape_uses_the_editable_catalog(
     assert client.get("/api/geometry-shapes").json()[0]["label"] == "Rombe"
 
 
+@pytest.mark.parametrize(
+    ("operation", "angle", "xfact", "yfact"),
+    [
+        ("auto_shape", 23.7, 1, 1),
+        ("auto_shape", 131.4, -1, 1),
+        ("auto_edit", -34.2, 1, -1),
+    ],
+    ids=["rotated", "horizontal-reflection", "vertical-reflection"],
+)
+def test_magic_shape_fits_rotated_and_reflected_contours(
+    client: TestClient, operation: str, angle: float, xfact: int, yfact: int,
+) -> None:
+    """Keep the orientation and handedness of a slightly noisy asymmetric mask."""
+    from shapely.affinity import rotate, scale, translate
+
+    from salabret_review.geometry_tools import project_geometry
+
+    crs = "EPSG:25831"
+    collection = "/api/collections/oriented-shapes"
+    assert client.post("/api/collections", json={
+        "name": "Oriented shapes", "collection_id": "oriented-shapes", "working_crs": crs,
+    }).status_code == 201
+    contour = Polygon([(0, 0), (0.47, 0), (0.52, -0.014), (1, 0), (0.28, 0.65)])
+    scaled = scale(contour, 30 * xfact, 30 * yfact, origin=(0, 0))
+    geometry = translate(rotate(scaled, angle), 350_000, 4_550_000)
+    response = client.post(collection + "/geometry-preview", json={
+        "geometry": mapping(project_geometry(geometry, crs, "EPSG:4326")),
+        "operation": operation,
+        "pixels": 0,
+    })
+    assert response.status_code == 200
+    preview = response.json()
+    assert preview["shape_id"] == "triangle_scalene" and preview["vertices"] == 3
+    fitted = project_geometry(shape(preview["geometry"]), "EPSG:4326", crs)
+    assert fitted.area == pytest.approx(geometry.area)
+    assert fitted.intersection(geometry).area / fitted.union(geometry).area > 0.98
+
+
 def test_collection_import_and_review_endpoints(client: TestClient) -> None:
     """The API exposes defaults, decisions, conflicts, and collection WMS."""
     response = client.post(

@@ -66,8 +66,9 @@ conservant les parts i els forats. Comença al nombre real de vèrtexs i, quan
 tries una forma, mostra el recompte de la plantilla sense perdre el contorn
 de referència que pots tornar a simplificar amb el lliscador. **Rectangle**, **Forma en L**,
 **Hexàgon**, **Trapezi** i els triangles són plantilles d’àrea equivalent.
-**Simplificat màgic** ajusta les plantilles al contorn, compara el solapament
-i la distància de Hausdorff normalitzada, i previsualitza la més pròxima.
+**Simplificat màgic** ajusta girs i simetries horitzontals i verticals de les
+plantilles al contorn. Compara el solapament i la distància de Hausdorff
+normalitzada, i previsualitza la forma més pròxima en la seua orientació.
 El resultat es pot restaurar o desar com qualsevol altra edició.
 A **Formes**, les envolupants es calculen a partir de la captura activa. La
 convexa ompli els entrants del contorn; la còncava en pot conservar. El

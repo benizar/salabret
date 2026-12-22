@@ -634,9 +634,9 @@ def exercise_mask_metadata(browser: webdriver.Chrome) -> None:
     shape_button = lambda name: browser.find_element(By.CSS_SELECTOR, f'#shape-choices [data-shape="{name}"]')
     wait.until(lambda _: shape_button('rectangle').is_enabled())
     ActionChains(browser).move_to_element(shape_button('rectangle')).perform()
-    wait.until(lambda _: 'plantilla d’àrea equivalent' in by_id('action-tooltip').text.lower())
+    wait.until(lambda _: by_id('action-tooltip').text == 'Rectangle')
     shape_button('rectangle').send_keys(Keys.TAB)
-    wait.until(lambda _: by_id('action-tooltip').text.startswith('Forma en L'))
+    wait.until(lambda _: by_id('action-tooltip').text == 'Forma en L')
     shape_button('rectangle').click()
     wait.until(lambda _: by_id('geometry-feedback').text.startswith('4 vèrtexs'))
     assert by_id('vertex-slider').get_property('value') == '4'
