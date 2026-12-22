@@ -19,6 +19,7 @@ from .export import (
     validate_export_topology,
     write_review_geopackage,
 )
+from .geometry_audit import geometry_audit_payload
 from .geometry_tools import (
     GeometryCut,
     area_m2 as _area_m2,
@@ -617,6 +618,8 @@ class ReviewService:
         *,
         geometry_crs: str,
         accept: bool = False,
+        tools_by_item: dict[str, tuple[str, ...]] | None = None,
+        operator: str | None = None,
     ) -> list[ReviewItem]:
         """Replace geometries and optionally accept the whole selection in one transaction."""
         if not edits:
@@ -644,7 +647,7 @@ class ReviewService:
                 "removal_reason": None,
             }
             properties = _properties_without_follow_up(current) if accept else dict(current.properties)
-            payload = None
+            payload = geometry_audit_payload((tools_by_item or {}).get(item_id, ()), operator)
             action = "accepted"
             if geometry is not None:
                 normalized = _transform_geometry(geometry, geometry_crs, collection.working_crs)
@@ -653,11 +656,11 @@ class ReviewService:
                 changes.update(
                     geometry_wkb=to_wkb(normalized), sort_key=_sort_key(normalized, item_id),
                 )
-                payload = {
+                payload.update({
                     "old_geometry_wkb_hex": to_wkb(current.geometry).hex(),
                     "new_geometry_wkb_hex": to_wkb(normalized).hex(),
                     "input_crs": _crs(geometry_crs).to_string(),
-                }
+                })
                 if accept:
                     payload["accepted"] = True
             elif not accept:
@@ -679,6 +682,8 @@ class ReviewService:
         *,
         geometry_crs: str,
         accept: bool = False,
+        tools: Sequence[str] = (),
+        operator: str | None = None,
     ) -> list[ReviewItem]:
         """Split a capture atomically, retaining its identifier on the largest part."""
         collection = self._require_single_review(collection_id)
@@ -725,6 +730,7 @@ class ReviewService:
                     }, sort_keys=True),
                 },
                 "payload": {
+                    **geometry_audit_payload(tools, operator),
                     "split_part_ids": [part["item_id"] for part in additional],
                     "cuts": [{"part": part, "line": mapping(line)} for part, line in cuts],
                     **({"line": mapping(cuts[0][1])} if len(cuts) == 1 else {}),
@@ -741,6 +747,8 @@ class ReviewService:
         edits: Sequence[tuple[str, int, BaseGeometry]],
         *,
         geometry_crs: str,
+        tools_by_item: dict[str, tuple[str, ...]] | None = None,
+        operator: str | None = None,
     ) -> list[GeometryProposal]:
         """Store attributed geometry edits without changing canonical masks."""
         if not edits:
@@ -763,6 +771,7 @@ class ReviewService:
                     "source_item_id": item_id,
                     "base_item_version": expected_version,
                     "geometry_wkb": to_wkb(normalized),
+                    "payload": geometry_audit_payload((tools_by_item or {}).get(item_id, ()), operator),
                     "properties": {
                         **current.properties,
                         "area_m2": _area_m2(
@@ -786,6 +795,8 @@ class ReviewService:
         *,
         geometry_crs: str,
         properties: dict[str, Any] | None = None,
+        tools: Sequence[str] = (),
+        operator: str | None = None,
     ) -> GeometryProposal:
         """Store one attributed new-mask proposal for later consolidation."""
         collection = self.repository.get_collection(collection_id)
@@ -809,6 +820,7 @@ class ReviewService:
                     "base_item_version": None,
                     "geometry_wkb": to_wkb(normalized),
                     "properties": attributes,
+                    "payload": geometry_audit_payload(tools, operator),
                 }
             ],
         )[0]
@@ -894,6 +906,8 @@ class ReviewService:
         properties: dict[str, Any] | None = None,
         item_id: str | None = None,
         accept: bool = False,
+        tools: Sequence[str] = (),
+        operator: str | None = None,
     ) -> ReviewItem:
         """Create a manual item, optionally marking it reviewed in the same write."""
         collection = self._require_single_review(collection_id)
@@ -921,6 +935,7 @@ class ReviewService:
                     "decision": "include",
                     "review_state": "reviewed" if accept else "pending",
                     "sort_key": _sort_key(normalized, identifier),
+                    "payload": geometry_audit_payload(tools, operator),
                 }
             ],
             action="manual_created",

@@ -12,6 +12,7 @@ from shapely.geometry.base import BaseGeometry
 
 from .catalog import WorkspaceCatalog
 from .export import ExportTopologyError
+from .geometry_audit import geometry_usage, parse_geometry_tools
 from .geometry_tools import GeometryCut
 from .models import ImportItem
 from .repository import (
@@ -435,6 +436,10 @@ def _create_application(
         accept = payload.get("accept", False)
         if type(accept) is not bool:
             raise ValueError("accept must be a boolean")
+        audit = {
+            "tools": parse_geometry_tools(payload.get("geometry_tools")),
+            "operator": getattr(request.state, "session_actor", None),
+        }
         if repository.get_collection(collection_id).review_policy != "single":
             if accept:
                 raise ValueError("En una ronda independent, la captura nova es presenta com a proposta.")
@@ -444,6 +449,7 @@ def _create_application(
                 _geometry(payload),
                 geometry_crs=str(payload["crs"]),
                 properties=dict(payload.get("properties") or {}),
+                **audit,
             )
             return service.geometry_proposal_feature_collection(
                 collection_id,
@@ -455,6 +461,7 @@ def _create_application(
             geometry_crs=str(payload["crs"]),
             properties=dict(payload.get("properties") or {}),
             accept=accept,
+            **audit,
         )
         return service.feature_collection(collection_id, [item])["features"][0]
 
@@ -494,14 +501,17 @@ def _create_application(
         """Preview a simpler contour without editing the collection."""
         operation = str(payload.get("operation", ""))
         distance = None
-        if operation == "buffer":
-            pixels = payload.get("pixels")
-            if type(pixels) is not int or not 1 <= abs(pixels) <= 1000:
+        if operation in {"buffer", "auto_edit"}:
+            pixels = payload.get("pixels", 1) if operation == "auto_edit" else payload.get("pixels")
+            if operation == "auto_edit" and (type(pixels) is not int or not 0 <= pixels <= 1000):
+                raise ValueError("Indica un marge de 0 a 1.000 píxels per al pilot automàtic.")
+            if operation == "buffer" and (type(pixels) is not int or not 1 <= abs(pixels) <= 1000):
                 raise ValueError("Indica entre 1 i 1.000 píxels per ampliar o reduir el contorn.")
-            size = workspace_pixel_size(repository.path)
-            if size is None:
-                raise ValueError("La calada no té una mida de píxel registrada.")
-            distance = size * pixels
+            if pixels:
+                size = workspace_pixel_size(repository.path)
+                if size is None:
+                    raise ValueError("La calada no té una mida de píxel registrada.")
+                distance = size * pixels
         return service.preview_geometry(
             collection_id, _geometry(payload), operation=operation,
             maximum_vertices=payload.get("maximum_vertices"),
@@ -511,7 +521,8 @@ def _create_application(
 
     @app.put("/api/collections/{collection_id}/items/{item_id}/split")
     def split_geometry(
-        collection_id: str, item_id: str, payload: dict[str, Any] = Body(...),
+        collection_id: str, item_id: str, request: Request,
+        payload: dict[str, Any] = Body(...),
     ) -> dict[str, Any]:
         if not payload.get("crs"):
             raise ValueError("crs is required for split geometries")
@@ -521,6 +532,8 @@ def _create_application(
         items = service.split_geometry(
             collection_id, item_id, _version(payload), _geometry(payload),
             _geometry_cuts(payload), geometry_crs=str(payload["crs"]), accept=accept,
+            tools=parse_geometry_tools(payload.get("geometry_tools")),
+            operator=getattr(request.state, "session_actor", None),
         )
         return service.feature_collection(collection_id, items)
 
@@ -537,6 +550,13 @@ def _create_application(
             raise ValueError("accept must be a boolean")
         selected = _item_versions(payload)
         raw_items = payload["items"]
+        audit = {
+            "tools_by_item": {
+                item_id: parse_geometry_tools(raw_item.get("geometry_tools"))
+                for (item_id, _), raw_item in zip(selected, raw_items, strict=True)
+            },
+            "operator": getattr(request.state, "session_actor", None),
+        }
         if repository.get_collection(collection_id).review_policy != "single":
             if accept:
                 raise ValueError("En una ronda independent, cal presentar la proposta geomètrica i votar per separat.")
@@ -552,6 +572,7 @@ def _create_application(
                     )
                 ],
                 geometry_crs=str(payload["crs"]),
+                **audit,
             )
             return service.geometry_proposal_feature_collection(
                 collection_id,
@@ -569,6 +590,7 @@ def _create_application(
             ],
             geometry_crs=str(payload["crs"]),
             accept=accept,
+            **audit,
         )
         return service.feature_collection(collection_id, edited)
 
@@ -752,6 +774,11 @@ def _create_application(
                 item_id=item_id,
             )
         ]
+
+    @app.get("/api/collections/{collection_id}/geometry-usage")
+    def editing_usage(collection_id: str) -> dict[str, Any]:
+        """Summarize saved edit tools and their sequences for this collection."""
+        return geometry_usage(repository.list_audit_events(collection_id))
 
     @app.get("/api/collections/{collection_id}/export.geojson")
     def export_geojson(

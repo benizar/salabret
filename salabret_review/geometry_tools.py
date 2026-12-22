@@ -173,6 +173,14 @@ def _closest_template(
     return min(candidates, key=lambda candidate: score(candidate[1]))
 
 
+def _buffer_geometry(geometry: BaseGeometry, distance_m: float, crs: str) -> BaseGeometry:
+    factor = parse_crs(crs).axis_info[0].unit_conversion_factor
+    result = geometry.buffer(distance_m / factor, join_style="mitre")
+    if result.is_empty:
+        raise ValueError("Amb aquesta reducció desapareix el contorn. Prova amb menys píxels.")
+    return result
+
+
 def geometry_preview(
     geometry: BaseGeometry,
     crs: str,
@@ -184,9 +192,10 @@ def geometry_preview(
     cuts: Sequence[GeometryCut] = (),
 ) -> dict[str, Any]:
     """Compute an editing preview from WGS84 and return results in WGS84."""
-    if operation == "auto_shape" or operation not in EDIT_OPERATIONS:
+    automatic = operation in {"auto_shape", "auto_edit"}
+    if automatic or operation not in EDIT_OPERATIONS:
         templates = load_shape_catalog()
-        if operation != "auto_shape" and operation not in templates:
+        if not automatic and operation not in templates:
             raise ValueError("Tria una eina d’edició coneguda.")
     else:
         templates = {}
@@ -209,9 +218,11 @@ def geometry_preview(
         result = _simplify_to_vertices(working, maximum_vertices)
         if result is working and isinstance(geometry, (Polygon, MultiPolygon)) and geometry.is_valid:
             return {"geometry": mapping(geometry), "vertices": _vertex_count(geometry)}
-    elif operation == "auto_shape":
+    elif automatic:
         template, result = _closest_template(working, templates)
         attributes = {"shape_id": template.shape_id, "shape_label": template.label}
+        if operation == "auto_edit" and buffer_distance_m:
+            result = _buffer_geometry(result, buffer_distance_m, crs)
     elif operation in templates:
         result = _fit_template(templates[operation], working, _heading(working))
     elif operation == "convex_hull":
@@ -232,10 +243,7 @@ def geometry_preview(
     elif operation == "buffer":
         if buffer_distance_m is None or not math.isfinite(buffer_distance_m) or buffer_distance_m == 0:
             raise ValueError("Cal una distància de canvi vàlida.")
-        factor = parse_crs(crs).axis_info[0].unit_conversion_factor
-        result = working.buffer(buffer_distance_m / factor, join_style="mitre")
-        if result.is_empty:
-            raise ValueError("Amb aquesta reducció desapareix el contorn. Prova amb menys píxels.")
+        result = _buffer_geometry(working, buffer_distance_m, crs)
     else:
         vertical = operation == "mirror_vertical"
         result = scale(working, xfact=1 if vertical else -1, yfact=-1 if vertical else 1, origin=working.centroid)

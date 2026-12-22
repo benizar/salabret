@@ -412,6 +412,7 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .geometry-cut-source {display:none;}
 #map.geometry-cutting, #map.geometry-cutting .leaflet-interactive {cursor:crosshair;}
 .geometry-range {display:grid;grid-template-columns:minmax(0,1fr) 4rem;gap:.45rem;align-items:center;}
+#geometry-pilot-pixels {width:4.5rem;}
 .workspace-actions .geometry-range input[type=range] {width:100%;margin:0;padding:0;accent-color:var(--accent);}
 #geometry-tools button:not([hidden]) {display:inline-flex;align-items:center;gap:.3rem;}
 #reshape-tools button:not([hidden]) {justify-content:center;}
@@ -463,6 +464,7 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .action-button.selection-action[aria-pressed="true"] { border-color: var(--ink); background: var(--ink); color: white; }
 .action-button.primary { color: white; background: var(--accepted); border-color: var(--accepted); }
 .action-button.geometry-action { color: white; background: var(--review-edit); border-color: var(--review-edit); }
+.action-button.geometry-action[aria-pressed="true"] { box-shadow: inset 0 0 0 2px currentColor; }
 .action-button.danger { color: white; background: var(--danger); border-color: var(--danger); }
 .action-button.doubt { color: white; background: var(--doubt); border-color: var(--doubt); }
 .action-button.quiet { min-width: 68px; }

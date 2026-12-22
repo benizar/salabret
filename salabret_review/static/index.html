@@ -8,7 +8,7 @@
   <script src="/static/appearance.js"></script>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
   <link rel="stylesheet" href="https://unpkg.com/@geoman-io/leaflet-geoman-free@2.18.0/dist/leaflet-geoman.css">
-  <link rel="stylesheet" href="/static/styles.css?v=20261119.1">
+  <link rel="stylesheet" href="/static/styles.css?v=20261222.1">
   <link rel="stylesheet" href="/static/navigation.css"><script src="/static/project-session.js"></script><script src="/static/workflow.js"></script><script type="module" src="/static/navigation.js"></script>
 </head>
 <body><script src="/static/review-count.js"></script>
@@ -136,7 +136,7 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 8H4V3M4.5 7.5A8.5 8.5 0 1 1 4 15"/></svg>
           <span>Desfés</span><kbd>Ctrl+Z</kbd>
         </button>
-         <button id="edit" class="action-button geometry-action" type="button" title="Edita" aria-controls="geometry-action" aria-expanded="false">
+          <button id="edit" class="action-button geometry-action" type="button" title="Edita" aria-controls="geometry-action" aria-expanded="false" aria-pressed="false">
           <svg id="edit-pencil-icon" class="review-badge review-origin-edited" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M8.4 14.2 14.6 8l2.4 2.4-6.2 6.2-3.2.8.8-3.2Z"/></svg>
           <span id="edit-label">Edita</span>
         </button>
@@ -268,7 +268,7 @@
         </details>
       </section>
       <section id="actions-panel" class="tab-panel workspace-actions" role="tabpanel" aria-labelledby="actions-tab" hidden>
-        <button class="actions-close icon-control" type="button" aria-label="Tanca l’acció" title="Tanca l’acció" hidden><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#close"></use></svg></button>
+        <button id="actions-dismiss" class="actions-close icon-control" type="button" aria-label="Tanca l’acció" title="Tanca l’acció" hidden><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#close"></use></svg></button>
         <p class="actions-idle">Tria una acció i apareixerà ací. Per exemple, selecciona una captura <small>(màscara)</small> i prem «Descarta» per indicar per què la tornes a l’aigua.</p>
         <section id="remove-action" hidden>
           <form id="remove-form">
@@ -299,25 +299,34 @@
           <form id="geometry-tools" novalidate>
             <p id="geometry-hint" class="action-hint"></p>
             <div class="action-buttons-inline">
-              <button id="geometry-freehand" type="button" hidden><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#draw-rectangle"></use></svg><span>Dibuixa a mà</span></button>
+              <button id="geometry-freehand" type="button" title="Dibuixa un contorn propi al mapa" hidden><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#draw-rectangle"></use></svg><span>Dibuixa a mà</span></button>
               <button id="restore-geometry" class="icon-control" type="button" title="Restaura el contorn inicial" aria-label="Restaura el contorn inicial"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#undo"></use></svg></button>
             </div>
+            <fieldset id="geometry-pilot-tools" class="geometry-settings" hidden>
+              <legend>Pilot automàtic d’edició</legend>
+              <div class="action-buttons-inline">
+                <button id="geometry-pilot" type="button" title="Proposa el Simplificat màgic i el marge a les captures pendents" aria-pressed="false">Activa el pilot</button>
+                <label for="geometry-pilot-pixels">Marge (px)</label>
+                <input id="geometry-pilot-pixels" type="number" min="0" max="1000" step="1" value="1" title="Marge exterior en píxels de l’ortofoto; 0 desactiva el marge" required>
+              </div>
+              <p id="geometry-pilot-hint" class="action-hint"></p>
+            </fieldset>
             <fieldset id="simplify-target" class="geometry-settings">
               <legend>Simplifica el contorn</legend>
               <label for="vertex-slider">Màxim de vèrtexs</label>
               <div class="geometry-range">
-                <input id="vertex-slider" type="range" min="3" max="8" step="1" value="8" aria-describedby="vertex-range">
-                <input id="vertex-limit" type="number" min="3" step="1" value="8" aria-label="Màxim de vèrtexs (valor exacte)" required>
+                <input id="vertex-slider" type="range" min="3" max="8" step="1" value="8" aria-describedby="vertex-range" title="Redueix els vèrtexs conservant les parts i els forats">
+                <input id="vertex-limit" type="number" min="3" step="1" value="8" aria-label="Màxim de vèrtexs (valor exacte)" title="Escriu el nombre màxim de vèrtexs" required>
               </div>
               <p id="vertex-range" class="action-hint"></p>
             </fieldset>
             <fieldset id="reshape-tools" class="geometry-settings">
               <legend>Formes</legend>
-              <button id="magic-shape" class="geometry-magic" type="button" disabled><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#magic-shape"></use></svg>Simplificat màgic</button>
+              <button id="magic-shape" class="geometry-magic" type="button" title="Previsualitza la plantilla més semblant al contorn" disabled><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#magic-shape"></use></svg>Simplificat màgic</button>
               <div id="shape-choices" class="action-buttons-inline"></div>
               <div class="action-buttons-inline" role="group" aria-label="Envolupants del contorn">
-                <button class="icon-control" type="button" data-hull="convex_hull" title="Envolupant convexa" aria-label="Envolupant convexa"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#convex-hull"></use></svg></button>
-                <button class="icon-control" type="button" data-hull="concave_hull" title="Envolupant còncava" aria-label="Envolupant còncava"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#concave-hull"></use></svg></button>
+                <button class="icon-control" type="button" data-hull="convex_hull" title="Envolupant convexa · Cobreix la captura i ompli els entrants" aria-label="Envolupant convexa"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#convex-hull"></use></svg></button>
+                <button class="icon-control" type="button" data-hull="concave_hull" title="Envolupant còncava · Cobreix la captura i pot conservar entrants" aria-label="Envolupant còncava"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#concave-hull"></use></svg></button>
               </div>
               <p id="shape-catalog-status" class="action-hint" role="status"></p>
             </fieldset>
@@ -332,13 +341,13 @@
               </div>
             </fieldset>
             <div class="action-buttons-inline">
-              <button id="split-geometry" type="button" aria-pressed="false" hidden><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#cut-line"></use></svg><span>Parteix la captura</span></button>
+              <button id="split-geometry" type="button" aria-pressed="false" title="Parteix la captura amb una línia: afig vèrtexs amb clic esquerre i acaba amb clic dret" hidden><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#cut-line"></use></svg><span>Parteix la captura</span></button>
             </div>
             <output id="geometry-feedback" aria-live="polite"></output>
             <div class="action-buttons-inline">
               <button id="cancel-geometry" type="button" title="Ix de l’edició sense desar (Esc)"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#stop"></use></svg>Cancel·la</button>
-              <button id="save-geometry" type="button"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#save"></use></svg><span>Desa el contorn</span></button>
-              <button id="accept-geometry" type="button" class="action-accept"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#validate"></use></svg>Desa i accepta</button>
+              <button id="save-geometry" type="button" title="Desa el contorn i deixa la captura pendent de revisió"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#save"></use></svg><span>Desa el contorn</span></button>
+              <button id="accept-geometry" type="button" class="action-accept" title="Desa el contorn i marca la captura com a acceptada"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#validate"></use></svg>Desa i accepta</button>
             </div>
           </form>
         </section>
@@ -407,6 +416,6 @@
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script src="https://unpkg.com/@geoman-io/leaflet-geoman-free@2.18.0/dist/leaflet-geoman.min.js"></script>
   <script src="/static/review_logic.js?v=20261119.1"></script>
-  <script type="module" src="/static/app.js?v=20261220.3"></script>
+  <script type="module" src="/static/app.js?v=20261222.1"></script>
 </body>
 </html>

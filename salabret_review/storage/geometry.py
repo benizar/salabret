@@ -93,6 +93,7 @@ class GeometryStore(ItemStore):
                         ),
                         json.dumps(
                             {
+                                **proposal.get("payload", {}),
                                 "proposal_id": proposal_id,
                                 "base_item_version": base_item_version,
                             },

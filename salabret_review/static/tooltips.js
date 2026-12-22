@@ -1,7 +1,8 @@
 /** Render pointer and keyboard tooltips inside the page, including embedded browsers. */
 export function mountTooltips() {
   const selector = '.suite-header :is(button,a,select), .tool-ribbon button, '
-    + '.map-shell :is(button,select[title],.leaflet-bar a,.leaflet-control-layers-toggle,.pane-splitter)';
+    + '.map-shell :is(button,select[title],.leaflet-bar a,.leaflet-control-layers-toggle,.pane-splitter), '
+    + '#geometry-tools :is(button,input[title]), .workspace-actions .actions-close';
   const tip = document.createElement('div');
   tip.className = 'action-tooltip';
   tip.setAttribute('role', 'tooltip');

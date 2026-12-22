@@ -13,7 +13,7 @@ from shapely.geometry import Polygon
 
 CATALOG = Path(__file__).resolve().parents[1] / "res/catalogs/geometry-shapes.yaml"
 EDIT_OPERATIONS = frozenset({
-    "limits", "simplify", "split", "auto_shape", "rotate", "mirror",
+    "limits", "simplify", "split", "auto_shape", "auto_edit", "rotate", "mirror",
     "mirror_horizontal", "mirror_vertical", "buffer", "convex_hull", "concave_hull",
 })
 

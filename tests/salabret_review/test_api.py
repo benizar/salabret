@@ -91,7 +91,10 @@ def test_save_and_accept_geometry_as_one_audited_edit(client: TestClient) -> Non
         "geojson": {"type": "FeatureCollection", "features": features},
     }).status_code == 201
     endpoint = collection + "/items/batch/geometry"
-    first = {"item_id": "a", "version": 1, "geometry": mapping(after)}
+    first = {
+        "item_id": "a", "version": 1, "geometry": mapping(after),
+        "geometry_tools": ["auto_edit:rectangle", "buffer", "move_vertex"],
+    }
     second = {"item_id": "b", "version": 1}
     payload = {"crs": "EPSG:4326", "accept": True}
     assert client.put(endpoint, json={**payload, "items": [first, {**second, "version": 2}]}).status_code == 409
@@ -102,6 +105,13 @@ def test_save_and_accept_geometry_as_one_audited_edit(client: TestClient) -> Non
     assert edited[0]["properties"]["_review_geometry_edited"] is True
     assert edited[1]["properties"]["_review_geometry_edited"] is False
     assert shape(edited[0]["geometry"]).equals(after)
+    events = client.get(collection + "/events", params={"item_id": "a"}).json()
+    assert events[-1]["payload"]["geometry_tools"] == first["geometry_tools"]
+    usage = client.get(collection + "/geometry-usage").json()
+    assert usage["recorded_edits"] == 1
+    assert usage["sequences"] == [{"tools": first["geometry_tools"], "count": 1}]
+    initial = client.app.state.repository.list_versions("edits", item_id="a")[0]
+    assert initial.geometry.equals(before)
     reply = client.post(collection + "/items/batch/undo", json={"items": [{"item_id": "a", "version": 2}]})
     restored = reply.json()["features"][0]
     assert restored["properties"]["_review_state"] == "pending" and shape(restored["geometry"]).equals(before)
@@ -164,6 +174,11 @@ def test_shape_rotation_symmetry_and_pixel_buffer_are_previews(client: TestClien
         (350002, 4549998, 350006, 4550006), abs=1e-6,
     )
     assert preview(polygon, "buffer", pixels=2).area == pytest.approx(45)
+    assert preview(polygon, "auto_edit", pixels=0).area == pytest.approx(polygon.area)
+    assert preview(polygon, "auto_edit", pixels=2).area == pytest.approx(45)
+    assert client.post(endpoint, json={
+        "geometry": mapping(transform(to_wgs, polygon)), "operation": "auto_edit", "pixels": -1,
+    }).status_code == 422
     assert preview(polygon, "buffer", pixels=-2).area == pytest.approx(21)
     assert client.post(endpoint, json={
         "geometry": mapping(transform(to_wgs, polygon)), "operation": "buffer", "pixels": -40,

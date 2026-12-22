@@ -5,7 +5,7 @@ function shapeButton({id, label, vertices}, preview) {
   button.type = "button";
   button.className = "icon-control";
   button.dataset.shape = id;
-  button.title = label;
+  button.title = `${label} · Previsualitza la plantilla d’àrea equivalent`;
   button.setAttribute("aria-label", label);
   const svg = document.createElementNS(svgNamespace, "svg");
   svg.setAttribute("class", "feather-action");

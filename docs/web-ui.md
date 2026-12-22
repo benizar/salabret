@@ -80,6 +80,30 @@ punts, línies o contorns. **Cancel·la** (Esc) recupera el contorn anterior.
 En revisió individual, quan edites una captura existent, **Desa i accepta**
 registra la geometria i l’acceptació en un sol canvi, que també es pot desfer
 en un pas.
+**Edita** és un interruptor: després de **Desa** o **Desa i accepta**, continua
+actiu i pots clicar una altra captura, usar **Anterior/Següent** o anar a un ID.
+Desa o restaura el contorn provisional abans de canviar de captura. Torna a
+prémer **Edita** per acabar. Les capes `masks` i `proposal_masks` de l’eixida
+conserven les geometries del model; `review_items` i `review_history` del
+GeoPackage guarden l’estat de Revisió i les versions anteriors.
+
+Amb **Pilot automàtic d’edició** actiu, les captures pendents seleccionades
+que encara no s’han editat reben una previsualització de **Simplificat màgic**
+seguida d’un marge exterior d’**1 píxel** d’ortofoto per defecte. El marge es
+pot ajustar per a la pròxima previsualització; amb **0** només s’aplica la
+forma. Si l’eixida no té mida de píxel registrada, el pilot
+només proposa la forma. La proposta es pot ajustar, restaurar, desar o
+acceptar com qualsevol altra edició.
+
+En posar el punter sobre un control d’edició o enfocar-lo amb el teclat,
+es mostra una ajuda breu.
+
+L’auditoria del GeoPackage registra les eines aplicades i l’ordre en què
+s’han usat en cada edició desada. El **Quadern de pesca** conserva les accions
+de la sessió. Per consultar les eines i combinacions més habituals, l’API
+de Revisió ofereix `GET /api/workspaces/{workspace_id}/collections/{collection_id}/geometry-usage`;
+el resum inclou recomptes, sense noms ni identificadors de captures.
+
 En revisió individual, **Parteix la captura** afig un vèrtex visible amb cada
 clic esquerre. Acaba la línia amb el clic dret, després de travessar el
 contorn. Es previsualitzen les peces i en queda una de seleccionada. Pots

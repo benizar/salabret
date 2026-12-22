@@ -11,6 +11,7 @@ import {workspaceActions} from './workspace-actions.js';
 import {evidenceForCapture} from './review-scope.mjs';
 import {geometryHandles, hexagonInView} from './geometry-handles.js';
 import {geometryCut} from './geometry-cut.js';
+import {geometryPilot} from './geometry-pilot.js';
 import {geometryPresets} from './geometry-presets.js';
 
 (() => {
@@ -41,7 +42,7 @@ import {geometryPresets} from './geometry-presets.js';
     "details", "imagery-details",
     "message", "previous", "next", "accept", "remove", "undo", "edit",
     "draw", "edit-label", "draw-label", "work-tab", "metadata-tab", "actions-tab",
-    "work-panel", "metadata-panel", "actions-panel", "status-filter", "model-filter", "grade-filter",
+    "work-panel", "metadata-panel", "actions-panel", "actions-dismiss", "status-filter", "model-filter", "grade-filter",
     "current-id", "fit-current", "fit-roi", "fit-coverage", "coverage-counts", "coverage-status", "box-zoom",
     "split-view", "comparison-mode", "overview-scale", "overview-scale-field", "temporal-basemap-field",
     "previous-view", "busy", "goto-form", "goto-input", "goto-submit",
@@ -55,6 +56,7 @@ import {geometryPresets} from './geometry-presets.js';
     "cancel-geometry", "geometry-feedback", "reshape-tools", "transform-tools", "split-geometry",
     "geometry-title", "geometry-subtitle", "geometry-hint", "geometry-vertices", "geometry-handles",
     "geometry-handle-rotate", "geometry-freehand",
+    "geometry-pilot-tools", "geometry-pilot", "geometry-pilot-pixels", "geometry-pilot-hint",
     "proposal-section", "proposal-mode", "proposal-list",
     "toggle-mask-summary", "active-mask-summary", "active-mask-data",
     "mask-evidence", "selected-geometry-title", "parcel-metadata", "parcel-facts",
@@ -130,13 +132,18 @@ import {geometryPresets} from './geometry-presets.js';
       updateButtons();
     },
     feedback: text => { ui["geometry-feedback"].textContent = text; },
+    applied: layer => recordGeometryTool(layer, "split"),
   });
   const loadPresets = geometryPresets(
     ui["reshape-tools"],
     (operation, flags = {preset: true}) => previewGeometry(operation, {}, flags),
   );
   const vertexEvents = "pm:markerdragend pm:vertexadded pm:vertexremoved";
-  const transformHandles = geometryHandles(L, map, resetSimplification, rotating => {
+  const transformHandles = geometryHandles(L, map, (layer, tool) => {
+    recordGeometryTool(layer, tool);
+    resetSimplification();
+    updateButtons();
+  }, rotating => {
     handlesRotating = rotating;
     updateGeometryInputButtons();
     if (geometryInput === "handles") showGeometryHint();
@@ -147,6 +154,17 @@ import {geometryPresets} from './geometry-presets.js';
   let scopedItem;
   let inEvidenceScope = () => true;
   const originalGeometryById = new Map();
+  const geometryToolsByLayer = new Map();
+  let pixelSizeM;
+  const pilot = geometryPilot({
+    panel: ui["geometry-pilot-tools"],
+    toggle: ui["geometry-pilot"],
+    pixels: ui["geometry-pilot-pixels"],
+    hint: ui["geometry-pilot-hint"],
+  }, {
+    preview: pixels => previewGeometry("auto_edit", {pixels}),
+    update: updateButtons,
+  });
 
   const tokens = getComputedStyle(document.documentElement);
   const maskFill = tokens.getPropertyValue('--fish').trim();
@@ -400,19 +418,27 @@ import {geometryPresets} from './geometry-presets.js';
     };
   }
 
-  function selectItem(index, { additive = false } = {}) {
+  function selectItem(index, { additive = false, moveMap = false } = {}) {
     const selected = items[index];
-    if (!selected) return;
+    if (!selected) return false;
+    const selectedId = itemId(selected);
+    if (mode === "edit") {
+      if (selectedItemIds.size === 1 && selectedItemIds.has(selectedId)) {
+        if (moveMap) render({moveMap: true});
+        return true;
+      }
+      if (geometryChangesPending()) return false;
+      clearGeometryDraft();
+    }
     if (selectedParcel) {
       resetSelection();
       additive = false;
     }
-    const selectedId = itemId(selected);
     if (!additive) {
       selectedItemIds = new Set([selectedId]);
       position = index;
     } else if (selectedItemIds.has(selectedId)) {
-      if (selectedItemIds.size === 1) return;
+      if (selectedItemIds.size === 1) return false;
       selectedItemIds.delete(selectedId);
       if (itemId(current()) === selectedId) {
         position = items.findIndex((item) => selectedItemIds.has(itemId(item)));
@@ -421,7 +447,9 @@ import {geometryPresets} from './geometry-presets.js';
       selectedItemIds.add(selectedId);
       position = index;
     }
-    render();
+    if (mode === "edit") beginSelectedEdit();
+    render({ moveMap });
+    return true;
   }
 
   function rebuildOverviewCollectionLayer() {
@@ -440,12 +468,11 @@ import {geometryPresets} from './geometry-presets.js';
         onEachFeature: (feature, layer) => {
           layer.on("click", (event) => {
             L.DomEvent.stopPropagation(event);
-            if (mode !== null) return;
+            if (busy || mode === "create" || cut.drawing) return;
             const index = items.findIndex(
               (item) => itemId(item) === itemId(feature),
             );
-            if (index >= 0) {
-              selectItem(index);
+            if (index >= 0 && selectItem(index)) {
               map.panTo(layer.getBounds().getCenter(), { animate: false });
             }
           });
@@ -458,6 +485,7 @@ import {geometryPresets} from './geometry-presets.js';
   }
 
   function rebuildCollectionLayer() {
+    if (mode === "edit") clearGeometryDraft();
     if (collectionLayer) reviewDisplayGroup.removeLayer(collectionLayer);
     collectionLayer = L.geoJSON(
       { type: "FeatureCollection", features: items },
@@ -471,8 +499,9 @@ import {geometryPresets} from './geometry-presets.js';
             const selected = items.findIndex(
               (item) => metadata(item)._review_item_id === metadata(feature)._review_item_id,
             );
-            if (selected >= 0 && mode === null && !busy) {
-              const additive = multiSelectMode || event.originalEvent.ctrlKey || event.originalEvent.metaKey;
+            if (selected >= 0 && mode !== "create" && !busy) {
+              const additive = mode === null
+                && (multiSelectMode || event.originalEvent.ctrlKey || event.originalEvent.metaKey);
               selectItem(selected, { additive });
             }
           });
@@ -510,6 +539,7 @@ import {geometryPresets} from './geometry-presets.js';
       ).addTo(reviewStatusLayer);
     });
     rebuildOverviewCollectionLayer();
+    if (mode === "edit") beginSelectedEdit();
   }
 
   function focusCurrentLayer() {
@@ -829,8 +859,14 @@ import {geometryPresets} from './geometry-presets.js';
         ui["coverage-status"].textContent = coverageMessages.detail || coverageMessages.context;
       },
       selectParcel(feature, event) {
-        if (mode !== null || busy || suppressSelectionClick || boxInteractionEnabled()) return;
+        if (mode === "create" || cut.drawing || busy || suppressSelectionClick
+            || (mode === null && boxInteractionEnabled())) return;
         L.DomEvent.stopPropagation(event);
+        if (mode === "edit") {
+          if (geometryChangesPending()) return;
+          clearGeometryDraft();
+          showGeometryHint();
+        }
         selectedParcel = feature;
         selectedItemIds.clear();
         parcelHighlight.clearLayers().addData(feature).addTo(map);
@@ -841,7 +877,8 @@ import {geometryPresets} from './geometry-presets.js';
     });
 
   async function configureCoverage(unified) {
-    const {layers, bounds, counts} = await request(workspaceApi("/evidence/coverage"));
+    const {layers, bounds, counts, pixel_size_m} = await request(workspaceApi("/evidence/coverage"));
+    pixelSizeM = pixel_size_m;
     evidenceLayers = layers;
     const paths = Object.fromEntries(viewportLayers.filter(name => layers.includes(name))
       .map(name => [name, workspaceApi(`/evidence/${name}`)]));
@@ -964,7 +1001,7 @@ import {geometryPresets} from './geometry-presets.js';
     enrichReviewModelEvidence(item, documents);
     if (previousLineage !== reviewModelLineage(metadata(item)).join(",")) {
       populateModelFilter();
-      if (!matchesFilters(item)) {
+      if (mode === null && !matchesFilters(item)) {
         applyFilters({ moveMap: true });
         return;
       }
@@ -1101,10 +1138,12 @@ import {geometryPresets} from './geometry-presets.js';
     const item = current();
     const selectedCount = selectionSize();
     const disabled = !item || selectedCount === 0 || mode !== null || busy;
+    const editing = mode === "edit";
+    const draftChanged = editing && !busy && geometryDraftChanged();
     const proposalTriage = currentCollection()?.purpose === "proposal_triage";
     const geometryReady = collectionLayer && loadedCollectionId === collectionId();
     [ui.previous, ui.next].forEach((button) => {
-      button.disabled = !item || mode !== null || busy;
+      button.disabled = !item || mode === "create" || busy;
     });
     const assignmentDisabled = disabled || selectedItems().some(
       (selected) => !actionableAssignment(selected),
@@ -1119,22 +1158,32 @@ import {geometryPresets} from './geometry-presets.js';
     ui.doubt.disabled = assignmentDisabled || (managedReview() && selectedItems().some(
       (selected) => metadata(selected)._review_assignment_role === "adjudicator",
     ));
-    ui.undo.disabled = managedReview() || disabled || selectedItems().some(
+    ui.undo.disabled = managedReview() || !item || !selectedCount || busy || mode === "create"
+      || draftChanged || selectedItems().some(
       (selected) => metadata(selected)._review_can_undo !== true,
     );
-    ui.edit.disabled = busy
-      || proposalTriage
+    ui.edit.disabled = busy || (!editing && (
+      proposalTriage
       || !geometryReady
       || !map.pm
       || (managedReview() && !activeReviewer)
       || !item
       || selectedCount === 0
-      || mode === "create";
+      || mode === "create"
+    ));
     ui.draw.disabled = busy || proposalTriage || !geometryReady
       || (managedReview() && !activeReviewer)
       || !map.pm || !collectionId() || mode === "edit";
     const singleGeometry = editingLayers.length === 1;
     const creating = mode === "create";
+    pilot.sync({
+      editing, busy, pixelSize: pixelSizeM, id: itemId(item),
+      pending: editing && singleGeometry && Boolean(
+        item && isPending(item) && !metadata(item)._review_geometry_edited
+          && !ownEditedItemIds.has(itemId(item)),
+      ),
+      dirty: cut.drawing || draftChanged,
+    });
     const canAdjust = singleGeometry && !drawingDraft && !cut.drawing && !cut.cuts.length;
     for (const id of ["simplify-target", "reshape-tools", "transform-tools"]) {
       ui[id].hidden = !canAdjust;
@@ -1143,6 +1192,8 @@ import {geometryPresets} from './geometry-presets.js';
     ui["geometry-freehand"].hidden = !creating;
     ui["geometry-freehand"].disabled = busy;
     ui["geometry-freehand"].querySelector("span").textContent = drawingDraft ? "Torna al contorn provisional" : "Dibuixa a mà";
+    ui["geometry-freehand"].title = drawingDraft ? "Torna al contorn provisional sense acabar el dibuix"
+      : "Dibuixa un contorn propi al mapa";
     ui["accept-geometry"].hidden = managedReview();
     ui["restore-geometry"].disabled = busy || drawingDraft || !editingLayers.length;
     ui["split-geometry"].hidden = !singleGeometry || creating || managedReview();
@@ -1150,16 +1201,22 @@ import {geometryPresets} from './geometry-presets.js';
     ui["split-geometry"].setAttribute("aria-pressed", String(cut.drawing));
     ui["split-geometry"].querySelector("span").textContent = cut.drawing
       ? "Atura el tall" : cut.cuts.length ? "Continua tallant" : "Parteix la captura";
+    ui["split-geometry"].title = cut.drawing ? "Atura l’eina i conserva els talls previsualitzats"
+      : "Afig vèrtexs amb clic esquerre i acaba la línia amb clic dret";
     ui["save-geometry"].querySelector("span").textContent = managedReview()
       ? "Desa la proposta" : creating ? "Desa la captura" : cut.cuts.length ? "Desa les peces" : "Desa el contorn";
-    ui["save-geometry"].disabled = ui["accept-geometry"].disabled = busy || drawingDraft || cut.pending;
+    ui["save-geometry"].title = managedReview() ? "Desa una proposta per a la ronda independent"
+      : "Desa els contorns i deixa les captures pendents de revisió";
+    ui["save-geometry"].disabled = ui["accept-geometry"].disabled =
+      busy || !editingLayers.length || drawingDraft || cut.pending;
+    ui["actions-dismiss"].disabled = busy;
+    ui["actions-dismiss"].title = mode === null ? "Tanca l’acció" : "Ix de l’edició sense desar";
     ui["cancel-geometry"].disabled = busy;
     ui["multi-select"].disabled = busy || mode !== null;
     ui["box-select"].disabled = busy || mode !== null;
     ui["box-zoom"].disabled = busy || mode !== null;
     ui["split-view"].disabled = busy;
-    ui["goto-input"].disabled = busy || mode !== null;
-    ui["goto-submit"].disabled = busy || mode !== null;
+    ui["goto-input"].disabled = ui["goto-submit"].disabled = busy || mode === "create";
     ui["multi-select"].setAttribute("aria-pressed", String(multiSelectMode));
     ui["box-select"].setAttribute("aria-pressed", String(boxSelectionEnabled()));
     ui["fit-current"].disabled = busy || drawingDraft || (!item && !selectedParcel && !editingLayers.length);
@@ -1186,10 +1243,11 @@ import {geometryPresets} from './geometry-presets.js';
     ui["omit-model"].disabled = busy || mode !== null || !pendingForModel().length;
     ui["grade-filter"].disabled = busy || mode !== null;
     [ui["work-tab"], ui["metadata-tab"]].forEach((tab) => {
-      tab.disabled = busy || mode !== null;
+      tab.disabled = busy || creating;
     });
-    ui["edit-label"].textContent = mode === "edit" ? "Eines d’edició" : managedReview() ? "Proposa edició" : "Edita";
-    ui.edit.title = ui["edit-label"].textContent;
+    ui.edit.setAttribute("aria-pressed", String(mode === "edit"));
+    ui["edit-label"].textContent = mode === "edit" ? "Edició activa" : managedReview() ? "Proposa edició" : "Edita";
+    ui.edit.title = mode === "edit" ? "Ix del mode d’edició" : "Activa el mode d’edició";
     ui["draw-label"].textContent = creating ? "Eines de creació" : managedReview() ? "Proposa nova" : "Crea nova";
     ui.draw.title = ui["draw-label"].textContent;
     syncSelectionToolState();
@@ -1244,9 +1302,7 @@ import {geometryPresets} from './geometry-presets.js';
 
   function move(offset) {
     if (!items.length) return;
-    position = (position + offset + items.length) % items.length;
-    resetSelection();
-    render({ moveMap: true });
+    selectItem((position + offset + items.length) % items.length, {moveMap: true});
   }
 
   function goToItem(value) {
@@ -1290,9 +1346,7 @@ import {geometryPresets} from './geometry-presets.js';
       }
     }
     setMessage();
-    position = targetPosition;
-    resetSelection();
-    render({ moveMap: true });
+    selectItem(targetPosition, {moveMap: true});
   }
 
   async function mutate(action, payload = {}, targets = selectedItems()) {
@@ -1357,8 +1411,8 @@ import {geometryPresets} from './geometry-presets.js';
       : activeRemainsVisible;
     selectedItemIds.clear();
     applyFilters({
-      preferredItemId: null,
-      fallbackPosition: remainsVisible ? position + 1 : position,
+      preferredItemId: mode === "edit" ? activeId : null,
+      fallbackPosition: mode === null && remainsVisible ? position + 1 : position,
       moveMap: true,
     });
     if (location.pathname === "/review") window.SalabretFlow.refresh();
@@ -1371,12 +1425,21 @@ import {geometryPresets} from './geometry-presets.js';
       await operation();
       if (busyLabel) setBusy(false);
     } catch (error) {
-      if (busyLabel) hideBusy();
       if (/version conflict/i.test(error.message)) {
-        stopGeometryEdit();
-        await loadItems();
-        setMessage("Una de les màscares ha canviat. S’ha recarregat la revisió; torna a comprovar la selecció.");
+        const activeId = itemId(current());
+        setBusy(true, "Recarregant la revisió…");
+        try {
+          if (mode === "edit") clearGeometryDraft();
+          else stopGeometryEdit();
+          await loadItems(activeId, {fitRoi: false, resetHistory: false});
+          setMessage("Una de les màscares ha canviat. S’ha recarregat la revisió; torna a comprovar la selecció.");
+        } catch (reloadError) {
+          setMessage(reloadError.message);
+        } finally {
+          hideBusy();
+        }
       } else {
+        if (busyLabel) hideBusy();
         setMessage(error.message);
       }
     }
@@ -1680,13 +1743,13 @@ import {geometryPresets} from './geometry-presets.js';
     );
   });
 
-  function stopGeometryEdit() {
+  function clearGeometryDraft() {
     if (drawingDraft) map.pm.disableDraw("Polygon");
     drawingDraft = false;
     cut.clear();
     pauseGeometryInput();
     for (const layer of editingLayers) {
-      layer.off(vertexEvents, resetSimplification);
+      layer.off(vertexEvents, recordVertexEdit);
       if (mode === "create") map.removeLayer(layer);
     }
     editingLayers = [];
@@ -1694,6 +1757,11 @@ import {geometryPresets} from './geometry-presets.js';
     initialDraftGeometry = undefined;
     simplifyBase = undefined;
     originalGeometryById.clear();
+    geometryToolsByLayer.clear();
+  }
+
+  function stopGeometryEdit() {
+    clearGeometryDraft();
     mode = null;
     if (actions.isActive(ui["geometry-action"])) actions.close(false);
   }
@@ -1707,7 +1775,9 @@ import {geometryPresets} from './geometry-presets.js';
   }
 
   function showGeometryHint() {
-    ui["geometry-hint"].textContent = drawingDraft
+    ui["geometry-hint"].textContent = mode === "edit" && !editingLayers.length
+      ? "Tria una captura al mapa per continuar editant."
+      : drawingDraft
       ? "Marca els vèrtexs al mapa i tanca el polígon per previsualitzar-lo."
       : cut.drawing && cut.pending ? "Afig vèrtexs amb el clic esquerre i acaba la línia amb el clic dret."
       : cut.drawing ? "Tria una peça o comença la línia fora del contorn. Acaba amb el clic dret."
@@ -1793,6 +1863,24 @@ import {geometryPresets} from './geometry-presets.js';
     }).catch(() => { /* Keep the topology-based bounds if the exact limits cannot be read. */ });
   }
 
+  function recordGeometryTool(layer, tool) {
+    if (!layer || !tool || tool.length > 80) return;
+    const tools = geometryToolsByLayer.get(layer) || [];
+    if (tools.length < 256) tools.push(tool);
+    geometryToolsByLayer.set(layer, tools);
+  }
+
+  function recordVertexEdit(event) {
+    const operation = {
+      "pm:markerdragend": "move_vertex",
+      "pm:vertexadded": "add_vertex",
+      "pm:vertexremoved": "remove_vertex",
+    }[event.type];
+    recordGeometryTool(event.target, operation);
+    resetSimplification();
+    updateButtons();
+  }
+
   async function previewGeometry(operation, options = {}, {preset = false} = {}) {
     if (busy || drawingDraft || cut.drawing || cut.cuts.length || transformHandles.dragging || editingLayers.length !== 1) return;
     const [layer] = editingLayers;
@@ -1802,9 +1890,12 @@ import {geometryPresets} from './geometry-presets.js';
     pauseGeometryInput();
     try {
       const base = operation === "simplify" ? simplifyBase || before : before;
-      const {geometry, vertices, shape_label} = await geometryPreviewRequest(base, operation, options);
+      const {geometry, vertices, shape_label, shape_id} = await geometryPreviewRequest(base, operation, options);
       if (JSON.stringify(geometry) !== JSON.stringify(before)) setLayerGeometry(layer, geometry);
-      ui["geometry-feedback"].textContent = `${shape_label ? `${shape_label} · ` : ""}${vertices} vèrtexs · previsualització sense desar`;
+      recordGeometryTool(layer, shape_id ? `${operation}:${shape_id}` : operation);
+      if (operation === "auto_edit" && options.pixels) recordGeometryTool(layer, "buffer");
+      const margin = operation === "auto_edit" && options.pixels ? ` + ${options.pixels} px` : "";
+      ui["geometry-feedback"].textContent = `${shape_label ? `${shape_label}${margin} · ` : ""}${vertices} vèrtexs · previsualització sense desar`;
       if (preset) {
         const slider = ui["vertex-slider"];
         setVertexRange(Number(slider.min), Number(slider.max), vertices);
@@ -1862,6 +1953,8 @@ import {geometryPresets} from './geometry-presets.js';
     const translated = transformHandles.nudge(offset, simplifyBase);
     if (!translated) return;
     simplifyBase = translated;
+    if (!event.repeat) recordGeometryTool(editingLayers[0], "move");
+    updateButtons();
     event.preventDefault();
     event.stopPropagation();
   }, {capture: true});
@@ -1898,9 +1991,11 @@ import {geometryPresets} from './geometry-presets.js';
       const original = mode === "create"
         ? initialDraftGeometry : JSON.parse(originalGeometryById.get(itemId(layer.feature)));
       setLayerGeometry(layer, original);
+      recordGeometryTool(layer, "restore");
     }
     resumeGeometryInput();
     resetSimplification();
+    setMessage();
     ui["geometry-feedback"].textContent = "Contorn inicial restaurat.";
     showGeometryHint();
     updateButtons();
@@ -1911,29 +2006,49 @@ import {geometryPresets} from './geometry-presets.js';
     cancelGeometry();
     trigger.focus();
   });
+  function geometryChanged(layer, geometry = layer.toGeoJSON(false).geometry) {
+    return JSON.stringify(geometry) !== originalGeometryById.get(itemId(layer.feature));
+  }
+
+  function geometryDraftChanged() {
+    return cut.pending || cut.cuts.length > 0 || transformHandles.dragging
+      || editingLayers.some(layer => geometryChanged(layer));
+  }
+
+  function geometryChangesPending() {
+    if (!geometryDraftChanged()) return false;
+    setMessage("Desa els canvis o restaura el contorn inicial abans de canviar de captura o eixir.");
+    return true;
+  }
+
+  function beginSelectedEdit() {
+    setMessage();
+    ui["geometry-feedback"].textContent = "";
+    collectionLayer.eachLayer(layer => {
+      const id = itemId(layer.feature);
+      if (!selectedItemIds.has(id)) return;
+      editingLayers.push(layer);
+      originalGeometryById.set(id, JSON.stringify(layer.toGeoJSON(false).geometry));
+      layer.on(vertexEvents, recordVertexEdit);
+    });
+    resumeGeometryInput();
+    resetSimplification();
+    showGeometryHint();
+  }
+
   ui.edit.addEventListener("click", () => {
-    if (ui.edit.disabled || !collectionLayer || !selectionSize()) return;
-    if (mode !== "edit") {
-      if (!map.hasLayer(reviewDisplayGroup)) layerControl.showLayer(reviewDisplayGroup);
-      mode = "edit";
-      editingLayers = [];
-      originalGeometryById.clear();
-      ui["geometry-feedback"].textContent = "";
-      collectionLayer.eachLayer((layer) => {
-        const layerItemId = itemId(layer.feature);
-        if (!selectedItemIds.has(layerItemId)) return;
-        editingLayers.push(layer);
-        originalGeometryById.set(
-          layerItemId,
-          JSON.stringify(layer.toGeoJSON(false).geometry),
-        );
-        layer.on(vertexEvents, resetSimplification);
-      });
-      transformHandles.setRotationMode(false);
-      setGeometryInput("vertices");
-      resetSimplification();
+    if (ui.edit.disabled) return;
+    if (mode === "edit") {
+      if (!geometryChangesPending()) cancelGeometry();
+      return;
     }
+    if (!map.hasLayer(reviewDisplayGroup)) layerControl.showLayer(reviewDisplayGroup);
+    mode = "edit";
+    geometryInput = "vertices";
+    transformHandles.setRotationMode(false);
+    beginSelectedEdit();
     openGeometryPanel(ui.edit);
+    updateButtons();
   });
 
   function saveGeometry(accept) {
@@ -1950,18 +2065,20 @@ import {geometryPresets} from './geometry-presets.js';
       const edits = editingLayers.flatMap((layer) => {
         const layerItemId = itemId(layer.feature);
         const geometry = layer.toGeoJSON(false).geometry;
-        const changed = JSON.stringify(geometry) !== originalGeometryById.get(layerItemId);
-        if (!changed && !accept) return [];
-        const item = allItems.find((candidate) => itemId(candidate) === layerItemId);
+        const changed = geometryChanged(layer, geometry);
+        const properties = metadata(layer.feature);
+        const alreadyAccepted = properties._review_state === "reviewed"
+          && properties._review_decision === "include" && !properties.review_follow_up;
+        if (!changed && (!accept || alreadyAccepted)) return [];
         return [{
           item_id: layerItemId,
-          version: metadata(item)._review_version,
+          version: properties._review_version,
           ...(changed ? {geometry} : {}),
+          geometry_tools: geometryToolsByLayer.get(layer) || [],
         }];
       });
       if (!edits.length) {
-        stopGeometryEdit();
-        render();
+        ui["geometry-feedback"].textContent = "No hi ha canvis per desar.";
         return;
       }
       pauseGeometryInput();
@@ -1981,17 +2098,15 @@ import {geometryPresets} from './geometry-presets.js';
         throw error;
       }
       const activeId = itemId(current());
-      stopGeometryEdit();
       if (managedReview()) {
         await loadGeometryProposals();
         await loadItems(activeId, { fitRoi: false, resetHistory: false });
         setMessage("Proposta d’edició desada sense modificar la geometria compartida.");
       } else {
         (document.features || []).forEach(replaceItem);
-        applyFilters({ preferredItemId: activeId });
+        applyFilters({ preferredItemId: activeId, moveMap: true });
         if (accept && location.pathname === "/review") window.SalabretFlow.refresh();
       }
-      ui.edit.focus({preventScroll: true});
     }, accept ? "Desant i acceptant la captura…"
       : managedReview()
       ? "Desant la proposta geomètrica al GeoPackage…"
@@ -2013,24 +2128,24 @@ import {geometryPresets} from './geometry-presets.js';
           version: metadata(layer.feature)._review_version,
           geometry: layer.toGeoJSON(false).geometry,
           cuts: cut.cuts, accept, crs: "EPSG:4326",
+          geometry_tools: geometryToolsByLayer.get(layer) || [],
         }),
       });
-      stopGeometryEdit();
       await loadItems(id, {fitRoi: false, resetHistory: false});
       if (location.pathname === "/review") window.SalabretFlow.refresh();
-      ui.edit.focus({preventScroll: true});
     }, "Desant les captures del tall…");
   }
 
   function replaceDraft(latlngs) {
     pauseGeometryInput();
-    for (const layer of editingLayers) {
-      layer.off(vertexEvents, resetSimplification);
+      for (const layer of editingLayers) {
+      layer.off(vertexEvents, recordVertexEdit);
       map.removeLayer(layer);
     }
     const draft = L.polygon(latlngs, draftStyle).addTo(map);
-    draft.on(vertexEvents, resetSimplification);
+    draft.on(vertexEvents, recordVertexEdit);
     editingLayers = [draft];
+    geometryToolsByLayer.clear();
     initialDraftGeometry = draft.toGeoJSON(false).geometry;
     transformHandles.setRotationMode(false);
     setGeometryInput("handles");
@@ -2051,6 +2166,7 @@ import {geometryPresets} from './geometry-presets.js';
     map.invalidateSize({pan: false});
     map.panTo(center, {animate: false});
     replaceDraft(hexagonInView(L, map));
+    recordGeometryTool(editingLayers[0], "create_hexagon");
   });
 
   function endDraftDrawing() {
@@ -2082,6 +2198,7 @@ import {geometryPresets} from './geometry-presets.js';
     map.pm.disableDraw("Polygon");
     map.removeLayer(event.layer);
     replaceDraft(latlngs);
+    recordGeometryTool(editingLayers[0], "freehand");
   });
 
   async function saveDraft(accept) {
@@ -2097,6 +2214,7 @@ import {geometryPresets} from './geometry-presets.js';
           method: "POST",
           body: JSON.stringify({
             geometry, accept, crs: "EPSG:4326",
+            geometry_tools: geometryToolsByLayer.get(editingLayers[0]) || [],
             properties: {
               source_sample_ids: sampleIdsFor(draftReference),
               source_chip_refs: Array.isArray(reference.source_chip_refs) ? reference.source_chip_refs : [],

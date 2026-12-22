@@ -87,7 +87,7 @@ export function geometryHandles(L, map, changed, modeChanged) {
       gesture = undefined;
       if (layer) {
         drawFrame(boundsPoints());
-        changed();
+        changed(layer, index === 4 ? 'move' : rotating ? 'rotate' : 'scale');
       }
     });
     return marker;

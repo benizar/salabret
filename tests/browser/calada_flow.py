@@ -633,6 +633,10 @@ def exercise_mask_metadata(browser: webdriver.Chrome) -> None:
     assert int(by_id('geometry-feedback').text.split()[0]) <= 5
     shape_button = lambda name: browser.find_element(By.CSS_SELECTOR, f'#shape-choices [data-shape="{name}"]')
     wait.until(lambda _: shape_button('rectangle').is_enabled())
+    ActionChains(browser).move_to_element(shape_button('rectangle')).perform()
+    wait.until(lambda _: 'plantilla d’àrea equivalent' in by_id('action-tooltip').text.lower())
+    shape_button('rectangle').send_keys(Keys.TAB)
+    wait.until(lambda _: by_id('action-tooltip').text.startswith('Forma en L'))
     shape_button('rectangle').click()
     wait.until(lambda _: by_id('geometry-feedback').text.startswith('4 vèrtexs'))
     assert by_id('vertex-slider').get_property('value') == '4'
@@ -651,19 +655,54 @@ def exercise_mask_metadata(browser: webdriver.Chrome) -> None:
     assert by_id('vertex-slider').get_property('value') == '7'
     by_id('cancel-geometry').click()
     assert not by_id('geometry-tools').is_displayed()
+    by_id('work-tab').click()
+    Select(by_id('model-filter')).select_by_value('all')
     by_id('edit').click()
     wait.until(lambda _: by_id('vertex-range').text)
     assert by_id('vertex-slider').get_property('value') == '7'
+    by_id('geometry-pilot').click()
+    wait.until(lambda _: '+ 1 px ·' in by_id('geometry-feedback').text)
+    with urlopen(f'{project_url}/api/workspaces/{workspace}/collections/masks/items/mask-with-evidence') as response:
+        assert json.load(response)['properties']['_review_state'] == 'pending'
+    by_id('accept-geometry').click()
+    wait.until(lambda _: by_id('undo').is_enabled())
+    assert by_id('edit').get_attribute('aria-pressed') == by_id('geometry-pilot').get_attribute('aria-pressed') == 'true'
+    with urlopen(f'{project_url}/api/workspaces/{workspace}/collections/masks/geometry-usage') as response:
+        steps = json.load(response)['sequences']
+    assert any(step['tools'][0].startswith('auto_edit:') and step['tools'][1:] == ['buffer'] for step in steps)
+    browser.execute_script("arguments[0].scrollIntoView({block: 'center'})", by_id('geometry-pilot'))
+    by_id('geometry-pilot').click()
+    by_id('undo').click()
+    wait.until(lambda _: not by_id('undo').is_enabled() and by_id('edit').is_enabled())
     by_id('vertex-slider').send_keys(Keys.HOME)
     wait.until(lambda _: 'previsualització sense desar' in by_id('geometry-feedback').text)
+    by_id('next').click()
+    assert 'Desa els canvis o restaura' in by_id('message').text
     by_id('accept-geometry').click()
-    wait.until(lambda _: not by_id('geometry-tools').is_displayed() and by_id('undo').is_enabled())
+    wait.until(lambda _: by_id('geometry-tools').is_displayed() and by_id('undo').is_enabled())
+    assert by_id('edit').get_attribute('aria-pressed') == 'true'
     with urlopen(f'{project_url}/api/workspaces/{workspace}/collections/masks/items/mask-with-evidence') as response:
         properties = json.load(response)['properties']
     assert properties['_review_state'] == 'reviewed' and properties['_review_geometry_edited']
+    by_id('work-tab').click()
+    by_id('goto-input').clear()
+    by_id('goto-input').send_keys('accepted', Keys.ENTER)
+    wait.until(lambda _: by_id('current-id').text == 'accepted')
+    by_id('actions-tab').click()
+    shape_button('triangle_right').click()
+    wait.until(lambda _: by_id('geometry-feedback').text.startswith('3 vèrtexs'))
+    by_id('accept-geometry').click()
+    wait.until(lambda _: by_id('undo').is_enabled() and by_id('goto-input').is_enabled())
+    assert by_id('edit').get_attribute('aria-pressed') == 'true'
+    by_id('undo').click()
+    wait.until(lambda _: by_id('work-tab').is_enabled())
+    by_id('work-tab').click()
+    by_id('goto-input').clear()
+    by_id('goto-input').send_keys('mask-with-evidence', Keys.ENTER)
+    wait.until(lambda _: by_id('current-id').text == 'mask-with-evidence')
     by_id('undo').click()
     wait.until(lambda _: not by_id('undo').is_enabled() and by_id('edit').is_enabled())
-    by_id('edit').click()
+    by_id('actions-tab').click()
     by_id('fit-current').click()
     wait.until(lambda _: by_id('split-geometry').is_displayed())
     by_id('split-geometry').click()
@@ -689,9 +728,12 @@ def exercise_mask_metadata(browser: webdriver.Chrome) -> None:
         assert len(browser.find_elements(By.CSS_SELECTOR, '#map path.geometry-cut-selected')) == 1
         assert by_id('split-geometry').get_attribute('aria-pressed') == 'true'
     by_id('save-geometry').click()
-    wait.until(lambda _: not by_id('geometry-tools').is_displayed() and by_id('undo').is_enabled())
+    wait.until(lambda _: by_id('geometry-tools').is_displayed() and by_id('undo').is_enabled())
     by_id('undo').click()
-    wait.until(lambda _: not by_id('undo').is_enabled() and by_id('work-tab').is_enabled())
+    wait.until(lambda _: not by_id('undo').is_enabled() and by_id('edit').is_enabled())
+    by_id('edit').click()
+    by_id('work-tab').click()
+    Select(by_id('model-filter')).select_by_value('solarseg')
     assert len(browser.find_elements(By.CSS_SELECTOR, '#map path.review-mask')) == 1
     by_id('work-tab').click()
     for action, gesture in (('multi-select', 'fes clic'), ('box-select', 'Maj premuda i arrossega')):
