@@ -778,6 +778,7 @@ def exercise_mask_metadata(browser: webdriver.Chrome) -> None:
     assert draft().get_dom_attribute('d') != before_rotate
     by_id('geometry-handles').click()
     assert by_id('geometry-handles').get_attribute('aria-pressed') == 'true'
+    browser.execute_script("arguments[0].scrollIntoView({block: 'center'})", by_id('geometry-freehand'))
     by_id('geometry-freehand').click()
     assert 'Marca els vèrtexs' in by_id('geometry-hint').text
     assert not browser.find_elements(By.CSS_SELECTOR, '#map path.review-draft')
