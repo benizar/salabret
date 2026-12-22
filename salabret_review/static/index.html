@@ -299,11 +299,8 @@
           <form id="geometry-tools" novalidate>
             <p id="geometry-hint" class="action-hint"></p>
             <div class="action-buttons-inline">
-              <button id="geometry-vertices" type="button" aria-pressed="true"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#vertices"></use></svg>Vèrtexs</button>
-              <button id="geometry-handles" type="button" aria-pressed="false"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#scale-corner"></use></svg>Tiradors</button>
-              <button id="geometry-handle-rotate" type="button" aria-pressed="false" hidden><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#rotate"></use></svg>Gira al mapa</button>
               <button id="geometry-freehand" type="button" hidden><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#draw-rectangle"></use></svg><span>Dibuixa a mà</span></button>
-              <button id="restore-geometry" type="button">Restaura el contorn inicial</button>
+              <button id="restore-geometry" class="icon-control" type="button" title="Restaura el contorn inicial" aria-label="Restaura el contorn inicial"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#undo"></use></svg></button>
             </div>
             <fieldset id="simplify-target" class="geometry-settings">
               <legend>Simplifica el contorn</legend>
@@ -323,6 +320,9 @@
             <fieldset id="transform-tools" class="geometry-settings">
               <legend>Transformacions</legend>
               <div class="action-buttons-inline">
+                <button id="geometry-vertices" class="icon-control" type="button" aria-pressed="true" title="Edita els vèrtexs" aria-label="Edita els vèrtexs"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#vertices"></use></svg></button>
+                <button id="geometry-handles" class="icon-control" type="button" aria-pressed="false" title="Reescala amb tiradors" aria-label="Reescala amb tiradors"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#scale-corner"></use></svg></button>
+                <button id="geometry-handle-rotate" class="icon-control" type="button" aria-pressed="false" title="Gira amb tiradors" aria-label="Gira amb tiradors"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#rotate"></use></svg></button>
                 <button id="mirror-geometry" class="icon-control" type="button" data-transform="mirror_horizontal" title="Simetria horitzontal" aria-label="Simetria horitzontal"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#mirror"></use></svg></button>
                 <button class="icon-control" type="button" data-transform="mirror_vertical" title="Simetria vertical" aria-label="Simetria vertical"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#mirror-vertical"></use></svg></button>
               </div>

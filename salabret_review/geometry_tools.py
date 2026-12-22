@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Sequence
 from typing import Any
 
 from pyproj import CRS, Transformer
@@ -13,6 +14,8 @@ from shapely.geometry.base import BaseGeometry
 from shapely.ops import split, transform, unary_union
 
 from .shape_catalog import EDIT_OPERATIONS, ShapeTemplate, load_shape_catalog
+
+GeometryCut = tuple[int, BaseGeometry]
 
 
 def parse_crs(value: str) -> CRS:
@@ -92,18 +95,14 @@ def _simplify_to_vertices(geometry: BaseGeometry, maximum: int) -> BaseGeometry:
     return simplified
 
 
-def cut_parts(
+def _cut_part(
     geometry: BaseGeometry,
-    line: BaseGeometry | None,
-    input_crs: str,
-    working_crs: str,
+    line: BaseGeometry,
 ) -> list[Polygon]:
-    """Cut through a polygon and return separate pieces in descending area order."""
-    if not isinstance(line, LineString) or len(line.coords) != 2 or not line.is_valid or not line.length:
-        raise ValueError("Marca dos punts distints per dibuixar la línia de tall.")
-    if not parse_crs(input_crs).equals(parse_crs(working_crs)):
-        transformer = Transformer.from_crs(input_crs, working_crs, always_xy=True)
-        line = transform(transformer.transform, line)
+    if not isinstance(line, LineString) or not line.is_valid or not line.length:
+        raise ValueError("Marca almenys dos vèrtexs distints per dibuixar la línia de tall.")
+    if not line.is_simple:
+        raise ValueError("La línia de tall no es pot creuar a si mateixa.")
     try:
         parts = [part for part in split(geometry, line).geoms if isinstance(part, Polygon)]
     except ValueError as error:
@@ -112,6 +111,25 @@ def cut_parts(
     if len(parts) <= before:
         raise ValueError("La línia ha de travessar el contorn de banda a banda.")
     return sorted(parts, key=lambda part: (-part.area, part.bounds))
+
+
+def cut_parts(
+    geometry: BaseGeometry,
+    cuts: Sequence[GeometryCut],
+    input_crs: str,
+    working_crs: str,
+) -> list[BaseGeometry]:
+    """Apply successive cuts to only their selected parts, retaining preview order."""
+    source, target = parse_crs(input_crs), parse_crs(working_crs)
+    transformer = None if source.equals(target) else Transformer.from_crs(source, target, always_xy=True)
+    parts = [geometry]
+    for index, line in cuts:
+        if not 0 <= index < len(parts):
+            raise ValueError("La peça seleccionada no existeix en aquest tall.")
+        if transformer is not None:
+            line = transform(transformer.transform, line)
+        parts[index:index + 1] = _cut_part(parts[index], line)
+    return parts
 
 
 def _heading(geometry: BaseGeometry) -> float:
@@ -163,7 +181,7 @@ def geometry_preview(
     maximum_vertices: int | None = None,
     angle: float | None = None,
     buffer_distance_m: float | None = None,
-    line: BaseGeometry | None = None,
+    cuts: Sequence[GeometryCut] = (),
 ) -> dict[str, Any]:
     """Compute an editing preview from WGS84 and return results in WGS84."""
     if operation == "auto_shape" or operation not in EDIT_OPERATIONS:
@@ -182,7 +200,7 @@ def geometry_preview(
     if operation == "split":
         return {"parts": [
             mapping(project_geometry(part, crs, "EPSG:4326"))
-            for part in cut_parts(working, line, "EPSG:4326", crs)
+            for part in cut_parts(working, cuts, "EPSG:4326", crs)
         ]}
     attributes = {}
     if operation == "simplify":

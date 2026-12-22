@@ -12,6 +12,7 @@ from shapely.geometry.base import BaseGeometry
 
 from .catalog import WorkspaceCatalog
 from .export import ExportTopologyError
+from .geometry_tools import GeometryCut
 from .models import ImportItem
 from .repository import (
     GeoPackageReviewRepository,
@@ -100,6 +101,20 @@ def _geometry(payload: dict[str, Any], key: str = "geometry") -> BaseGeometry:
     if not isinstance(payload.get(key), dict):
         raise ValueError(f"{key} is required")
     return shape(payload[key])
+
+
+def _geometry_cuts(payload: dict[str, Any]) -> list[GeometryCut]:
+    if "cuts" not in payload:
+        return [(0, _geometry(payload, "line"))]
+    cuts = payload["cuts"]
+    if not isinstance(cuts, list) or not cuts:
+        raise ValueError("Indica almenys una línia de tall.")
+    result = []
+    for cut in cuts:
+        if not isinstance(cut, dict) or type(cut.get("part")) is not int:
+            raise ValueError("Cada línia de tall ha d’indicar la peça seleccionada.")
+        result.append((cut["part"], _geometry(cut, "line")))
+    return result
 
 
 def _create_application(
@@ -491,7 +506,7 @@ def _create_application(
             collection_id, _geometry(payload), operation=operation,
             maximum_vertices=payload.get("maximum_vertices"),
             angle=payload.get("angle"), buffer_distance_m=distance,
-            line=_geometry(payload, "line") if operation == "split" else None,
+            cuts=_geometry_cuts(payload) if operation == "split" else (),
         )
 
     @app.put("/api/collections/{collection_id}/items/{item_id}/split")
@@ -505,7 +520,7 @@ def _create_application(
             raise ValueError("accept must be a boolean")
         items = service.split_geometry(
             collection_id, item_id, _version(payload), _geometry(payload),
-            _geometry(payload, "line"), geometry_crs=str(payload["crs"]), accept=accept,
+            _geometry_cuts(payload), geometry_crs=str(payload["crs"]), accept=accept,
         )
         return service.feature_collection(collection_id, items)
 

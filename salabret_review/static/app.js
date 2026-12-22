@@ -122,17 +122,20 @@ import {geometryPresets} from './geometry-presets.js';
   let handlesRotating = false;
   const draftStyle = { color: selectionColor, weight: 3, fillOpacity: 0.12, className: "review-draft" };
   const cut = geometryCut(L, map, selectionColor, {
-    preview: (geometry, line) => geometryPreviewRequest(geometry, "split", {line}),
+    preview: (geometry, cuts) => geometryPreviewRequest(geometry, "split", {cuts}),
     isBusy: () => busy,
     working: active => active ? setBusy(true, "Calculant el tall…") : hideBusy(),
-    changed: showGeometryHint,
+    changed() {
+      showGeometryHint();
+      updateButtons();
+    },
     feedback: text => { ui["geometry-feedback"].textContent = text; },
   });
   const loadPresets = geometryPresets(ui["reshape-tools"], operation => previewGeometry(operation, {}, {preset: true}));
   const vertexEvents = "pm:markerdragend pm:vertexadded pm:vertexremoved";
   const transformHandles = geometryHandles(L, map, resetSimplification, rotating => {
     handlesRotating = rotating;
-    ui["geometry-handle-rotate"].setAttribute("aria-pressed", String(rotating));
+    updateGeometryInputButtons();
     if (geometryInput === "handles") showGeometryHint();
   });
   let simplifyBase;
@@ -1129,14 +1132,11 @@ import {geometryPresets} from './geometry-presets.js';
       || !map.pm || !collectionId() || mode === "edit";
     const singleGeometry = editingLayers.length === 1;
     const creating = mode === "create";
-    const canAdjust = singleGeometry && !drawingDraft && !cut.drawing && !cut.line;
+    const canAdjust = singleGeometry && !drawingDraft && !cut.drawing && !cut.cuts.length;
     for (const id of ["simplify-target", "reshape-tools", "transform-tools"]) {
       ui[id].hidden = !canAdjust;
       ui[id].disabled = busy || !canAdjust;
     }
-    ui["geometry-handles"].hidden = ui["geometry-vertices"].hidden = !canAdjust;
-    ui["geometry-handle-rotate"].hidden = !canAdjust || geometryInput !== "handles";
-    ui["geometry-handles"].disabled = ui["geometry-vertices"].disabled = ui["geometry-handle-rotate"].disabled = busy;
     ui["geometry-freehand"].hidden = !creating;
     ui["geometry-freehand"].disabled = busy;
     ui["geometry-freehand"].querySelector("span").textContent = drawingDraft ? "Torna al contorn provisional" : "Dibuixa a mà";
@@ -1145,11 +1145,11 @@ import {geometryPresets} from './geometry-presets.js';
     ui["split-geometry"].hidden = !singleGeometry || creating || managedReview();
     ui["split-geometry"].disabled = busy;
     ui["split-geometry"].setAttribute("aria-pressed", String(cut.drawing));
-    ui["split-geometry"].querySelector("span").textContent = cut.drawing || cut.line
-      ? "Anul·la el tall" : "Parteix la captura";
+    ui["split-geometry"].querySelector("span").textContent = cut.drawing
+      ? "Atura el tall" : cut.cuts.length ? "Continua tallant" : "Parteix la captura";
     ui["save-geometry"].querySelector("span").textContent = managedReview()
-      ? "Desa la proposta" : creating ? "Desa la captura" : cut.line ? "Desa el tall" : "Desa el contorn";
-    ui["save-geometry"].disabled = ui["accept-geometry"].disabled = busy || drawingDraft || cut.drawing;
+      ? "Desa la proposta" : creating ? "Desa la captura" : cut.cuts.length ? "Desa les peces" : "Desa el contorn";
+    ui["save-geometry"].disabled = ui["accept-geometry"].disabled = busy || drawingDraft || cut.pending;
     ui["cancel-geometry"].disabled = busy;
     ui["multi-select"].disabled = busy || mode !== null;
     ui["box-select"].disabled = busy || mode !== null;
@@ -1706,8 +1706,9 @@ import {geometryPresets} from './geometry-presets.js';
   function showGeometryHint() {
     ui["geometry-hint"].textContent = drawingDraft
       ? "Marca els vèrtexs al mapa i tanca el polígon per previsualitzar-lo."
-      : cut.drawing ? "Marca dos punts fora de la captura, un a cada costat del tall."
-      : cut.line ? "Revisa les peces abans de desar el tall."
+      : cut.drawing && cut.pending ? "Afig vèrtexs amb el clic esquerre i acaba la línia amb el clic dret."
+      : cut.drawing ? "Tria una peça o comença la línia fora del contorn. Acaba amb el clic dret."
+      : cut.cuts.length ? "Revisa les peces abans de desar els talls."
       : geometryInput === "handles"
       ? `Mou amb les fletxes o arrossegant el centre. Arrossega les cantonades per ${handlesRotating ? "girar" : "canviar la mida"}. Doble clic al centre per alternar.`
       : "Arrossega els vèrtexs al mapa. Els canvis s’apliquen quan els deses.";
@@ -1719,7 +1720,7 @@ import {geometryPresets} from './geometry-presets.js';
   }
 
   function resumeGeometryInput() {
-    if (drawingDraft || cut.drawing || cut.line) return;
+    if (drawingDraft || cut.drawing || cut.cuts.length) return;
     if (geometryInput === "handles" && editingLayers.length === 1) {
       transformHandles.show(editingLayers[0]);
     } else {
@@ -1730,11 +1731,17 @@ import {geometryPresets} from './geometry-presets.js';
   function setGeometryInput(value) {
     pauseGeometryInput();
     geometryInput = value;
-    ui["geometry-vertices"].setAttribute("aria-pressed", String(value === "vertices"));
-    ui["geometry-handles"].setAttribute("aria-pressed", String(value === "handles"));
+    updateGeometryInputButtons();
     resumeGeometryInput();
     showGeometryHint();
     updateButtons();
+  }
+
+  function updateGeometryInputButtons() {
+    const handles = geometryInput === "handles";
+    ui["geometry-vertices"].setAttribute("aria-pressed", String(!handles));
+    ui["geometry-handles"].setAttribute("aria-pressed", String(handles && !handlesRotating));
+    ui["geometry-handle-rotate"].setAttribute("aria-pressed", String(handles && handlesRotating));
   }
 
   function openGeometryPanel(trigger) {
@@ -1784,7 +1791,7 @@ import {geometryPresets} from './geometry-presets.js';
   }
 
   async function previewGeometry(operation, options = {}, {preset = false} = {}) {
-    if (busy || drawingDraft || cut.drawing || cut.line || transformHandles.dragging || editingLayers.length !== 1) return;
+    if (busy || drawingDraft || cut.drawing || cut.cuts.length || transformHandles.dragging || editingLayers.length !== 1) return;
     const [layer] = editingLayers;
     const before = layer.toGeoJSON(false).geometry;
     ui["geometry-feedback"].textContent = "";
@@ -1833,8 +1840,12 @@ import {geometryPresets} from './geometry-presets.js';
     button.addEventListener("click", () => previewGeometry(button.dataset.transform));
   });
   ui["geometry-vertices"].addEventListener("click", () => setGeometryInput("vertices"));
-  ui["geometry-handles"].addEventListener("click", () => setGeometryInput("handles"));
-  ui["geometry-handle-rotate"].addEventListener("click", () => transformHandles.setRotationMode(!handlesRotating));
+  for (const [id, rotating] of [["geometry-handles", false], ["geometry-handle-rotate", true]]) {
+    ui[id].addEventListener("click", () => {
+      transformHandles.setRotationMode(rotating);
+      setGeometryInput("handles");
+    });
+  }
   const arrowOffsets = {
     ArrowLeft: L.point(-1, 0), ArrowRight: L.point(1, 0),
     ArrowUp: L.point(0, -1), ArrowDown: L.point(0, 1),
@@ -1857,8 +1868,7 @@ import {geometryPresets} from './geometry-presets.js';
       endDraftDrawing();
       return true;
     }
-    if (!cut.drawing && !cut.line) return false;
-    cut.clear();
+    if (!cut.cancelStep()) return false;
     resumeGeometryInput();
     ui["geometry-feedback"].textContent = "";
     showGeometryHint();
@@ -1867,9 +1877,13 @@ import {geometryPresets} from './geometry-presets.js';
   }
 
   ui["split-geometry"].addEventListener("click", () => {
-    if (cancelDrawing()) return;
-    pauseGeometryInput();
-    cut.begin(editingLayers[0]);
+    if (cut.drawing) {
+      cut.stop();
+      resumeGeometryInput();
+    } else {
+      pauseGeometryInput();
+      cut.begin(editingLayers[0]);
+    }
     ui["geometry-feedback"].textContent = "";
     showGeometryHint();
     updateButtons();
@@ -1920,12 +1934,12 @@ import {geometryPresets} from './geometry-presets.js';
   });
 
   function saveGeometry(accept) {
-    if (busy || drawingDraft || cut.drawing || transformHandles.dragging || !editingLayers.length || accept && managedReview()) return;
+    if (busy || drawingDraft || cut.pending || transformHandles.dragging || !editingLayers.length || accept && managedReview()) return;
     if (mode === "create") {
       saveDraft(accept);
       return;
     }
-    if (cut.line) {
+    if (cut.cuts.length) {
       saveCut(accept);
       return;
     }
@@ -1995,7 +2009,7 @@ import {geometryPresets} from './geometry-presets.js';
         body: JSON.stringify({
           version: metadata(layer.feature)._review_version,
           geometry: layer.toGeoJSON(false).geometry,
-          line: cut.line, accept, crs: "EPSG:4326",
+          cuts: cut.cuts, accept, crs: "EPSG:4326",
         }),
       });
       stopGeometryEdit();
@@ -2125,7 +2139,9 @@ import {geometryPresets} from './geometry-presets.js';
   ui["fit-current"].addEventListener("click", () => {
     const item = current();
     const bounds = L.latLngBounds();
-    if (editingLayers.length) {
+    if (cut.selectedBounds) {
+      bounds.extend(cut.selectedBounds);
+    } else if (editingLayers.length) {
       editingLayers.forEach(layer => bounds.extend(layer.getBounds()));
     } else if (selectedParcel) {
       bounds.extend(parcelHighlight.getBounds());

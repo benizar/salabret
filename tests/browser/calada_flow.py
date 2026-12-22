@@ -663,17 +663,27 @@ def exercise_mask_metadata(browser: webdriver.Chrome) -> None:
     by_id('fit-current').click()
     wait.until(lambda _: by_id('split-geometry').is_displayed())
     by_id('split-geometry').click()
-    endpoints = browser.execute_script("""
-        const map = document.getElementById('map').getBoundingClientRect();
-        const mask = document.querySelector('#map path.review-mask-active').getBoundingClientRect();
-        const x = Math.floor((mask.left + mask.right) / 2) - Math.floor((map.left + map.right) / 2);
-        const y = Math.floor((map.top + map.bottom) / 2);
-        return [[x, Math.floor(mask.top) - y - 10], [x, Math.ceil(mask.bottom) - y + 10]];
-    """)
-    for x, y in endpoints:
-        ActionChains(browser).move_to_element_with_offset(by_id('map'), x, y).click().perform()
-    wait.until(lambda _: '2 captures · previsualització' in by_id('geometry-feedback').text)
-    assert len(browser.find_elements(By.CSS_SELECTOR, '#map path.geometry-cut-part')) == 2
+    for parts, selector, fraction in (
+        (2, 'path.review-mask-active', 0.32), (3, 'path.geometry-cut-selected', 0.55),
+    ):
+        vertices = browser.execute_script("""
+            const map = document.getElementById('map').getBoundingClientRect();
+            const part = document.querySelector('#map ' + arguments[0]).getBoundingClientRect();
+            const x = Math.floor(part.left + part.width * arguments[1]) - Math.floor((map.left + map.right) / 2);
+            const y = Math.floor((map.top + map.bottom) / 2);
+            return [[x, Math.floor(part.top) - y - 10],
+                    [x + 4, Math.floor((part.top + part.bottom) / 2) - y],
+                    [x, Math.ceil(part.bottom) - y + 10]];
+        """, selector, fraction)
+        for x, y in vertices:
+            ActionChains(browser).move_to_element_with_offset(by_id('map'), x, y).click().perform()
+        assert len(browser.find_elements(By.CSS_SELECTOR, '#map path.geometry-cut-vertex')) == 3
+        x, y = vertices[-1]
+        ActionChains(browser).move_to_element_with_offset(by_id('map'), x, y).context_click().perform()
+        wait.until(lambda _: f'{parts} captures · previsualització' in by_id('geometry-feedback').text)
+        assert len(browser.find_elements(By.CSS_SELECTOR, '#map path.geometry-cut-part')) == parts
+        assert len(browser.find_elements(By.CSS_SELECTOR, '#map path.geometry-cut-selected')) == 1
+        assert by_id('split-geometry').get_attribute('aria-pressed') == 'true'
     by_id('save-geometry').click()
     wait.until(lambda _: not by_id('geometry-tools').is_displayed() and by_id('undo').is_enabled())
     by_id('undo').click()
@@ -761,11 +771,13 @@ def exercise_mask_metadata(browser: webdriver.Chrome) -> None:
     assert center.rect['x'] == before_key['x'] + 2
     assert center.rect['y'] == before_key['y'] - 1
     assert map_pane.value_of_css_property('transform') == map_position
-    ActionChains(browser).double_click(center).perform()
+    by_id('geometry-handle-rotate').click()
     assert by_id('geometry-handle-rotate').get_attribute('aria-pressed') == 'true'
     before_rotate = draft().get_dom_attribute('d')
     ActionChains(browser).drag_and_drop_by_offset(corner(), 20, 35).perform()
     assert draft().get_dom_attribute('d') != before_rotate
+    by_id('geometry-handles').click()
+    assert by_id('geometry-handles').get_attribute('aria-pressed') == 'true'
     by_id('geometry-freehand').click()
     assert 'Marca els vèrtexs' in by_id('geometry-hint').text
     assert not browser.find_elements(By.CSS_SELECTOR, '#map path.review-draft')

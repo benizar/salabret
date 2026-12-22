@@ -69,15 +69,19 @@ de referència que pots tornar a simplificar amb el lliscador. **Rectangle**, **
 **Simplificat màgic** ajusta les plantilles al contorn, compara el solapament
 i la distància de Hausdorff normalitzada, i previsualitza la més pròxima.
 El resultat es pot restaurar o desar com qualsevol altra edició.
-**Transformacions** conté les simetries horitzontal i vertical.
-**Restaura el contorn inicial** desfà els canvis provisionals sense eixir de l’edició.
+**Transformacions** conté les simetries, l’edició de vèrtexs i els botons que
+activen els tiradors de **Reescala** i **Gira**. La icona **Restaura el contorn
+inicial** desfà els canvis provisionals sense eixir de l’edició.
 Es poden arrossegar els vèrtexs sense ajust automàtic a altres
 punts, línies o contorns. **Cancel·la** (Esc) recupera el contorn anterior.
 En revisió individual, quan edites una captura existent, **Desa i accepta**
 registra la geometria i l’acceptació en un sol canvi, que també es pot desfer
 en un pas.
-En revisió individual, **Parteix la captura** demana dos punts a banda i banda
-del contorn. Mostra les peces abans de desar-les com a captures separades. La
+En revisió individual, **Parteix la captura** afig un vèrtex visible amb cada
+clic esquerre. Acaba la línia amb el clic dret, després de travessar el
+contorn. Es previsualitzen les peces i en queda una de seleccionada. Pots
+fer un altre tall de seguida o clicar una peça diferent abans de començar-lo.
+Tots els talls es desen alhora com a captures separades. La
 peça més gran conserva l’ID original; les altres tenen l’ID i la versió d’origen
 registrats. Pots desfer el tall des de la captura original mentre les noves
 peces no s’hagen revisat ni editat.
@@ -92,10 +96,10 @@ el catàleg vigent i dibuixa les icones a partir dels mateixos vèrtexs.
 de l’altura visible quan hi ha prou amplada. El panell **Accions** utilitza
 les mateixes eines de geometria, inclosos l’hexàgon i els triangles equilàter,
 isòsceles, rectangle i escalè. Cada forma té un botó amb la seua icona.
-Amb **Tiradors** pots arrossegar el centre o usar les
+Amb els tiradors pots arrossegar el centre o usar les
 fletxes per moure la captura un píxel de pantalla per pulsació. Arrossega una
 cantonada per canviar-ne la mida. Fes doble clic al
-centre o prem **Gira al mapa** per girar-la des d’una cantonada. **Vèrtexs** torna
+centre o prem **Gira** en **Transformacions** per girar-la des d’una cantonada. **Vèrtexs** torna
 a l’edició punt per punt; **Dibuixa a mà** permet triar un altre contorn inicial.
 La captura provisional només passa al GeoPackage si la deses.
 

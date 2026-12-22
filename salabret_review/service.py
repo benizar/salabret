@@ -20,6 +20,7 @@ from .export import (
     write_review_geopackage,
 )
 from .geometry_tools import (
+    GeometryCut,
     area_m2 as _area_m2,
     cut_parts,
     geometry_preview,
@@ -674,7 +675,7 @@ class ReviewService:
         item_id: str,
         expected_version: int,
         geometry: BaseGeometry,
-        line: BaseGeometry,
+        cuts: Sequence[GeometryCut],
         *,
         geometry_crs: str,
         accept: bool = False,
@@ -686,7 +687,9 @@ class ReviewService:
         crs = collection.working_crs
         current = self.repository.get_item(collection_id, item_id)
         working = _transform_geometry(geometry, geometry_crs, crs)
-        main, *pieces = cut_parts(working, line, geometry_crs, crs)
+        main, *pieces = sorted(
+            cut_parts(working, cuts, geometry_crs, crs), key=lambda part: (-part.area, part.bounds),
+        )
         review_state = "reviewed" if accept else "pending"
         properties = _properties_without_follow_up(current)
         provenance = {"split_from_item_id": item_id, "split_from_item_version": expected_version}
@@ -723,7 +726,8 @@ class ReviewService:
                 },
                 "payload": {
                     "split_part_ids": [part["item_id"] for part in additional],
-                    "line": mapping(line),
+                    "cuts": [{"part": part, "line": mapping(line)} for part, line in cuts],
+                    **({"line": mapping(cuts[0][1])} if len(cuts) == 1 else {}),
                     "input_crs": geometry_crs,
                 },
             }],
@@ -931,13 +935,13 @@ class ReviewService:
         maximum_vertices: int | None = None,
         angle: float | None = None,
         buffer_distance_m: float | None = None,
-        line: BaseGeometry | None = None,
+        cuts: Sequence[GeometryCut] = (),
     ) -> dict[str, Any]:
         """Return a WGS84 editing preview without changing any stored item."""
         crs = self.repository.get_collection(collection_id).working_crs
         return geometry_preview(
             geometry, crs, operation=operation, maximum_vertices=maximum_vertices,
-            angle=angle, buffer_distance_m=buffer_distance_m, line=line,
+            angle=angle, buffer_distance_m=buffer_distance_m, cuts=cuts,
         )
 
     def active_items(

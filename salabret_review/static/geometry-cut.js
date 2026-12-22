@@ -1,58 +1,122 @@
-/** Draw and display a provisional split. Geometry is calculated by the review service. */
+/** Draw successive cuts on one selected preview part at a time. */
 export function geometryCut(L, map, color, {preview, isBusy, working, changed, feedback}) {
-  const pieces = L.geoJSON(null, {
-    interactive: false, pmIgnore: true,
-    style: {color, weight: 3, fillOpacity: 0.12, className: "geometry-cut-part"},
-  });
-  const guide = L.polyline([], {color, dashArray: "5 4", interactive: false, pmIgnore: true});
-  let source, start, line;
+  const container = map.getContainer();
+  let source;
+  let vertices = [];
+  let cuts = [];
+  let selected = 0;
   let drawing = false;
 
-  map.on("mousemove", event => {
-    if (drawing && start && !isBusy()) guide.setLatLngs([start, event.latlng]);
+  function partStyle(active) {
+    return {color: active ? color : "#e2a947", weight: active ? 4 : 2, fillOpacity: active ? 0.18 : 0.07};
+  }
+
+  const pieces = L.geoJSON(null, {
+    pmIgnore: true,
+    style: ({properties}) => ({
+      ...partStyle(properties.index === selected), className: "geometry-cut-part",
+    }),
+    onEachFeature(feature, layer) {
+      layer.on("click", event => {
+        if (isBusy() || vertices.length) return;
+        L.DomEvent.stopPropagation(event);
+        selected = feature.properties.index;
+        highlightSelected();
+      });
+    },
   });
-  map.on("click", async event => {
-    if (!drawing || isBusy()) return;
-    if (!start) {
-      start = event.latlng;
-      guide.setLatLngs([start, start]).addTo(map);
-      return;
-    }
-    const candidate = guide.setLatLngs([start, event.latlng]).toGeoJSON(false).geometry;
+  const guide = L.polyline([], {
+    color, weight: 3, dashArray: "5 4", interactive: false, pmIgnore: true,
+  });
+  const markers = L.layerGroup();
+
+  function highlightSelected() {
+    pieces.eachLayer(layer => {
+      const active = layer.feature.properties.index === selected;
+      layer.setStyle(partStyle(active));
+      layer.getElement()?.classList.toggle("geometry-cut-selected", active);
+    });
+  }
+
+  function clearLine() {
+    vertices = [];
+    guide.remove();
+    markers.remove().clearLayers();
+  }
+
+  async function finish(event) {
+    event.preventDefault();
+    if (isBusy() || vertices.length < 2) return;
+    const line = guide.setLatLngs(vertices).toGeoJSON(false).geometry;
+    const nextCuts = [...cuts, {part: selected, line}];
     working(true);
     try {
-      const {parts} = await preview(source.toGeoJSON(false).geometry, candidate);
-      drawing = false;
-      line = candidate;
-      map.getContainer().classList.remove("geometry-cutting");
+      const {parts} = await preview(source.toGeoJSON(false).geometry, nextCuts);
+      cuts = nextCuts;
       source.getElement()?.classList.add("geometry-cut-source");
-      pieces.addData(parts).addTo(map);
+      pieces.clearLayers().addData(parts.map((geometry, index) => ({
+        type: "Feature", geometry, properties: {index},
+      }))).addTo(map);
+      highlightSelected();
       feedback(`${parts.length} captures · previsualització sense desar`);
     } catch (error) {
-      start = undefined;
       feedback(error.message);
     } finally {
-      guide.remove();
+      clearLine();
       working(false);
       changed();
     }
+  }
+
+  map.on("mousemove", event => {
+    if (drawing && vertices.length && !isBusy()) guide.setLatLngs([...vertices, event.latlng]);
   });
+  map.on("click", event => {
+    if (!drawing || isBusy() || vertices.at(-1)?.equals(event.latlng)) return;
+    vertices.push(event.latlng);
+    guide.setLatLngs(vertices).addTo(map);
+    L.circleMarker(event.latlng, {
+      radius: 4, color, weight: 2, fillColor: "#fff", fillOpacity: 1,
+      className: "geometry-cut-vertex", interactive: false, pmIgnore: true,
+    }).addTo(markers);
+    markers.addTo(map);
+    changed();
+  });
+
+  function stop() {
+    clearLine();
+    drawing = false;
+    container.classList.remove("geometry-cutting");
+    container.removeEventListener("contextmenu", finish);
+  }
 
   return {
     get drawing() { return drawing; },
-    get line() { return line; },
+    get pending() { return vertices.length > 0; },
+    get cuts() { return cuts; },
+    get selectedBounds() {
+      return pieces.getLayers().find(layer => layer.feature.properties.index === selected)?.getBounds();
+    },
     begin(layer) {
       source = layer;
       drawing = true;
-      map.getContainer().classList.add("geometry-cutting");
+      container.classList.add("geometry-cutting");
+      container.addEventListener("contextmenu", finish);
+    },
+    stop,
+    cancelStep() {
+      if (!drawing) return false;
+      if (vertices.length) clearLine();
+      else stop();
+      return true;
     },
     clear() {
+      stop();
       source?.getElement()?.classList.remove("geometry-cut-source");
-      source = start = line = undefined;
-      drawing = false;
-      guide.remove();
+      source = undefined;
+      cuts = [];
+      selected = 0;
       pieces.remove().clearLayers();
-      map.getContainer().classList.remove("geometry-cutting");
     },
   };
 }

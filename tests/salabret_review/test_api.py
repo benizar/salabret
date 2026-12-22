@@ -207,6 +207,27 @@ def test_split_capture_preview_save_and_undo(client: TestClient) -> None:
     assert child["properties"]["_review_decision"] == "remove"
     assert not child["properties"]["_review_can_undo"]
 
+    cuts = [
+        {"part": 0, "line": line},
+        {"part": 0, "line": {
+            "type": "LineString", "coordinates": [[0.999, 41.001], [1.002, 41.0015], [1.005, 41.001]],
+        }},
+    ]
+    multiple = {key: value for key, value in payload.items() if key != "line"}
+    multiple["cuts"] = cuts
+    preview_multiple = client.post(collection + "/geometry-preview", json={**multiple, "operation": "split"})
+    assert preview_multiple.status_code == 200 and len(preview_multiple.json()["parts"]) == 3
+    untouched = shape(preview.json()["parts"][1])
+    assert any(shape(piece).equals(untouched) for piece in preview_multiple.json()["parts"])
+    saved_multiple = client.put(endpoint, json={**multiple, "version": 3})
+    assert saved_multiple.status_code == 200 and len(saved_multiple.json()["features"]) == 3
+    restored_multiple = client.post(collection + "/items/batch/undo", json={
+        "items": [{"item_id": "original", "version": 4}],
+    })
+    assert restored_multiple.status_code == 200
+    assert shape(client.get(collection + "/items/original").json()["geometry"]).equals(source)
+    assert len(client.get(collection + "/export.geojson").json()["features"]) == 1
+
 
 def test_magic_shape_uses_the_editable_catalog(
     client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
