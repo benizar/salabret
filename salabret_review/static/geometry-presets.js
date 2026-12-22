@@ -32,6 +32,9 @@ export function geometryPresets(panel, preview) {
   const choices = panel.querySelector("#shape-choices");
   const message = panel.querySelector("#shape-catalog-status");
   automatic.addEventListener("click", () => preview("auto_shape"));
+  panel.querySelectorAll("[data-hull]").forEach(button => {
+    button.addEventListener("click", () => preview(button.dataset.hull, {preset: false}));
+  });
   return async function load(request) {
     try {
       const entries = await request();

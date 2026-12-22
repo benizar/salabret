@@ -151,6 +151,15 @@ def test_shape_rotation_symmetry_and_pixel_buffer_are_previews(client: TestClien
     assert len(trapezoid.exterior.coords) == 5
     assert trapezoid.area == pytest.approx(polygon.area)
     assert trapezoid.centroid.distance(polygon.centroid) < 1e-6
+    recessed = Polygon([
+        (350000, 4550000), (350010, 4550000), (350010, 4550010), (350007, 4550010),
+        (350007, 4550002), (350003, 4550002), (350003, 4550010), (350000, 4550010),
+    ]).segmentize(1)
+    convex = preview(recessed, "convex_hull")
+    concave = preview(recessed, "concave_hull")
+    assert convex.symmetric_difference(recessed.convex_hull).area < 1e-6
+    assert recessed.difference(concave).area < 1e-6
+    assert concave.area < convex.area
     assert preview(polygon, "rotate", angle=90).bounds == pytest.approx(
         (350002, 4549998, 350006, 4550006), abs=1e-6,
     )

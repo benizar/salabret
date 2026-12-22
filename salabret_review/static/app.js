@@ -131,7 +131,10 @@ import {geometryPresets} from './geometry-presets.js';
     },
     feedback: text => { ui["geometry-feedback"].textContent = text; },
   });
-  const loadPresets = geometryPresets(ui["reshape-tools"], operation => previewGeometry(operation, {}, {preset: true}));
+  const loadPresets = geometryPresets(
+    ui["reshape-tools"],
+    (operation, flags = {preset: true}) => previewGeometry(operation, {}, flags),
+  );
   const vertexEvents = "pm:markerdragend pm:vertexadded pm:vertexremoved";
   const transformHandles = geometryHandles(L, map, resetSimplification, rotating => {
     handlesRotating = rotating;

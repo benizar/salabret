@@ -639,6 +639,10 @@ def exercise_mask_metadata(browser: webdriver.Chrome) -> None:
     assert by_id('vertex-slider').get_attribute('max') == '7'
     shape_button('l_shape').click()
     wait.until(lambda _: by_id('geometry-feedback').text.startswith('6 vèrtexs'))
+    by_id('reshape-tools').find_element(By.CSS_SELECTOR, '[data-hull="concave_hull"]').click()
+    wait.until(lambda _: by_id('geometry-feedback').text.startswith('Envolupant còncava'))
+    by_id('reshape-tools').find_element(By.CSS_SELECTOR, '[data-hull="convex_hull"]').click()
+    wait.until(lambda _: by_id('geometry-feedback').text.startswith('Envolupant convexa'))
     by_id('mirror-geometry').click()
     wait.until(lambda _: 'previsualització sense desar' in by_id('geometry-feedback').text)
     browser.execute_script("arguments[0].scrollIntoView({block: 'center'})", by_id('restore-geometry'))

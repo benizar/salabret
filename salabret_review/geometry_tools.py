@@ -7,7 +7,7 @@ from collections.abc import Sequence
 from typing import Any
 
 from pyproj import CRS, Transformer
-from shapely import hausdorff_distance, make_valid
+from shapely import concave_hull, hausdorff_distance, make_valid
 from shapely.affinity import rotate, scale, translate
 from shapely.geometry import GeometryCollection, LineString, MultiPolygon, Polygon, mapping
 from shapely.geometry.base import BaseGeometry
@@ -214,6 +214,15 @@ def geometry_preview(
         attributes = {"shape_id": template.shape_id, "shape_label": template.label}
     elif operation in templates:
         result = _fit_template(templates[operation], working, _heading(working))
+    elif operation == "convex_hull":
+        result = working.convex_hull
+        attributes = {"shape_label": "Envolupant convexa"}
+    elif operation == "concave_hull":
+        # GEOS fits the vertices. Retain the source area if an original edge
+        # runs outside the fitted hull.
+        hull = concave_hull(working, ratio=0.25)
+        result = hull if hull.covers(working) else hull.union(working)
+        attributes = {"shape_label": "Envolupant còncava"}
     elif operation == "rotate":
         if type(angle) not in {int, float} or not 0 <= angle <= 360:
             raise ValueError("Indica un angle entre 0 i 360 graus.")

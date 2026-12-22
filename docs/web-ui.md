@@ -69,6 +69,9 @@ de referència que pots tornar a simplificar amb el lliscador. **Rectangle**, **
 **Simplificat màgic** ajusta les plantilles al contorn, compara el solapament
 i la distància de Hausdorff normalitzada, i previsualitza la més pròxima.
 El resultat es pot restaurar o desar com qualsevol altra edició.
+A **Formes**, les envolupants es calculen a partir de la captura activa. La
+convexa ompli els entrants del contorn; la còncava en pot conservar. El
+resultat es pot simplificar amb el mateix lliscador.
 **Transformacions** conté les simetries, l’edició de vèrtexs i els botons que
 activen els tiradors de **Reescala** i **Gira**. La icona **Restaura el contorn
 inicial** desfà els canvis provisionals sense eixir de l’edició.
