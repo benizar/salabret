@@ -184,7 +184,7 @@ main { display: contents; }
   border: 1px solid var(--line);
 }
 .map-notices > span:empty { display: none; }
-.inspector { grid-column: 2; grid-row: 2; min-height: 0; overflow-y: auto; border-left: 1px solid var(--line); background: var(--panel); }
+.inspector { grid-column: 2; grid-row: 2; min-height: 0; overflow-y: auto; scroll-padding-block-start: 52px; border-left: 1px solid var(--line); background: var(--panel); }
 .tabs { position: sticky; top: 0; z-index: 2; display: grid; grid-template-columns: repeat(3, 1fr); background: var(--panel); }
 .tabs button {
   min-height: 52px;
@@ -409,10 +409,14 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .geometry-handle-center,.geometry-handle-center.is-rotating {border-radius:50%;cursor:move;}
 .geometry-handle:focus-visible {outline:2px solid #f9c64b;}
 .review-draft {filter:drop-shadow(0 0 1px #111);}
+.geometry-cut-source {display:none;}
+#map.geometry-cutting, #map.geometry-cutting .leaflet-interactive {cursor:crosshair;}
 .geometry-range {display:grid;grid-template-columns:minmax(0,1fr) 4rem;gap:.45rem;align-items:center;}
 .workspace-actions .geometry-range input[type=range] {width:100%;margin:0;padding:0;accent-color:var(--accent);}
 #geometry-tools button:not([hidden]) {display:inline-flex;align-items:center;gap:.3rem;}
 #reshape-tools button:not([hidden]) {justify-content:center;}
+#reshape-tools .geometry-magic {font-weight:750;border-color:var(--accent);box-shadow:inset 3px 0 var(--accent);}
+#shape-catalog-status:empty {display:none;}
 #geometry-feedback:not(:empty) {display:block;margin:.45rem 0;color:var(--muted);}
 #geometry-tools .action-buttons-inline {margin-top:.65rem;}
 #geometry-tools .action-accept {background:#23724a;color:#fff;border-color:#23724a;}

@@ -494,7 +494,7 @@ class ReviewDatabase:
             and row["last_payload_json"] is not None
             else {}
         )
-        can_undo = int(row["version"]) > 1 and (
+        can_undo = int(row["version"]) > 1 and last_action != "split_undone" and (
             last_action != "undone"
             or last_payload.get("next_target_version") is not None
         )

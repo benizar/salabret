@@ -10,6 +10,8 @@ import {splitter} from './split-pane.js';
 import {workspaceActions} from './workspace-actions.js';
 import {evidenceForCapture} from './review-scope.mjs';
 import {geometryHandles, hexagonInView} from './geometry-handles.js';
+import {geometryCut} from './geometry-cut.js';
+import {geometryPresets} from './geometry-presets.js';
 
 (() => {
   "use strict";
@@ -49,8 +51,8 @@ import {geometryHandles, hexagonInView} from './geometry-handles.js';
     "remove-other-field", "remove-other-text", "remove-error", "remove-cancel",
     "omit-model", "omit-model-dialog", "omit-model-description",
     "geometry-action", "geometry-tools", "simplify-target", "vertex-limit", "vertex-slider",
-    "vertex-range", "simplify-geometry", "save-geometry", "accept-geometry",
-    "cancel-geometry", "geometry-feedback", "reshape-tools",
+    "vertex-range", "save-geometry", "accept-geometry", "restore-geometry",
+    "cancel-geometry", "geometry-feedback", "reshape-tools", "transform-tools", "split-geometry",
     "geometry-title", "geometry-subtitle", "geometry-hint", "geometry-vertices", "geometry-handles",
     "geometry-handle-rotate", "geometry-freehand",
     "proposal-section", "proposal-mode", "proposal-list",
@@ -116,8 +118,17 @@ import {geometryHandles, hexagonInView} from './geometry-handles.js';
   let geometryInput = "vertices";
   let drawingDraft = false;
   let draftReference = null;
+  let initialDraftGeometry;
   let handlesRotating = false;
   const draftStyle = { color: selectionColor, weight: 3, fillOpacity: 0.12, className: "review-draft" };
+  const cut = geometryCut(L, map, selectionColor, {
+    preview: (geometry, line) => geometryPreviewRequest(geometry, "split", {line}),
+    isBusy: () => busy,
+    working: active => active ? setBusy(true, "Calculant el tall…") : hideBusy(),
+    changed: showGeometryHint,
+    feedback: text => { ui["geometry-feedback"].textContent = text; },
+  });
+  const loadPresets = geometryPresets(ui["reshape-tools"], operation => previewGeometry(operation, {}, {preset: true}));
   const vertexEvents = "pm:markerdragend pm:vertexadded pm:vertexremoved";
   const transformHandles = geometryHandles(L, map, resetSimplification, rotating => {
     handlesRotating = rotating;
@@ -286,6 +297,9 @@ import {geometryHandles, hexagonInView} from './geometry-handles.js';
 
   function matchesFilters(item) {
     const properties = metadata(item);
+    if (properties._review_decision === "remove" && properties._review_removal_reason === "split_undone") {
+      return false;
+    }
     const status = ui["status-filter"].value;
     const model = ui["model-filter"].value;
     const grade = ui["grade-filter"].value;
@@ -445,6 +459,7 @@ import {geometryHandles, hexagonInView} from './geometry-handles.js';
         style: reviewItemStyle,
         onEachFeature: (feature, layer) => {
           layer.on("click", (event) => {
+            if (cut.drawing) return;
             L.DomEvent.stopPropagation(event);
             if (suppressSelectionClick) return;
             const selected = items.findIndex(
@@ -1114,9 +1129,11 @@ import {geometryHandles, hexagonInView} from './geometry-handles.js';
       || !map.pm || !collectionId() || mode === "edit";
     const singleGeometry = editingLayers.length === 1;
     const creating = mode === "create";
-    const canAdjust = singleGeometry && !drawingDraft;
-    ui["simplify-target"].hidden = ui["reshape-tools"].hidden = !canAdjust;
-    ui["simplify-target"].disabled = ui["reshape-tools"].disabled = busy || !canAdjust;
+    const canAdjust = singleGeometry && !drawingDraft && !cut.drawing && !cut.line;
+    for (const id of ["simplify-target", "reshape-tools", "transform-tools"]) {
+      ui[id].hidden = !canAdjust;
+      ui[id].disabled = busy || !canAdjust;
+    }
     ui["geometry-handles"].hidden = ui["geometry-vertices"].hidden = !canAdjust;
     ui["geometry-handle-rotate"].hidden = !canAdjust || geometryInput !== "handles";
     ui["geometry-handles"].disabled = ui["geometry-vertices"].disabled = ui["geometry-handle-rotate"].disabled = busy;
@@ -1124,9 +1141,15 @@ import {geometryHandles, hexagonInView} from './geometry-handles.js';
     ui["geometry-freehand"].disabled = busy;
     ui["geometry-freehand"].querySelector("span").textContent = drawingDraft ? "Torna al contorn provisional" : "Dibuixa a mà";
     ui["accept-geometry"].hidden = managedReview();
+    ui["restore-geometry"].disabled = busy || drawingDraft || !editingLayers.length;
+    ui["split-geometry"].hidden = !singleGeometry || creating || managedReview();
+    ui["split-geometry"].disabled = busy;
+    ui["split-geometry"].setAttribute("aria-pressed", String(cut.drawing));
+    ui["split-geometry"].querySelector("span").textContent = cut.drawing || cut.line
+      ? "Anul·la el tall" : "Parteix la captura";
     ui["save-geometry"].querySelector("span").textContent = managedReview()
-      ? "Desa la proposta" : creating ? "Desa la captura" : "Desa el contorn";
-    ui["save-geometry"].disabled = ui["accept-geometry"].disabled = busy || drawingDraft;
+      ? "Desa la proposta" : creating ? "Desa la captura" : cut.line ? "Desa el tall" : "Desa el contorn";
+    ui["save-geometry"].disabled = ui["accept-geometry"].disabled = busy || drawingDraft || cut.drawing;
     ui["cancel-geometry"].disabled = busy;
     ui["multi-select"].disabled = busy || mode !== null;
     ui["box-select"].disabled = busy || mode !== null;
@@ -1657,6 +1680,7 @@ import {geometryHandles, hexagonInView} from './geometry-handles.js';
   function stopGeometryEdit() {
     if (drawingDraft) map.pm.disableDraw("Polygon");
     drawingDraft = false;
+    cut.clear();
     pauseGeometryInput();
     for (const layer of editingLayers) {
       layer.off(vertexEvents, resetSimplification);
@@ -1664,6 +1688,7 @@ import {geometryHandles, hexagonInView} from './geometry-handles.js';
     }
     editingLayers = [];
     draftReference = null;
+    initialDraftGeometry = undefined;
     simplifyBase = undefined;
     originalGeometryById.clear();
     mode = null;
@@ -1681,6 +1706,8 @@ import {geometryHandles, hexagonInView} from './geometry-handles.js';
   function showGeometryHint() {
     ui["geometry-hint"].textContent = drawingDraft
       ? "Marca els vèrtexs al mapa i tanca el polígon per previsualitzar-lo."
+      : cut.drawing ? "Marca dos punts fora de la captura, un a cada costat del tall."
+      : cut.line ? "Revisa les peces abans de desar el tall."
       : geometryInput === "handles"
       ? `Mou amb les fletxes o arrossegant el centre. Arrossega les cantonades per ${handlesRotating ? "girar" : "canviar la mida"}. Doble clic al centre per alternar.`
       : "Arrossega els vèrtexs al mapa. Els canvis s’apliquen quan els deses.";
@@ -1692,7 +1719,7 @@ import {geometryHandles, hexagonInView} from './geometry-handles.js';
   }
 
   function resumeGeometryInput() {
-    if (drawingDraft) return;
+    if (drawingDraft || cut.drawing || cut.line) return;
     if (geometryInput === "handles" && editingLayers.length === 1) {
       transformHandles.show(editingLayers[0]);
     } else {
@@ -1711,16 +1738,13 @@ import {geometryHandles, hexagonInView} from './geometry-handles.js';
   }
 
   function openGeometryPanel(trigger) {
+    loadPresets(() => request(workspaceApi("/geometry-shapes")));
     const creating = mode === "create";
     ui["geometry-title"].textContent = creating ? "Crea una captura" : "Ajusta la captura";
     ui["geometry-subtitle"].textContent = creating ? "(màscara manual)" : "(edició de geometria)";
     actions.open(ui["geometry-action"], trigger, {
       onClose: explicit => { if (explicit && !busy) cancelGeometry(); },
-      onEscape: () => {
-        if (!drawingDraft) return false;
-        endDraftDrawing();
-        return true;
-      },
+      onEscape: () => busy || cancelDrawing(),
     });
   }
 
@@ -1732,13 +1756,18 @@ import {geometryHandles, hexagonInView} from './geometry-handles.js';
   }
 
   function setVertexRange(minimum, maximum, preferred) {
-    const value = Math.max(minimum, Math.min(maximum, preferred));
+    const value = Number.isFinite(preferred) ? preferred : maximum;
     for (const control of [ui["vertex-slider"], ui["vertex-limit"]]) {
-      control.min = minimum;
-      control.max = maximum;
+      control.min = Math.min(minimum, value);
+      control.max = Math.max(maximum, value);
       control.value = value;
     }
     ui["vertex-range"].textContent = minimum === maximum ? `${maximum} vèrtexs` : `${minimum}–${maximum} vèrtexs`;
+  }
+
+  function setLayerGeometry(layer, geometry) {
+    const depth = geometry.type === "MultiPolygon" ? 2 : 1;
+    layer.setLatLngs(L.GeoJSON.coordsToLatLngs(geometry.coordinates, depth));
   }
 
   function resetSimplification() {
@@ -1747,14 +1776,15 @@ import {geometryHandles, hexagonInView} from './geometry-handles.js';
     simplifyBase = base;
     const polygons = base.type === "MultiPolygon" ? base.coordinates : [base.coordinates];
     const rings = polygons.flat();
-    setVertexRange(rings.length * 3, rings.reduce((total, ring) => total + ring.length - 1, 0), 8);
+    const vertices = rings.reduce((total, ring) => total + ring.length - 1, 0);
+    setVertexRange(rings.length * 3, vertices, vertices);
     geometryPreviewRequest(base, "limits").then(({minimum_vertices, vertices}) => {
-      if (simplifyBase === base) setVertexRange(minimum_vertices, vertices, ui["vertex-limit"].valueAsNumber || 8);
+      if (simplifyBase === base) setVertexRange(minimum_vertices, vertices, ui["vertex-limit"].valueAsNumber);
     }).catch(() => { /* Keep the topology-based bounds if the exact limits cannot be read. */ });
   }
 
-  async function previewGeometry(operation, options = {}) {
-    if (busy || drawingDraft || transformHandles.dragging || editingLayers.length !== 1) return;
+  async function previewGeometry(operation, options = {}, {preset = false} = {}) {
+    if (busy || drawingDraft || cut.drawing || cut.line || transformHandles.dragging || editingLayers.length !== 1) return;
     const [layer] = editingLayers;
     const before = layer.toGeoJSON(false).geometry;
     ui["geometry-feedback"].textContent = "";
@@ -1762,14 +1792,23 @@ import {geometryHandles, hexagonInView} from './geometry-handles.js';
     pauseGeometryInput();
     try {
       const base = operation === "simplify" ? simplifyBase || before : before;
-      const {geometry, vertices} = await geometryPreviewRequest(base, operation, options);
-      if (JSON.stringify(geometry) !== JSON.stringify(before)) {
-        const depth = geometry.type === "MultiPolygon" ? 2 : 1;
-        layer.setLatLngs(L.GeoJSON.coordsToLatLngs(geometry.coordinates, depth));
+      const {geometry, vertices, shape_label} = await geometryPreviewRequest(base, operation, options);
+      if (JSON.stringify(geometry) !== JSON.stringify(before)) setLayerGeometry(layer, geometry);
+      ui["geometry-feedback"].textContent = `${shape_label ? `${shape_label} · ` : ""}${vertices} vèrtexs · previsualització sense desar`;
+      if (preset) {
+        const slider = ui["vertex-slider"];
+        setVertexRange(Number(slider.min), Number(slider.max), vertices);
+      } else if (operation === "simplify") {
+        ui["vertex-slider"].value = ui["vertex-limit"].value = vertices;
+      } else {
+        resetSimplification();
       }
-      ui["geometry-feedback"].textContent = `${vertices} vèrtexs · previsualització sense desar`;
-      if (operation !== "simplify") resetSimplification();
     } catch (error) {
+      if (operation === "simplify") {
+        const rings = before.type === "MultiPolygon" ? before.coordinates.flat() : before.coordinates;
+        const vertices = rings.reduce((total, ring) => total + ring.length - 1, 0);
+        ui["vertex-slider"].value = ui["vertex-limit"].value = vertices;
+      }
       ui["geometry-feedback"].textContent = error.message;
     } finally {
       resumeGeometryInput();
@@ -1789,11 +1828,9 @@ import {geometryHandles, hexagonInView} from './geometry-handles.js';
     ui["vertex-limit"].value = ui["vertex-slider"].value;
   });
   ui["vertex-slider"].addEventListener("change", simplify);
-  ui["vertex-limit"].addEventListener("input", () => {
-    if (ui["vertex-limit"].validity.valid) ui["vertex-slider"].value = ui["vertex-limit"].value;
-  });
-  ui["reshape-tools"].querySelectorAll("[data-shape]").forEach(button => {
-    button.addEventListener("click", () => previewGeometry(button.dataset.shape));
+  ui["vertex-limit"].addEventListener("change", simplify);
+  ui["transform-tools"].querySelectorAll("[data-transform]").forEach(button => {
+    button.addEventListener("click", () => previewGeometry(button.dataset.transform));
   });
   ui["geometry-vertices"].addEventListener("click", () => setGeometryInput("vertices"));
   ui["geometry-handles"].addEventListener("click", () => setGeometryInput("handles"));
@@ -1814,6 +1851,43 @@ import {geometryHandles, hexagonInView} from './geometry-handles.js';
     event.preventDefault();
     event.stopPropagation();
   }, {capture: true});
+
+  function cancelDrawing() {
+    if (drawingDraft) {
+      endDraftDrawing();
+      return true;
+    }
+    if (!cut.drawing && !cut.line) return false;
+    cut.clear();
+    resumeGeometryInput();
+    ui["geometry-feedback"].textContent = "";
+    showGeometryHint();
+    updateButtons();
+    return true;
+  }
+
+  ui["split-geometry"].addEventListener("click", () => {
+    if (cancelDrawing()) return;
+    pauseGeometryInput();
+    cut.begin(editingLayers[0]);
+    ui["geometry-feedback"].textContent = "";
+    showGeometryHint();
+    updateButtons();
+  });
+  ui["restore-geometry"].addEventListener("click", () => {
+    cut.clear();
+    pauseGeometryInput();
+    for (const layer of editingLayers) {
+      const original = mode === "create"
+        ? initialDraftGeometry : JSON.parse(originalGeometryById.get(itemId(layer.feature)));
+      setLayerGeometry(layer, original);
+    }
+    resumeGeometryInput();
+    resetSimplification();
+    ui["geometry-feedback"].textContent = "Contorn inicial restaurat.";
+    showGeometryHint();
+    updateButtons();
+  });
 
   ui["cancel-geometry"].addEventListener("click", () => {
     const trigger = mode === "create" ? ui.draw : ui.edit;
@@ -1846,9 +1920,13 @@ import {geometryHandles, hexagonInView} from './geometry-handles.js';
   });
 
   function saveGeometry(accept) {
-    if (busy || drawingDraft || transformHandles.dragging || !editingLayers.length || accept && managedReview()) return;
+    if (busy || drawingDraft || cut.drawing || transformHandles.dragging || !editingLayers.length || accept && managedReview()) return;
     if (mode === "create") {
       saveDraft(accept);
+      return;
+    }
+    if (cut.line) {
+      saveCut(accept);
       return;
     }
     guarded(async () => {
@@ -1906,6 +1984,27 @@ import {geometryHandles, hexagonInView} from './geometry-handles.js';
   ui["save-geometry"].addEventListener("click", () => saveGeometry(false));
   ui["accept-geometry"].addEventListener("click", () => saveGeometry(true));
 
+  function saveCut(accept) {
+    const [layer] = editingLayers;
+    const id = itemId(layer.feature);
+    guarded(async () => {
+      await request(workspaceApi(
+        `/collections/${encodeURIComponent(collectionId())}/items/${encodeURIComponent(id)}/split`,
+      ), {
+        method: "PUT",
+        body: JSON.stringify({
+          version: metadata(layer.feature)._review_version,
+          geometry: layer.toGeoJSON(false).geometry,
+          line: cut.line, accept, crs: "EPSG:4326",
+        }),
+      });
+      stopGeometryEdit();
+      await loadItems(id, {fitRoi: false, resetHistory: false});
+      if (location.pathname === "/review") window.SalabretFlow.refresh();
+      ui.edit.focus({preventScroll: true});
+    }, "Desant les captures del tall…");
+  }
+
   function replaceDraft(latlngs) {
     pauseGeometryInput();
     for (const layer of editingLayers) {
@@ -1915,6 +2014,7 @@ import {geometryHandles, hexagonInView} from './geometry-handles.js';
     const draft = L.polygon(latlngs, draftStyle).addTo(map);
     draft.on(vertexEvents, resetSimplification);
     editingLayers = [draft];
+    initialDraftGeometry = draft.toGeoJSON(false).geometry;
     transformHandles.setRotationMode(false);
     setGeometryInput("handles");
     resetSimplification();
@@ -2235,8 +2335,7 @@ import {geometryHandles, hexagonInView} from './geometry-handles.js';
     }
     if (event.key === "Escape" && mode !== null && !busy) {
       event.preventDefault();
-      if (drawingDraft) endDraftDrawing();
-      else cancelGeometry();
+      if (!cancelDrawing()) cancelGeometry();
       return;
     }
     const target = event.target;

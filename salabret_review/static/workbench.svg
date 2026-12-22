@@ -22,16 +22,12 @@
   <symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
   <symbol id="search" viewBox="0 0 24 24"><circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/></symbol>
   <symbol id="stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1"/></symbol>
-  <symbol id="simplify" viewBox="0 0 24 24"><path d="m4 17 4-6 4 2 7-7M4 20h15"/><circle cx="4" cy="17" r="1"/><circle cx="19" cy="6" r="1"/></symbol>
   <symbol id="rectangle" viewBox="0 0 24 24"><rect x="4" y="6" width="16" height="12" rx="1"/></symbol>
   <symbol id="vertices" viewBox="0 0 24 24"><path d="M7 5h10m3 3v8m-3 3H7m-3-3V8"/><circle cx="4" cy="5" r="2"/><circle cx="20" cy="5" r="2"/><circle cx="20" cy="19" r="2"/><circle cx="4" cy="19" r="2"/></symbol>
-  <symbol id="triangle-equilateral" viewBox="0 0 24 24"><path d="M12 5 21 21H3Z"/></symbol>
-  <symbol id="triangle-isosceles" viewBox="0 0 24 24"><path d="M12 3 18 21H6Z"/></symbol>
-  <symbol id="triangle-right" viewBox="0 0 24 24"><path d="M5 4v16h15Z"/><path d="M5 16h4v4"/></symbol>
-  <symbol id="triangle-scalene" viewBox="0 0 24 24"><path d="m8 5 13 14H3Z"/></symbol>
-  <symbol id="hexagon" viewBox="0 0 24 24"><path d="M7 4h10l4 8-4 8H7l-4-8Z"/></symbol>
-  <symbol id="l-shape" viewBox="0 0 24 24"><path d="M5 4h6v9h8v6H5z"/></symbol>
+  <symbol id="magic-shape" viewBox="0 0 24 24"><path d="m5 19 10-10 3 3L8 22Zm10-10 3 3M5 3v6M2 6h6m12-5v6m-3-3h6"/></symbol>
   <symbol id="mirror" viewBox="0 0 24 24"><path d="M12 3v18M9 6l-5 5v6h5zM15 6l5 5v6h-5z"/></symbol>
+  <symbol id="mirror-vertical" viewBox="0 0 24 24"><path d="M3 12h18M6 9l5-5h6v5zM6 15l5 5h6v-5z"/></symbol>
+  <symbol id="cut-line" viewBox="0 0 24 24"><path d="M4 17V5h12m4 2v12H8"/><path d="M3 21 21 3" stroke-dasharray="3 3"/></symbol>
   <symbol id="subtract" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
   <symbol id="move" viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3m12-6 3 3-3 3"/></symbol>
   <symbol id="scale-corner" viewBox="0 0 24 24"><path d="m6 18 12-12M6 12v6h6m0-12h6v6"/></symbol>

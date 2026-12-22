@@ -303,6 +303,7 @@
               <button id="geometry-handles" type="button" aria-pressed="false"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#scale-corner"></use></svg>Tiradors</button>
               <button id="geometry-handle-rotate" type="button" aria-pressed="false" hidden><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#rotate"></use></svg>Gira al mapa</button>
               <button id="geometry-freehand" type="button" hidden><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#draw-rectangle"></use></svg><span>Dibuixa a mà</span></button>
+              <button id="restore-geometry" type="button">Restaura el contorn inicial</button>
             </div>
             <fieldset id="simplify-target" class="geometry-settings">
               <legend>Simplifica el contorn</legend>
@@ -312,21 +313,23 @@
                 <input id="vertex-limit" type="number" min="3" step="1" value="8" aria-label="Màxim de vèrtexs (valor exacte)" required>
               </div>
               <p id="vertex-range" class="action-hint"></p>
-              <button id="simplify-geometry" type="submit"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#simplify"></use></svg>Simplifica</button>
             </fieldset>
             <fieldset id="reshape-tools" class="geometry-settings">
               <legend>Formes predefinides</legend>
+              <button id="magic-shape" class="geometry-magic" type="button" disabled><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#magic-shape"></use></svg>Simplificat màgic</button>
+              <div id="shape-choices" class="action-buttons-inline"></div>
+              <p id="shape-catalog-status" class="action-hint" role="status"></p>
+            </fieldset>
+            <fieldset id="transform-tools" class="geometry-settings">
+              <legend>Transformacions</legend>
               <div class="action-buttons-inline">
-                <button id="rectangle-geometry" class="icon-control" type="button" data-shape="rectangle" title="Rectangle" aria-label="Rectangle"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#rectangle"></use></svg></button>
-                <button id="l-geometry" class="icon-control" type="button" data-shape="l_shape" title="Forma en L" aria-label="Forma en L"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#l-shape"></use></svg></button>
-                <button class="icon-control" type="button" data-shape="hexagon" title="Hexàgon" aria-label="Hexàgon"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#hexagon"></use></svg></button>
-                <button class="icon-control" type="button" data-shape="triangle_equilateral" title="Triangle equilàter" aria-label="Triangle equilàter"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#triangle-equilateral"></use></svg></button>
-                <button class="icon-control" type="button" data-shape="triangle_isosceles" title="Triangle isòsceles" aria-label="Triangle isòsceles"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#triangle-isosceles"></use></svg></button>
-                <button class="icon-control" type="button" data-shape="triangle_right" title="Triangle rectangle" aria-label="Triangle rectangle"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#triangle-right"></use></svg></button>
-                <button class="icon-control" type="button" data-shape="triangle_scalene" title="Triangle escalè" aria-label="Triangle escalè"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#triangle-scalene"></use></svg></button>
-                <button id="mirror-geometry" class="icon-control" type="button" data-shape="mirror" title="Simetria" aria-label="Simetria"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#mirror"></use></svg></button>
+                <button id="mirror-geometry" class="icon-control" type="button" data-transform="mirror_horizontal" title="Simetria horitzontal" aria-label="Simetria horitzontal"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#mirror"></use></svg></button>
+                <button class="icon-control" type="button" data-transform="mirror_vertical" title="Simetria vertical" aria-label="Simetria vertical"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#mirror-vertical"></use></svg></button>
               </div>
             </fieldset>
+            <div class="action-buttons-inline">
+              <button id="split-geometry" type="button" aria-pressed="false" hidden><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#cut-line"></use></svg><span>Parteix la captura</span></button>
+            </div>
             <output id="geometry-feedback" aria-live="polite"></output>
             <div class="action-buttons-inline">
               <button id="cancel-geometry" type="button" title="Ix de l’edició sense desar (Esc)"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#stop"></use></svg>Cancel·la</button>

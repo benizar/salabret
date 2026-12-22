@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any
@@ -171,6 +172,7 @@ def _join_complements(
 ) -> list[DeduplicatedMask]:
     tree = STRtree([item.geometry for _, item in candidates])
     matches = []
+    alternatives: Counter[tuple[int, str]] = Counter()
     for first, (_, left) in enumerate(candidates):
         for second in tree.query(left.geometry, predicate="intersects"):
             if second <= first:
@@ -178,6 +180,8 @@ def _join_complements(
             score = _seam_iou(left, candidates[second][1], edge_margin, pixel_area)
             if score >= minimum_overlap_iou:
                 matches.append((score, first, int(second)))
+                alternatives[first, candidates[second][1].chip] += 1
+                alternatives[int(second), left.chip] += 1
 
     groups = {index: {index} for index in range(len(candidates))}
     group_for = list(groups)
@@ -190,6 +194,13 @@ def _join_complements(
             -match[0], candidates[match[1]][0].mask_id, candidates[match[2]][0].mask_id,
         ),
     ):
+        # A chip can report more than one credible continuation. Leave that
+        # case separate instead of forcing whichever pair scored a little more.
+        if (
+            alternatives[first, candidates[second][1].chip] > 1
+            or alternatives[second, candidates[first][1].chip] > 1
+        ):
+            continue
         left, right = group_for[first], group_for[second]
         if left == right or chips[left] & chips[right]:
             continue

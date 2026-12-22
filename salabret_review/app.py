@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any, AsyncIterator, Iterable
 
 from shapely.geometry import shape
+from shapely.geometry.base import BaseGeometry
 
 from .catalog import WorkspaceCatalog
 from .export import ExportTopologyError
@@ -19,6 +20,7 @@ from .repository import (
     VersionConflictError,
 )
 from .service import ReviewService
+from .shape_catalog import load_shape_catalog
 from .workspace import (
     evidence_coverage, evidence_feature_collection, list_evidence_layers, workspace_pixel_size,
 )
@@ -94,10 +96,10 @@ def _item_versions(payload: dict[str, Any]) -> list[tuple[str, int]]:
     return selected
 
 
-def _geometry(payload: dict[str, Any]):
-    if not isinstance(payload.get("geometry"), dict):
-        raise ValueError("geometry is required")
-    return shape(payload["geometry"])
+def _geometry(payload: dict[str, Any], key: str = "geometry") -> BaseGeometry:
+    if not isinstance(payload.get(key), dict):
+        raise ValueError(f"{key} is required")
+    return shape(payload[key])
 
 
 def _create_application(
@@ -461,6 +463,15 @@ def _create_application(
         item = repository.get_item(collection_id, item_id)
         return service.feature_collection(collection_id, [item])["features"][0]
 
+    @app.get("/api/geometry-shapes")
+    def geometry_shapes() -> list[dict[str, Any]]:
+        """List the configured templates and their normalized icon outlines."""
+        return [
+            {"id": template.shape_id, "label": template.label,
+             "vertices": list(template.polygon.exterior.coords)[:-1]}
+            for template in load_shape_catalog().values()
+        ]
+
     @app.post("/api/collections/{collection_id}/geometry-preview")
     def preview_geometry(
         collection_id: str, payload: dict[str, Any] = Body(...)
@@ -480,7 +491,23 @@ def _create_application(
             collection_id, _geometry(payload), operation=operation,
             maximum_vertices=payload.get("maximum_vertices"),
             angle=payload.get("angle"), buffer_distance_m=distance,
+            line=_geometry(payload, "line") if operation == "split" else None,
         )
+
+    @app.put("/api/collections/{collection_id}/items/{item_id}/split")
+    def split_geometry(
+        collection_id: str, item_id: str, payload: dict[str, Any] = Body(...),
+    ) -> dict[str, Any]:
+        if not payload.get("crs"):
+            raise ValueError("crs is required for split geometries")
+        accept = payload.get("accept", False)
+        if type(accept) is not bool:
+            raise ValueError("accept must be a boolean")
+        items = service.split_geometry(
+            collection_id, item_id, _version(payload), _geometry(payload),
+            _geometry(payload, "line"), geometry_crs=str(payload["crs"]), accept=accept,
+        )
+        return service.feature_collection(collection_id, items)
 
     @app.put("/api/collections/{collection_id}/items/batch/geometry")
     def edit_geometries(

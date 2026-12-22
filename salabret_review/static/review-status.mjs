@@ -79,6 +79,7 @@ export function removalReasonLabel(reason) {
     duplicate: "Duplicada",
     valid_alternative: "Alternativa vàlida a la màscara triada",
     incorrect_segmentation: "Segmentació incorrecta",
+    split_undone: "Tall desfet",
     partial_installation: "Màscara incompleta",
     occluded_or_unclear: "Tapada o poc clara",
     outside_area_of_interest: "Fora de la zona d’interés",

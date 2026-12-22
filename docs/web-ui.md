@@ -61,16 +61,32 @@ mapa. **Contorn incorrecte** (segmentació incorrecta) és l’opció inicial.
 Per deixar de veure altres models durant la revisió, usa **Filtra per model de màscara**.
 Canviar la selecció cancel·la el descart que estaves preparant.
 
-Amb una sola màscara en edició, **Simplifica** redueix el contorn fins al màxim de
-vèrtexs indicat, conservant les parts i els forats. A **Accions**, el lliscador
-parteix de 8 si és possible, i previsualitza el resultat de nou cada vegada que
-el mous. **Rectangle** i **Forma en L** creen una plantilla orientada d’àrea
-equivalent. **Simetria** n’inverteix dreta i esquerra.
+Amb una sola màscara en edició, el lliscador simplifica el contorn quan el mous,
+conservant les parts i els forats. Comença al nombre real de vèrtexs i, quan
+tries una forma, mostra el recompte de la plantilla sense perdre el contorn
+de referència que pots tornar a simplificar amb el lliscador. **Rectangle**, **Forma en L**,
+**Hexàgon**, **Trapezi** i els triangles són plantilles d’àrea equivalent.
+**Simplificat màgic** ajusta les plantilles al contorn, compara el solapament
+i la distància de Hausdorff normalitzada, i previsualitza la més pròxima.
+El resultat es pot restaurar o desar com qualsevol altra edició.
+**Transformacions** conté les simetries horitzontal i vertical.
+**Restaura el contorn inicial** desfà els canvis provisionals sense eixir de l’edició.
 Es poden arrossegar els vèrtexs sense ajust automàtic a altres
 punts, línies o contorns. **Cancel·la** (Esc) recupera el contorn anterior.
 En revisió individual, quan edites una captura existent, **Desa i accepta**
 registra la geometria i l’acceptació en un sol canvi, que també es pot desfer
 en un pas.
+En revisió individual, **Parteix la captura** demana dos punts a banda i banda
+del contorn. Mostra les peces abans de desar-les com a captures separades. La
+peça més gran conserva l’ID original; les altres tenen l’ID i la versió d’origen
+registrats. Pots desfer el tall des de la captura original mentre les noves
+peces no s’hagen revisat ni editat.
+
+El catàleg és `res/catalogs/geometry-shapes.yaml`. Per afegir una forma,
+declara `id`, `label` i `vertices` (parells `[x, y]`, sense repetir el primer
+vèrtex). `fit: similarity` conserva les proporcions; `fit: bounds` adapta els
+dos eixos a l’extensió orientada. En tornar a obrir l’edició, el visor carrega
+el catàleg vigent i dibuixa les icones a partir dels mateixos vèrtexs.
 
 **Crea nova** posa un hexàgon provisional al centre del mapa, d’un quart
 de l’altura visible quan hi ha prou amplada. El panell **Accions** utilitza
@@ -208,7 +224,8 @@ els antics els recuperen dels límits del retall registrats al mateix fitxer.
 
 Salabret compara els fragments de vora de la mateixa calada, model i classe
 dins la zona que han vist els dos xips, també quan estan desplaçats en dos eixos.
-Si aporten parts complementàries, n’uneix els contorns sense omplir buits. Si
+Si aporten parts complementàries amb una correspondència inequívoca dins
+del xip veí, n’uneix els contorns sense omplir buits. Si
 un contorn més complet explica el fragment tal com es veu retallat al seu xip,
 es conserva el contorn més complet i es registra el fragment com a evidència.
 **Metadades** mostra el tractament i els xips d’origen. Es pot ajustar amb

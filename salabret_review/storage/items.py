@@ -114,80 +114,60 @@ class ItemStore(ReviewDatabase):
         with self._connection(write=True) as connection:
             try:
                 for row in rows:
-                    values = (
-                        collection_id,
-                        row["item_id"],
-                        row["geometry_wkb"],
-                        json.dumps(row["properties"], sort_keys=True),
-                        row.get("source_id"),
-                        row["decision"],
-                        row["review_state"],
-                        row["sort_key"],
-                        timestamp,
-                        timestamp,
-                    )
-                    connection.execute(
-                        """
-                        INSERT INTO gr_items (
-                            collection_id, item_id, geometry_wkb, properties_json,
-                            source_id, decision, review_state, removal_reason,
-                            version, sort_key, created_at, updated_at
-                        ) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, 1, ?, ?, ?)
-                        """,
-                        values,
-                    )
-                    connection.execute(
-                        """
-                        INSERT INTO gr_item_versions (
-                            collection_id, item_id, version, action, geometry_wkb,
-                            properties_json, source_id, decision, review_state,
-                            removal_reason, created_at
-                        ) VALUES (?, ?, 1, ?, ?, ?, ?, ?, ?, NULL, ?)
-                        """,
-                        (
-                            collection_id,
-                            row["item_id"],
-                            action,
-                            row["geometry_wkb"],
-                            json.dumps(row["properties"], sort_keys=True),
-                            row.get("source_id"),
-                            row["decision"],
-                            row["review_state"],
-                            timestamp,
-                        ),
-                    )
-                    connection.execute(
-                        """
-                        INSERT INTO gr_audit_events (
-                            collection_id, item_id, action, version,
-                            payload_json, created_at
-                        ) VALUES (?, ?, ?, 1, ?, ?)
-                        """,
-                        (
-                            collection_id,
-                            row["item_id"],
-                            action,
-                            json.dumps(
-                                {
-                                    "source_id": row.get("source_id"),
-                                    "after": {
-                                        "decision": row["decision"],
-                                        "review_state": row["review_state"],
-                                        "removal_reason": None,
-                                        "version": 1,
-                                    },
-                                },
-                                sort_keys=True,
-                            ),
-                            timestamp,
-                        ),
-                    )
+                    self._insert_item(connection, collection_id, row, action, timestamp)
             except sqlite3.IntegrityError as error:
                 raise ReviewRepositoryError(
                     "An item identifier already exists in this collection"
                 ) from error
         self._sync_after_mutation()
         return [self.get_item(collection_id, row["item_id"]) for row in rows]
+
+    @staticmethod
+    def _insert_item(
+        connection: sqlite3.Connection,
+        collection_id: str,
+        row: dict[str, Any],
+        action: str,
+        timestamp: str,
+    ) -> None:
+        identity = (collection_id, row["item_id"])
+        snapshot = (
+            row["geometry_wkb"], json.dumps(row["properties"], sort_keys=True),
+            row.get("source_id"), row["decision"], row["review_state"],
+        )
+        connection.execute(
+            """
+            INSERT INTO gr_items (
+                collection_id, item_id, geometry_wkb, properties_json, source_id,
+                decision, review_state, removal_reason, version, sort_key, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, 1, ?, ?, ?)
+            """,
+            (*identity, *snapshot, row["sort_key"], timestamp, timestamp),
+        )
+        connection.execute(
+            """
+            INSERT INTO gr_item_versions (
+                collection_id, item_id, version, action, geometry_wkb, properties_json,
+                source_id, decision, review_state, removal_reason, created_at
+            ) VALUES (?, ?, 1, ?, ?, ?, ?, ?, ?, NULL, ?)
+            """,
+            (*identity, action, *snapshot, timestamp),
+        )
+        payload = {
+            **row.get("payload", {}),
+            "source_id": row.get("source_id"),
+            "after": {
+                "decision": row["decision"], "review_state": row["review_state"],
+                "removal_reason": None, "version": 1,
+            },
+        }
+        connection.execute(
+            """
+            INSERT INTO gr_audit_events (collection_id, item_id, action, version, payload_json, created_at)
+            VALUES (?, ?, ?, 1, ?, ?)
+            """,
+            (*identity, action, json.dumps(payload, sort_keys=True), timestamp),
+        )
 
     def get_item(self, collection_id: str, item_id: str) -> ReviewItem:
         """Return a review item or raise ``ItemNotFoundError``."""
@@ -200,7 +180,9 @@ class ItemStore(ReviewDatabase):
                            WHERE edited.collection_id = i.collection_id
                              AND edited.item_id = i.item_id
                               AND edited.action IN (
-                                  'geometry_edited',
+                                   'geometry_edited',
+                                   'geometry_split',
+                                   'geometry_split_part',
                                   'geometry_proposal_materialized'
                               )
                        ) AS geometry_edited,
@@ -261,7 +243,7 @@ class ItemStore(ReviewDatabase):
             "SELECT 1 FROM gr_item_versions AS edited "
             "WHERE edited.collection_id = i.collection_id "
             "AND edited.item_id = i.item_id "
-            "AND edited.action IN ('geometry_edited', "
+             "AND edited.action IN ('geometry_edited', 'geometry_split', 'geometry_split_part', "
             "'geometry_proposal_materialized')"
             ") AS geometry_edited, "
             "EXISTS ("
@@ -316,8 +298,10 @@ class ItemStore(ReviewDatabase):
         self,
         collection_id: str,
         updates: Sequence[dict[str, Any]],
+        *,
+        split_parts: Sequence[dict[str, Any]] = (),
     ) -> list[ReviewItem]:
-        """Apply audited compare-and-swap updates in one transaction."""
+        """Apply audited updates and any new split parts in one transaction."""
         if not updates:
             raise ValueError("At least one item update is required")
         item_ids = [str(update.get("item_id", "")) for update in updates]
@@ -339,6 +323,9 @@ class ItemStore(ReviewDatabase):
                     payload=update.get("payload"),
                     timestamp=timestamp,
                 )
+            for part in split_parts:
+                self._insert_item(connection, collection_id, part, "geometry_split_part", timestamp)
+        item_ids.extend(part["item_id"] for part in split_parts)
         self._sync_after_mutation()
         updated_by_id = {
             item.item_id: item for item in self.list_items(collection_id)

@@ -1,5 +1,6 @@
 """Verify seam joins without changing nearby or original mask parts."""
 
+from dataclasses import replace
 from pathlib import Path
 
 import fiona
@@ -29,7 +30,7 @@ def test_stitch_is_based_on_the_shared_view(tmp_path: Path) -> None:
         tmp_path, box(x, y, x + 128, y + 85), (), crops,
     )
 
-    def mask(name: str, chip: str, extent: tuple[int, int, int, int]) -> Segmentation:
+    def mask(name: str, chip: str, extent: tuple[float, float, float, float]) -> Segmentation:
         minx, miny, maxx, maxy = extent
         geometry = box(x + minx, y + miny, x + maxx, y + maxy)
         return Segmentation(
@@ -54,6 +55,19 @@ def test_stitch_is_based_on_the_shared_view(tmp_path: Path) -> None:
     assert stitch_chip_seams(
         original, [sample], {**labels, "second": "other class"}, **matching,
     ) == original
+    cross_model = deduplicate_segmentations(
+        [left, replace(right, proposal_model="solarseg")], crs="EPSG:25831",
+    )
+    assert stitch_chip_seams(cross_model, [sample], labels, **matching) == cross_model
+    alternative = mask("alternative", "right", (48, 10.25, 117, 15.25))
+    ambiguous = deduplicate_segmentations(
+        [left, right, alternative], crs="EPSG:25831",
+        config={"duplicates": {"iou_threshold": 1.0, "iom_threshold": 1.0}},
+    )
+    assert len(ambiguous) == 3
+    assert stitch_chip_seams(
+        ambiguous, [sample], {**labels, "alternative": "panel"}, **matching,
+    ) == ambiguous
 
     workspace = write_project_outputs(
         tmp_path / "run", crs="EPSG:25831", samples=[sample], detections=[],

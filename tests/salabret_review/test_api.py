@@ -136,7 +136,8 @@ def test_shape_rotation_symmetry_and_pixel_buffer_are_previews(client: TestClien
     assert len(corner.exterior.coords) == 7
     assert corner.area == pytest.approx(polygon.area)
     assert corner.centroid.distance(polygon.centroid) < 1e-6
-    assert preview(corner, "mirror").symmetric_difference(corner).area > 1
+    assert preview(corner, "mirror").equals_exact(preview(corner, "mirror_horizontal"), 1e-8)
+    assert preview(corner, "mirror_vertical").symmetric_difference(corner).area > 1
     for template in ("equilateral", "isosceles", "right", "scalene"):
         triangle = preview(polygon, f"triangle_{template}")
         assert len(triangle.exterior.coords) == 4
@@ -146,6 +147,10 @@ def test_shape_rotation_symmetry_and_pixel_buffer_are_previews(client: TestClien
     assert len(hexagon.exterior.coords) == 7
     assert hexagon.area == pytest.approx(polygon.area)
     assert hexagon.centroid.distance(polygon.centroid) < 1e-6
+    trapezoid = preview(polygon, "trapezoid")
+    assert len(trapezoid.exterior.coords) == 5
+    assert trapezoid.area == pytest.approx(polygon.area)
+    assert trapezoid.centroid.distance(polygon.centroid) < 1e-6
     assert preview(polygon, "rotate", angle=90).bounds == pytest.approx(
         (350002, 4549998, 350006, 4550006), abs=1e-6,
     )
@@ -155,6 +160,86 @@ def test_shape_rotation_symmetry_and_pixel_buffer_are_previews(client: TestClien
         "geometry": mapping(transform(to_wgs, polygon)), "operation": "buffer", "pixels": -40,
     }).status_code == 422
     assert client.get(collection + "/items").json()["features"] == []
+
+
+def test_split_capture_preview_save_and_undo(client: TestClient) -> None:
+    """Split one mask into independent, audited items without leaving overlaps."""
+    collection = "/api/collections/cuts"
+    assert client.post("/api/collections", json={
+        "name": "Cuts", "collection_id": "cuts", "working_crs": "EPSG:4326",
+    }).status_code == 201
+    source = Polygon([(1, 41), (1.004, 41), (1.004, 41.002), (1, 41.002)])
+    geometry = mapping(source)
+    feature = {"type": "Feature", "id": "original", "geometry": geometry,
+               "properties": {"source_chip_refs": ["sample:chip"]}}
+    assert client.post(collection + "/items/import", json={
+        "source_crs": "EPSG:4326", "geojson": {"type": "FeatureCollection", "features": [feature]},
+    }).status_code == 201
+    line = {"type": "LineString", "coordinates": [[1.001, 40.999], [1.001, 41.003]]}
+    payload = {"geometry": geometry, "line": line, "crs": "EPSG:4326", "accept": True}
+    miss = {"type": "LineString", "coordinates": [[1.1, 40.999], [1.1, 41.003]]}
+    assert client.post(collection + "/geometry-preview", json={
+        **payload, "operation": "split", "line": miss,
+    }).status_code == 422
+    preview = client.post(collection + "/geometry-preview", json={**payload, "operation": "split"})
+    assert preview.status_code == 200 and len(preview.json()["parts"]) == 2
+    assert len(client.get(collection + "/items").json()["features"]) == 1
+    endpoint = collection + "/items/original/split"
+    assert client.put(endpoint, json={**payload, "version": 2}).status_code == 409
+    assert len(client.get(collection + "/items").json()["features"]) == 1
+    saved = client.put(endpoint, json={**payload, "version": 1})
+    assert saved.status_code == 200, saved.text
+    parts = {feature["id"]: feature for feature in saved.json()["features"]}
+    primary = parts.pop("original")
+    part, = parts.values()
+    assert part["properties"]["split_from_item_id"] == "original"
+    assert part["properties"]["source_chip_refs"] == ["sample:chip"]
+    assert all(feature["properties"]["_review_state"] == "reviewed" for feature in (primary, part))
+    assert shape(primary["geometry"]).area > shape(part["geometry"]).area
+    assert shape(primary["geometry"]).union(shape(part["geometry"])).equals(source)
+    assert shape(primary["geometry"]).intersection(shape(part["geometry"])).area == 0
+    restored = client.post(collection + "/items/batch/undo", json={
+        "items": [{"item_id": "original", "version": 2}],
+    })
+    assert restored.status_code == 200, restored.text
+    assert shape(client.get(collection + "/items/original").json()["geometry"]).equals(source)
+    child = client.get(collection + f"/items/{part['id']}").json()
+    assert child["properties"]["_review_decision"] == "remove"
+    assert not child["properties"]["_review_can_undo"]
+
+
+def test_magic_shape_uses_the_editable_catalog(
+    client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Resolve the closest shape server-side and expose an editable catalogue."""
+    from salabret_review import shape_catalog
+
+    collection = "/api/collections/shapes"
+    assert client.post("/api/collections", json={
+        "name": "Shapes", "collection_id": "shapes", "working_crs": "EPSG:25831",
+    }).status_code == 201
+    geometry = Polygon([
+        (1.001, 41), (1.003, 41), (1.003, 41.0001), (1.001, 41.0001),
+    ])
+    payload = {"geometry": mapping(geometry), "operation": "auto_shape"}
+    endpoint = collection + "/geometry-preview"
+    selected = client.post(endpoint, json=payload).json()
+    assert selected["shape_id"] == "rectangle" and selected["vertices"] == 4
+    path = tmp_path / "custom-shapes.yaml"
+    monkeypatch.setattr(shape_catalog, "CATALOG", path)
+    path.write_text(
+        "shapes:\n  - id: diamond\n    label: Diamant\n"
+        "    vertices: [[0, 0.5], [0.5, 0], [1, 0.5], [0.5, 1]]\n",
+        encoding="utf-8",
+    )
+    assert client.get("/api/geometry-shapes").json() == [{
+        "id": "diamond", "label": "Diamant",
+        "vertices": [[0, 0.5], [0.5, 0], [1, 0.5], [0.5, 1]],
+    }]
+    assert client.post(endpoint, json=payload).json()["shape_id"] == "diamond"
+    assert client.post(endpoint, json={**payload, "operation": "diamond"}).json()["vertices"] == 4
+    path.write_text(path.read_text(encoding="utf-8").replace("Diamant", "Rombe"), encoding="utf-8")
+    assert client.get("/api/geometry-shapes").json()[0]["label"] == "Rombe"
 
 
 def test_collection_import_and_review_endpoints(client: TestClient) -> None:
@@ -559,7 +644,8 @@ def test_remove_manual_create_export_and_static_ui(client: TestClient) -> None:
     assert '<option value="8">8×</option>' in index.text
     assert 'id="undo"' in index.text
     assert "Control+Z" in index.text
-    assert "Restaura" not in index.text
+    assert 'id="restore-geometry"' in index.text and "Restaura el contorn inicial" in index.text
+    assert 'id="magic-shape"' in index.text
     assert 'id="busy"' in index.text
     assert 'id="doubt"' in index.text
     assert 'id="doubt-dialog"' in index.text

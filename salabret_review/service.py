@@ -3,23 +3,28 @@
 from __future__ import annotations
 
 import json
-import math
 import uuid
 from pathlib import Path
 from typing import Any, Iterable, Sequence
 
 from pyproj import CRS, Transformer
-from shapely import make_valid, to_wkb
-from shapely.affinity import rotate, scale as scale_geometry, translate
-from shapely.geometry import GeometryCollection, MultiPolygon, Polygon, mapping
+from shapely import to_wkb
+from shapely.geometry import mapping
 from shapely.geometry.base import BaseGeometry
-from shapely.ops import transform as transform_geometry, unary_union
+from shapely.ops import transform as transform_geometry
 from salabret_provenance import export_attribution
 
 from .export import (
     review_feature_collection,
     validate_export_topology,
     write_review_geopackage,
+)
+from .geometry_tools import (
+    area_m2 as _area_m2,
+    cut_parts,
+    geometry_preview,
+    parse_crs as _crs,
+    project_geometry as _transform_geometry,
 )
 from .models import Collection, GeometryProposal, ImportItem, Reviewer, ReviewItem
 from .repository import (
@@ -28,47 +33,6 @@ from .repository import (
     GeoPackageReviewRepository,
     ItemNotFoundError,
 )
-
-
-def _crs(value: str) -> CRS:
-    try:
-        return CRS.from_user_input(value)
-    except Exception as error:
-        raise ValueError(f"Invalid or missing CRS: {value!r}") from error
-
-
-def _polygonal_geometry(geometry: BaseGeometry) -> BaseGeometry:
-    if geometry.is_empty:
-        raise ValueError("Geometry cannot be empty")
-    if not geometry.is_valid:
-        geometry = make_valid(geometry)
-    if isinstance(geometry, (Polygon, MultiPolygon)) and geometry.area > 0:
-        return geometry
-    if isinstance(geometry, GeometryCollection):
-        polygons = [
-            part
-            for part in geometry.geoms
-            if isinstance(part, (Polygon, MultiPolygon)) and part.area > 0
-        ]
-        if polygons:
-            return unary_union(polygons)
-    raise ValueError("Review geometry must contain polygonal area")
-
-
-def _transform_geometry(
-    geometry: BaseGeometry,
-    source_crs: str,
-    target_crs: str,
-) -> BaseGeometry:
-    source = _crs(source_crs)
-    target = _crs(target_crs)
-    geometry = _polygonal_geometry(geometry)
-    if source.equals(target):
-        return geometry
-    transformer = Transformer.from_crs(source, target, always_xy=True)
-    return _polygonal_geometry(
-        transform_geometry(transformer.transform, geometry)
-    )
 
 
 def _sort_key(geometry: BaseGeometry, item_id: str) -> str:
@@ -84,52 +48,6 @@ def _sort_key(geometry: BaseGeometry, item_id: str) -> str:
     )
 
 
-def _area_m2(geometry: BaseGeometry, working_crs: str) -> float:
-    """Calculate geometry area in square metres for projected or geographic CRS."""
-    crs = _crs(working_crs)
-    if crs.is_projected:
-        factor = crs.axis_info[0].unit_conversion_factor if crs.axis_info else 1.0
-        return float(geometry.area) * factor * factor
-    geod = crs.get_geod()
-    area, _ = geod.geometry_area_perimeter(geometry)
-    return abs(float(area))
-
-
-def _vertex_count(geometry: BaseGeometry) -> int:
-    polygons = [geometry] if isinstance(geometry, Polygon) else geometry.geoms
-    return sum(
-        len(ring.coords) - 1
-        for polygon in polygons
-        for ring in (polygon.exterior, *polygon.interiors)
-    )
-
-
-def _simplification_limit(geometry: BaseGeometry) -> tuple[float, BaseGeometry]:
-    minx, miny, maxx, maxy = geometry.bounds
-    tolerance = math.hypot(maxx - minx, maxy - miny)
-    return tolerance, geometry.simplify(tolerance, preserve_topology=True)
-
-
-def _simplify_to_vertices(geometry: BaseGeometry, maximum: int) -> BaseGeometry:
-    if _vertex_count(geometry) <= maximum:
-        return geometry
-    upper, simplified = _simplification_limit(geometry)
-    lower = 0.0
-    if _vertex_count(simplified) > maximum:
-        raise ValueError(
-            "No es pot arribar a eixe màxim conservant les parts i els forats. "
-            "Prova més vèrtexs o un rectangle."
-        )
-    for _ in range(24):
-        tolerance = (lower + upper) / 2
-        candidate = geometry.simplify(tolerance, preserve_topology=True)
-        if _vertex_count(candidate) <= maximum:
-            upper, simplified = tolerance, candidate
-        else:
-            lower = tolerance
-    return simplified
-
-
 def _resolved_properties(item: ReviewItem) -> str:
     """Serialize item properties after clearing pending follow-up markers."""
     return json.dumps(_properties_without_follow_up(item), sort_keys=True)
@@ -140,44 +58,6 @@ def _properties_without_follow_up(item: ReviewItem) -> dict[str, Any]:
     properties.pop("review_follow_up", None)
     properties.pop("review_follow_up_note", None)
     return properties
-
-
-def _l_template(geometry: BaseGeometry) -> BaseGeometry:
-    """Build an area-matched, centred L aligned with the oriented bounding box."""
-    p0, p1, _, p3, _ = geometry.minimum_rotated_rectangle.exterior.coords
-    x, y = p0
-    arm = Polygon([
-        (x + a * (p1[0] - x) + b * (p3[0] - x), y + a * (p1[1] - y) + b * (p3[1] - y))
-        for a, b in ((0, 0), (1, 0), (1, .5), (.5, .5), (.5, 1), (0, 1))
-    ])
-    return _fit_template(arm, geometry)
-
-
-_ORIENTED_TEMPLATES = {
-    "triangle_equilateral": ((0, 0), (1, 0), (0.5, math.sqrt(3) / 2)),
-    "triangle_isosceles": ((0, 0), (1, 0), (0.5, 0.55)),
-    "triangle_right": ((0, 0), (1, 0), (0, 0.65)),
-    "triangle_scalene": ((0, 0), (1, 0), (0.28, 0.65)),
-    "hexagon": tuple(
-        (math.cos(math.tau * vertex / 6), math.sin(math.tau * vertex / 6))
-        for vertex in range(6)
-    ),
-}
-
-
-def _fit_template(template: Polygon, target: BaseGeometry) -> BaseGeometry:
-    center, destination = template.centroid, target.centroid
-    factor = math.sqrt(target.area / template.area)
-    return translate(scale_geometry(template, factor, factor, origin=center),
-                     destination.x - center.x, destination.y - center.y)
-
-
-def _oriented_template(geometry: BaseGeometry, operation: str) -> BaseGeometry:
-    p0, p1, p2, _, _ = geometry.minimum_rotated_rectangle.exterior.coords
-    start, end = (p0, p1) if math.dist(p0, p1) >= math.dist(p1, p2) else (p1, p2)
-    heading = math.atan2(end[1] - start[1], end[0] - start[0])
-    template = rotate(Polygon(_ORIENTED_TEMPLATES[operation]), heading, use_radians=True)
-    return _fit_template(template, geometry)
 
 
 def _validate_export_collection(
@@ -633,7 +513,7 @@ class ReviewService:
             if event.item_id is not None and event.version is not None
         }
 
-        def predecessor(item_id: str, version: int) -> int | None:
+        def effective_version(item_id: str, version: int) -> int:
             candidate = version
             visited = set()
             while candidate > 1:
@@ -642,13 +522,19 @@ class ReviewService:
                 visited.add(candidate)
                 record = versions_by_key[(item_id, candidate)]
                 if record.action != "undone":
-                    return candidate - 1
+                    break
                 event = events_by_key.get((item_id, candidate))
                 target = event.payload.get("target_version") if event else None
                 if not isinstance(target, int) or target < 1:
                     raise ValueError(f"Invalid undo history for item: {item_id}")
                 candidate = target
-            return None
+            return candidate
+
+        def predecessor(item_id: str, version: int) -> int | None:
+            candidate = effective_version(item_id, version)
+            if candidate <= 1 or versions_by_key[(item_id, candidate)].action == "split_undone":
+                return None
+            return candidate - 1
 
         updates = []
         for item_id, expected_version in item_versions:
@@ -658,6 +544,20 @@ class ReviewService:
             target_version = predecessor(item_id, current.version)
             if target_version is None:
                 raise ValueError(f"No earlier version to undo for item: {item_id}")
+            event = events_by_key.get((item_id, effective_version(item_id, current.version)))
+            part_ids = event.payload.get("split_part_ids", []) if event else []
+            for part_id in part_ids:
+                part = current_by_id.get(part_id)
+                if part is None or part.version != 1 or part_id in item_ids:
+                    raise ValueError("No es pot desfer el tall: alguna de les peces ja s’ha revisat o editat.")
+                updates.append({
+                    "item_id": part_id,
+                    "expected_version": 1,
+                    "action": "split_undone",
+                    "changes": {"decision": "remove", "review_state": "reviewed",
+                                "removal_reason": "split_undone"},
+                    "payload": {"restored_item_id": item_id},
+                })
             target = versions_by_key[(item_id, target_version)]
             geometry_changed = not current.geometry.equals_exact(
                 target.geometry,
@@ -767,6 +667,68 @@ class ReviewService:
                 "action": action, "changes": changes, "payload": payload,
             })
         return self.repository.update_items(collection_id, updates)
+
+    def split_geometry(
+        self,
+        collection_id: str,
+        item_id: str,
+        expected_version: int,
+        geometry: BaseGeometry,
+        line: BaseGeometry,
+        *,
+        geometry_crs: str,
+        accept: bool = False,
+    ) -> list[ReviewItem]:
+        """Split a capture atomically, retaining its identifier on the largest part."""
+        collection = self._require_single_review(collection_id)
+        if collection.purpose == "proposal_triage":
+            raise ValueError("Proposal triage geometries are immutable")
+        crs = collection.working_crs
+        current = self.repository.get_item(collection_id, item_id)
+        working = _transform_geometry(geometry, geometry_crs, crs)
+        main, *pieces = cut_parts(working, line, geometry_crs, crs)
+        review_state = "reviewed" if accept else "pending"
+        properties = _properties_without_follow_up(current)
+        provenance = {"split_from_item_id": item_id, "split_from_item_version": expected_version}
+        additional = []
+        for index, piece in enumerate(pieces, start=2):
+            identifier = f"split-{uuid.uuid4().hex}"
+            additional.append({
+                "item_id": identifier,
+                "source_id": current.source_id,
+                "decision": "include",
+                "review_state": review_state,
+                "geometry_wkb": to_wkb(piece),
+                "sort_key": _sort_key(piece, identifier),
+                "properties": {
+                    **properties, **provenance, "split_part": index, "area_m2": _area_m2(piece, crs),
+                },
+                "payload": provenance,
+            })
+        return self.repository.update_items(
+            collection_id,
+            [{
+                "item_id": item_id,
+                "expected_version": expected_version,
+                "action": "geometry_split",
+                "changes": {
+                    "geometry_wkb": to_wkb(main),
+                    "sort_key": _sort_key(main, item_id),
+                    "decision": "include",
+                    "review_state": review_state,
+                    "removal_reason": None,
+                    "properties_json": json.dumps({
+                        **properties, **provenance, "split_part": 1, "area_m2": _area_m2(main, crs),
+                    }, sort_keys=True),
+                },
+                "payload": {
+                    "split_part_ids": [part["item_id"] for part in additional],
+                    "line": mapping(line),
+                    "input_crs": geometry_crs,
+                },
+            }],
+            split_parts=additional,
+        )
 
     def propose_geometry_edits(
         self,
@@ -969,59 +931,14 @@ class ReviewService:
         maximum_vertices: int | None = None,
         angle: float | None = None,
         buffer_distance_m: float | None = None,
+        line: BaseGeometry | None = None,
     ) -> dict[str, Any]:
         """Return a WGS84 editing preview without changing any stored item."""
         crs = self.repository.get_collection(collection_id).working_crs
-        needs_metric_shape = (
-            operation in {"l_shape", "rotate", "mirror", "buffer"}
-            or operation in _ORIENTED_TEMPLATES
+        return geometry_preview(
+            geometry, crs, operation=operation, maximum_vertices=maximum_vertices,
+            angle=angle, buffer_distance_m=buffer_distance_m, line=line,
         )
-        if needs_metric_shape and not _crs(crs).is_projected:
-            center = _polygonal_geometry(geometry).centroid
-            crs = f"+proj=aeqd +lat_0={center.y} +lon_0={center.x} +datum=WGS84 +units=m +type=crs"
-        working = _transform_geometry(geometry, "EPSG:4326", crs)
-        if operation == "limits":
-            _, minimum = _simplification_limit(working)
-            return {"minimum_vertices": _vertex_count(minimum), "vertices": _vertex_count(working)}
-        if operation == "simplify":
-            if type(maximum_vertices) is not int or maximum_vertices < 3:
-                raise ValueError("Indica un màxim de 3 vèrtexs o més.")
-            result = _simplify_to_vertices(working, maximum_vertices)
-            if result is working and isinstance(geometry, (Polygon, MultiPolygon)) and geometry.is_valid:
-                return {"geometry": mapping(geometry), "vertices": _vertex_count(geometry)}
-        elif operation == "rectangle":
-            rectangle = working.minimum_rotated_rectangle
-            if not rectangle.area:
-                raise ValueError("El contorn no té prou superfície per generar un rectangle.")
-            factor = math.sqrt(working.area / rectangle.area)
-            result = scale_geometry(
-                rectangle, xfact=factor, yfact=factor, origin=rectangle.centroid,
-            )
-        elif operation == "l_shape":
-            result = _l_template(working)
-        elif operation in _ORIENTED_TEMPLATES:
-            result = _oriented_template(working, operation)
-        elif operation == "rotate":
-            if type(angle) not in {int, float} or not 0 <= angle <= 360:
-                raise ValueError("Indica un angle entre 0 i 360 graus.")
-            if angle in (0, 360) and geometry.is_valid and isinstance(geometry, (Polygon, MultiPolygon)):
-                return {"geometry": mapping(geometry), "vertices": _vertex_count(geometry)}
-            result = rotate(working, -angle, origin=working.centroid)
-        elif operation == "mirror":
-            result = scale_geometry(working, xfact=-1, yfact=1, origin=working.centroid)
-        elif operation == "buffer":
-            if buffer_distance_m is None or not math.isfinite(buffer_distance_m) or buffer_distance_m == 0:
-                raise ValueError("Cal una distància de canvi vàlida.")
-            factor = _crs(crs).axis_info[0].unit_conversion_factor
-            result = working.buffer(buffer_distance_m / factor, join_style="mitre")
-            if result.is_empty:
-                raise ValueError("Amb aquesta reducció desapareix el contorn. Prova amb menys píxels.")
-        else:
-            raise ValueError("Tria una eina d’edició coneguda.")
-        return {
-            "geometry": mapping(_transform_geometry(result, crs, "EPSG:4326")),
-            "vertices": _vertex_count(result),
-        }
 
     def active_items(
         self,

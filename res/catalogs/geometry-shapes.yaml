@@ -1,0 +1,31 @@
+# Vertices in template coordinates (x right, y up). The ring closes automatically.
+# `bounds` adapts each axis to the oriented bounds; `similarity` preserves proportions.
+shapes:
+  - id: rectangle
+    label: Rectangle
+    fit: bounds
+    center: bounds
+    vertices: [[0, 0], [1, 0], [1, 1], [0, 1]]
+  - id: l_shape
+    label: Forma en L
+    fit: bounds
+    vertices: [[0, 0], [1, 0], [1, 0.5], [0.5, 0.5], [0.5, 1], [0, 1]]
+  - id: hexagon
+    label: Hexàgon
+    vertices: [[1, 0.4330127018922193], [0.75, 0.8660254037844386], [0.25, 0.8660254037844386],
+               [0, 0.4330127018922193], [0.25, 0], [0.75, 0]]
+  - id: trapezoid
+    label: Trapezi (triangle truncat)
+    vertices: [[0, 0], [1, 0], [0.72, 0.58], [0.28, 0.58]]
+  - id: triangle_equilateral
+    label: Triangle equilàter
+    vertices: [[0, 0], [1, 0], [0.5, 0.8660254037844386]]
+  - id: triangle_isosceles
+    label: Triangle isòsceles
+    vertices: [[0, 0], [1, 0], [0.5, 0.55]]
+  - id: triangle_right
+    label: Triangle rectangle
+    vertices: [[0, 0], [1, 0], [0, 0.65]]
+  - id: triangle_scalene
+    label: Triangle escalè
+    vertices: [[0, 0], [1, 0], [0.28, 0.65]]

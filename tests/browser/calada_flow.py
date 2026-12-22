@@ -626,22 +626,30 @@ def exercise_mask_metadata(browser: webdriver.Chrome) -> None:
     assert by_id('reviewer-dialog').is_displayed()
     by_id('reviewer-dialog').find_element(By.CSS_SELECTOR, 'header button').click()
     limit = by_id('vertex-limit')
+    assert limit.get_property('value') == by_id('vertex-slider').get_attribute('max') == '7'
     limit.send_keys(Keys.CONTROL, 'a')
-    limit.send_keys('5')
-    by_id('simplify-geometry').click()
+    limit.send_keys('5', Keys.TAB)
     wait.until(lambda _: 'previsualització sense desar' in by_id('geometry-feedback').text)
     assert int(by_id('geometry-feedback').text.split()[0]) <= 5
-    by_id('rectangle-geometry').click()
+    shape_button = lambda name: browser.find_element(By.CSS_SELECTOR, f'#shape-choices [data-shape="{name}"]')
+    wait.until(lambda _: shape_button('rectangle').is_enabled())
+    shape_button('rectangle').click()
     wait.until(lambda _: by_id('geometry-feedback').text.startswith('4 vèrtexs'))
-    by_id('l-geometry').click()
+    assert by_id('vertex-slider').get_property('value') == '4'
+    assert by_id('vertex-slider').get_attribute('max') == '7'
+    shape_button('l_shape').click()
     wait.until(lambda _: by_id('geometry-feedback').text.startswith('6 vèrtexs'))
     by_id('mirror-geometry').click()
     wait.until(lambda _: 'previsualització sense desar' in by_id('geometry-feedback').text)
+    browser.execute_script("arguments[0].scrollIntoView({block: 'center'})", by_id('restore-geometry'))
+    by_id('restore-geometry').click()
+    assert 'Contorn inicial restaurat' in by_id('geometry-feedback').text
+    assert by_id('vertex-slider').get_property('value') == '7'
     by_id('cancel-geometry').click()
     assert not by_id('geometry-tools').is_displayed()
     by_id('edit').click()
     wait.until(lambda _: by_id('vertex-range').text)
-    assert int(by_id('vertex-slider').get_property('value')) <= 8
+    assert by_id('vertex-slider').get_property('value') == '7'
     by_id('vertex-slider').send_keys(Keys.HOME)
     wait.until(lambda _: 'previsualització sense desar' in by_id('geometry-feedback').text)
     by_id('accept-geometry').click()
@@ -650,7 +658,27 @@ def exercise_mask_metadata(browser: webdriver.Chrome) -> None:
         properties = json.load(response)['properties']
     assert properties['_review_state'] == 'reviewed' and properties['_review_geometry_edited']
     by_id('undo').click()
-    wait.until(lambda _: not by_id('undo').is_enabled())
+    wait.until(lambda _: not by_id('undo').is_enabled() and by_id('edit').is_enabled())
+    by_id('edit').click()
+    by_id('fit-current').click()
+    wait.until(lambda _: by_id('split-geometry').is_displayed())
+    by_id('split-geometry').click()
+    endpoints = browser.execute_script("""
+        const map = document.getElementById('map').getBoundingClientRect();
+        const mask = document.querySelector('#map path.review-mask-active').getBoundingClientRect();
+        const x = Math.floor((mask.left + mask.right) / 2) - Math.floor((map.left + map.right) / 2);
+        const y = Math.floor((map.top + map.bottom) / 2);
+        return [[x, Math.floor(mask.top) - y - 10], [x, Math.ceil(mask.bottom) - y + 10]];
+    """)
+    for x, y in endpoints:
+        ActionChains(browser).move_to_element_with_offset(by_id('map'), x, y).click().perform()
+    wait.until(lambda _: '2 captures · previsualització' in by_id('geometry-feedback').text)
+    assert len(browser.find_elements(By.CSS_SELECTOR, '#map path.geometry-cut-part')) == 2
+    by_id('save-geometry').click()
+    wait.until(lambda _: not by_id('geometry-tools').is_displayed() and by_id('undo').is_enabled())
+    by_id('undo').click()
+    wait.until(lambda _: not by_id('undo').is_enabled() and by_id('work-tab').is_enabled())
+    assert len(browser.find_elements(By.CSS_SELECTOR, '#map path.review-mask')) == 1
     by_id('work-tab').click()
     for action, gesture in (('multi-select', 'fes clic'), ('box-select', 'Maj premuda i arrossega')):
         ActionChains(browser).move_to_element(by_id(action)).perform()
@@ -754,21 +782,25 @@ def exercise_mask_metadata(browser: webdriver.Chrome) -> None:
     with urlopen(items_url) as response:
         assert len(json.load(response)['features']) == len(masks)
     by_id('draw').click()
-    shapes = by_id('reshape-tools')
-    shape_buttons = shapes.find_elements(By.CSS_SELECTOR, '[data-shape]')
+    wait.until(lambda _: by_id('magic-shape').is_enabled())
+    shape_buttons = by_id('shape-choices').find_elements(By.CSS_SELECTOR, '[data-shape]')
     assert len(shape_buttons) == 8
     assert all(not button.text and button.get_attribute('aria-label') for button in shape_buttons)
-    shapes.find_element(By.CSS_SELECTOR, '[data-shape="triangle_right"]').click()
+    shape_button('triangle_right').click()
     wait.until(lambda _: '3 vèrtexs · previsualització' in by_id('geometry-feedback').text)
-    shapes.find_element(By.CSS_SELECTOR, '[data-shape="hexagon"]').click()
+    shape_button('hexagon').click()
     wait.until(lambda _: '6 vèrtexs · previsualització' in by_id('geometry-feedback').text)
+    shape_button('trapezoid').click()
+    wait.until(lambda _: '4 vèrtexs · previsualització' in by_id('geometry-feedback').text)
+    by_id('magic-shape').click()
+    wait.until(lambda _: 'Trapezi (triangle truncat) · 4 vèrtexs' in by_id('geometry-feedback').text)
     by_id('accept-geometry').click()
     wait.until(lambda _: not by_id('geometry-action').is_displayed())
     with urlopen(items_url) as response:
         manual, = (item for item in json.load(response)['features']
                    if item['properties']['_review_manually_created'])
     assert manual['properties']['_review_state'] == 'reviewed'
-    assert len(manual['geometry']['coordinates'][0]) == 7
+    assert len(manual['geometry']['coordinates'][0]) == 5
 
 
 def exercise_portable_calada(browser: webdriver.Chrome) -> None:

@@ -22,7 +22,7 @@ def workspace_action(path: str, method: str) -> tuple[str, str] | None:
     if '/reviewers' in path:
         return 'review','reviewer_removed' if method == 'DELETE' else 'reviewer_added'
     if path.endswith('/workflow'): return 'review','workflow'
-    if '/geometry' in path or path.endswith('/manual'): return 'review','geometry'
+    if '/geometry' in path or path.endswith(('/manual', '/split')): return 'review','geometry'
     return 'review','review_update'
 
 

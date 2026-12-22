@@ -1,0 +1,218 @@
+"""Geometry algorithms for review previews, independent of HTTP and Leaflet."""
+
+from __future__ import annotations
+
+import math
+from typing import Any
+
+from pyproj import CRS, Transformer
+from shapely import hausdorff_distance, make_valid
+from shapely.affinity import rotate, scale, translate
+from shapely.geometry import GeometryCollection, LineString, MultiPolygon, Polygon, mapping
+from shapely.geometry.base import BaseGeometry
+from shapely.ops import split, transform, unary_union
+
+from .shape_catalog import EDIT_OPERATIONS, ShapeTemplate, load_shape_catalog
+
+
+def parse_crs(value: str) -> CRS:
+    """Parse a CRS with the error contract used by Review."""
+    try:
+        return CRS.from_user_input(value)
+    except Exception as error:
+        raise ValueError(f"Invalid or missing CRS: {value!r}") from error
+
+
+def polygonal_geometry(geometry: BaseGeometry) -> BaseGeometry:
+    """Normalize polygonal input, retaining polygonal parts after validation."""
+    if geometry.is_empty:
+        raise ValueError("Geometry cannot be empty")
+    if not geometry.is_valid:
+        geometry = make_valid(geometry)
+    if isinstance(geometry, (Polygon, MultiPolygon)) and geometry.area > 0:
+        return geometry
+    if isinstance(geometry, GeometryCollection):
+        polygons = [
+            part for part in geometry.geoms
+            if isinstance(part, (Polygon, MultiPolygon)) and part.area > 0
+        ]
+        if polygons:
+            return unary_union(polygons)
+    raise ValueError("Review geometry must contain polygonal area")
+
+
+def project_geometry(geometry: BaseGeometry, source_crs: str, target_crs: str) -> BaseGeometry:
+    """Reproject a polygonal geometry and validate it in the target CRS."""
+    source, target = parse_crs(source_crs), parse_crs(target_crs)
+    geometry = polygonal_geometry(geometry)
+    if source.equals(target):
+        return geometry
+    transformer = Transformer.from_crs(source, target, always_xy=True)
+    return polygonal_geometry(transform(transformer.transform, geometry))
+
+
+def area_m2(geometry: BaseGeometry, crs: str) -> float:
+    """Calculate area in square metres for projected or geographic CRS."""
+    source = parse_crs(crs)
+    if source.is_projected:
+        factor = source.axis_info[0].unit_conversion_factor if source.axis_info else 1.0
+        return float(geometry.area) * factor**2
+    area, _ = source.get_geod().geometry_area_perimeter(geometry)
+    return abs(float(area))
+
+
+def _vertex_count(geometry: BaseGeometry) -> int:
+    polygons = [geometry] if isinstance(geometry, Polygon) else geometry.geoms
+    return sum(len(ring.coords) - 1 for polygon in polygons for ring in (polygon.exterior, *polygon.interiors))
+
+
+def _simplification_limit(geometry: BaseGeometry) -> tuple[float, BaseGeometry]:
+    minx, miny, maxx, maxy = geometry.bounds
+    tolerance = math.hypot(maxx - minx, maxy - miny)
+    return tolerance, geometry.simplify(tolerance, preserve_topology=True)
+
+
+def _simplify_to_vertices(geometry: BaseGeometry, maximum: int) -> BaseGeometry:
+    if _vertex_count(geometry) <= maximum:
+        return geometry
+    upper, simplified = _simplification_limit(geometry)
+    lower = 0.0
+    if _vertex_count(simplified) > maximum:
+        raise ValueError(
+            "No es pot arribar a eixe màxim conservant les parts i els forats. "
+            "Prova més vèrtexs o un rectangle."
+        )
+    for _ in range(24):
+        tolerance = (lower + upper) / 2
+        candidate = geometry.simplify(tolerance, preserve_topology=True)
+        if _vertex_count(candidate) <= maximum:
+            upper, simplified = tolerance, candidate
+        else:
+            lower = tolerance
+    return simplified
+
+
+def cut_parts(
+    geometry: BaseGeometry,
+    line: BaseGeometry | None,
+    input_crs: str,
+    working_crs: str,
+) -> list[Polygon]:
+    """Cut through a polygon and return separate pieces in descending area order."""
+    if not isinstance(line, LineString) or len(line.coords) != 2 or not line.is_valid or not line.length:
+        raise ValueError("Marca dos punts distints per dibuixar la línia de tall.")
+    if not parse_crs(input_crs).equals(parse_crs(working_crs)):
+        transformer = Transformer.from_crs(input_crs, working_crs, always_xy=True)
+        line = transform(transformer.transform, line)
+    try:
+        parts = [part for part in split(geometry, line).geoms if isinstance(part, Polygon)]
+    except ValueError as error:
+        raise ValueError("La línia de tall no pot resseguir la vora del contorn.") from error
+    before = len(geometry.geoms) if isinstance(geometry, MultiPolygon) else 1
+    if len(parts) <= before:
+        raise ValueError("La línia ha de travessar el contorn de banda a banda.")
+    return sorted(parts, key=lambda part: (-part.area, part.bounds))
+
+
+def _heading(geometry: BaseGeometry) -> float:
+    p0, p1, p2, _, _ = geometry.minimum_rotated_rectangle.exterior.coords
+    start, end = (p0, p1) if math.dist(p0, p1) >= math.dist(p1, p2) else (p1, p2)
+    return math.atan2(end[1] - start[1], end[0] - start[0])
+
+
+def _fit_template(template: ShapeTemplate, geometry: BaseGeometry, heading: float) -> BaseGeometry:
+    polygon = template.polygon
+    if template.fit_bounds:
+        x0, y0, x1, y1 = rotate(geometry, -heading, use_radians=True).bounds
+        left, bottom, right, top = polygon.bounds
+        polygon = scale(polygon, (x1 - x0) / (right - left), (y1 - y0) / (top - bottom))
+    center = polygon.centroid
+    ratio = math.sqrt(geometry.area / polygon.area)
+    fitted = rotate(scale(polygon, ratio, ratio, origin=center), heading, origin=center, use_radians=True)
+    target = geometry.minimum_rotated_rectangle.centroid if template.center_on_bounds else geometry.centroid
+    return translate(fitted, target.x - center.x, target.y - center.y)
+
+
+def _closest_template(
+    geometry: BaseGeometry, templates: dict[str, ShapeTemplate],
+) -> tuple[ShapeTemplate, BaseGeometry]:
+    heading = _heading(geometry)
+    minx, miny, maxx, maxy = geometry.bounds
+    diagonal = math.hypot(maxx - minx, maxy - miny)
+    boundary = geometry.boundary
+
+    def score(candidate: BaseGeometry) -> float:
+        shared = geometry.intersection(candidate).area
+        iou = shared / (geometry.area + candidate.area - shared)
+        distance = hausdorff_distance(boundary, candidate.boundary, densify=0.25)
+        return 1 - iou + distance / diagonal
+
+    candidates = (
+        (template, _fit_template(template, geometry, heading + quarter * math.pi / 2))
+        for template in templates.values()
+        for quarter in range(4)
+    )
+    return min(candidates, key=lambda candidate: score(candidate[1]))
+
+
+def geometry_preview(
+    geometry: BaseGeometry,
+    crs: str,
+    *,
+    operation: str,
+    maximum_vertices: int | None = None,
+    angle: float | None = None,
+    buffer_distance_m: float | None = None,
+    line: BaseGeometry | None = None,
+) -> dict[str, Any]:
+    """Compute an editing preview from WGS84 and return results in WGS84."""
+    if operation == "auto_shape" or operation not in EDIT_OPERATIONS:
+        templates = load_shape_catalog()
+        if operation != "auto_shape" and operation not in templates:
+            raise ValueError("Tria una eina d’edició coneguda.")
+    else:
+        templates = {}
+    if operation not in {"limits", "simplify", "split", "rectangle"} and not parse_crs(crs).is_projected:
+        center = polygonal_geometry(geometry).centroid
+        crs = f"+proj=aeqd +lat_0={center.y} +lon_0={center.x} +datum=WGS84 +units=m +type=crs"
+    working = project_geometry(geometry, "EPSG:4326", crs)
+    if operation == "limits":
+        _, minimum = _simplification_limit(working)
+        return {"minimum_vertices": _vertex_count(minimum), "vertices": _vertex_count(working)}
+    if operation == "split":
+        return {"parts": [
+            mapping(project_geometry(part, crs, "EPSG:4326"))
+            for part in cut_parts(working, line, "EPSG:4326", crs)
+        ]}
+    attributes = {}
+    if operation == "simplify":
+        if type(maximum_vertices) is not int or maximum_vertices < 3:
+            raise ValueError("Indica un màxim de 3 vèrtexs o més.")
+        result = _simplify_to_vertices(working, maximum_vertices)
+        if result is working and isinstance(geometry, (Polygon, MultiPolygon)) and geometry.is_valid:
+            return {"geometry": mapping(geometry), "vertices": _vertex_count(geometry)}
+    elif operation == "auto_shape":
+        template, result = _closest_template(working, templates)
+        attributes = {"shape_id": template.shape_id, "shape_label": template.label}
+    elif operation in templates:
+        result = _fit_template(templates[operation], working, _heading(working))
+    elif operation == "rotate":
+        if type(angle) not in {int, float} or not 0 <= angle <= 360:
+            raise ValueError("Indica un angle entre 0 i 360 graus.")
+        if angle in (0, 360) and geometry.is_valid and isinstance(geometry, (Polygon, MultiPolygon)):
+            return {"geometry": mapping(geometry), "vertices": _vertex_count(geometry)}
+        result = rotate(working, -angle, origin=working.centroid)
+    elif operation == "buffer":
+        if buffer_distance_m is None or not math.isfinite(buffer_distance_m) or buffer_distance_m == 0:
+            raise ValueError("Cal una distància de canvi vàlida.")
+        factor = parse_crs(crs).axis_info[0].unit_conversion_factor
+        result = working.buffer(buffer_distance_m / factor, join_style="mitre")
+        if result.is_empty:
+            raise ValueError("Amb aquesta reducció desapareix el contorn. Prova amb menys píxels.")
+    else:
+        vertical = operation == "mirror_vertical"
+        result = scale(working, xfact=1 if vertical else -1, yfact=-1 if vertical else 1, origin=working.centroid)
+    return {
+        **attributes, "geometry": mapping(project_geometry(result, crs, "EPSG:4326")),
+        "vertices": _vertex_count(result),
+    }
