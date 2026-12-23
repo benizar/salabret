@@ -486,12 +486,12 @@ def _create_application(
         return service.feature_collection(collection_id, [item])["features"][0]
 
     @app.get("/api/geometry-shapes")
-    def geometry_shapes() -> list[dict[str, Any]]:
-        """List the configured templates and their normalized icon outlines."""
+    def geometry_shapes(automatic_only: bool = False) -> list[dict[str, Any]]:
+        """List template icons, optionally omitting shapes retained only for explicit API calls."""
         return [
             {"id": template.shape_id, "label": template.label,
              "vertices": list(template.polygon.exterior.coords)[:-1]}
-            for template in load_shape_catalog().values()
+            for template in load_shape_catalog().values() if not automatic_only or template.automatic
         ]
 
     @app.post("/api/collections/{collection_id}/geometry-preview")

@@ -418,6 +418,7 @@ dd { margin: 0; overflow-wrap: anywhere; }
 #geometry-tools button:not([hidden]) {display:inline-flex;align-items:center;gap:.3rem;}
 #reshape-tools button:not([hidden]) {justify-content:center;}
 .workspace-actions .geometry-magic {font-weight:750;border-color:var(--accent);}
+#shape-catalog-status:empty {display:none;}
 #geometry-feedback:not(:empty) {display:block;margin:.45rem 0;color:var(--muted);}
 #geometry-tools .action-buttons-inline {margin-top:.65rem;}
 .workspace-actions .action-accept {background:var(--accepted);color:#fff;border-color:var(--accepted);}

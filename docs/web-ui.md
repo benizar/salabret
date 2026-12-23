@@ -65,10 +65,13 @@ Amb una sola màscara en edició, el lliscador simplifica el contorn quan el mou
 conservant les parts i els forats. Comença al nombre real de vèrtexs i, quan
 tries una forma, mostra el recompte de la plantilla sense perdre el contorn
 de referència que pots tornar a simplificar amb el lliscador.
-**Forma màgica** concentra les plantilles en un botó: **Rectangle** usa el
-rectangle orientat més menut que cobreix tot el contorn; **Forma en L**,
-**Hexàgon** i **Triangle amb les cantonades retallades** són plantilles d’àrea
-equivalent. L’eina ajusta girs i simetries horitzontals i verticals de les
+En **Formes**, cada icona de les **Formes predefinides** previsualitza la seua
+plantilla i **Forma màgica** tria la que millor encaixa. **Rectangle** usa el
+rectangle orientat més menut que cobreix tot el contorn. La **Forma en L**
+s’adapta als dos eixos del contorn; l’**Angle** manté els dos braços iguals.
+També hi ha un **Hexàgon** i un **Triangle** i un **Trapezi** amb les cantonades
+retallades. Fora del rectangle envolvent, les plantilles mantenen l’àrea.
+**Forma màgica** ajusta girs i simetries horitzontals i verticals de les
 plantilles al contorn. Compara el solapament i la distància de Hausdorff
 normalitzada, i previsualitza la forma més pròxima en la seua orientació.
 El resultat es pot restaurar o desar com qualsevol altra edició.
@@ -127,9 +130,9 @@ declara `id`, `label` i `vertices` (parells `[x, y]`, sense repetir el primer
 vèrtex). `fit: similarity` conserva les proporcions; `fit: bounds` adapta els
 dos eixos a l’extensió orientada; `fit: envelope` usa el rectangle envolvent
 orientat i requereix un rectangle amb costats paral·lels als eixos del catàleg.
-El servei consulta el catàleg vigent quan calcula **Forma màgica**.
-`automatic: false` conserva l’operació explícita de l’API i exclou la
-plantilla de la selecció automàtica.
+Les icones i **Forma màgica** es basen en el mateix catàleg.
+`automatic: false` deixa la plantilla disponible per a crides explícites a
+l’API i l’exclou dels botons i de la selecció automàtica.
 
 **Crea nova** posa un hexàgon provisional al centre del mapa, d’un quart
 de l’altura visible quan hi ha prou amplada. El panell **Accions** utilitza

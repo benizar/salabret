@@ -633,7 +633,13 @@ def exercise_mask_metadata(browser: webdriver.Chrome) -> None:
     assert int(by_id('geometry-feedback').text.split()[0]) <= 5
     magic = by_id('magic-shape')
     assert magic.text == 'Forma màgica'
-    assert len(by_id('reshape-tools').find_elements(By.TAG_NAME, 'button')) == 3
+    expected_shapes = {'rectangle', 'l_shape', 'l_angle', 'hexagon', 'clipped_triangle', 'clipped_trapezoid'}
+    shape_buttons = lambda: {
+        button.get_attribute('data-shape'): button
+        for button in by_id('shape-choices').find_elements(By.TAG_NAME, 'button')
+    }
+    wait.until(lambda _: shape_buttons().keys() == expected_shapes)
+    assert all(not button.text and button.get_attribute('title') for button in shape_buttons().values())
     active_colour = by_id('actions-tab').value_of_css_property('background-color')
     assert by_id('review-link').value_of_css_property('background-color') == active_colour
     assert by_id('edit').value_of_css_property('background-color') == active_colour
@@ -649,6 +655,11 @@ def exercise_mask_metadata(browser: webdriver.Chrome) -> None:
     wait.until(lambda _: 'previsualització sense desar' in by_id('geometry-feedback').text)
     assert by_id('vertex-slider').get_property('value') == by_id('geometry-feedback').text.split(' · ')[1].split()[0]
     assert by_id('vertex-slider').get_attribute('max') == '7'
+    assert shape_buttons()['l_angle'].get_attribute('title') == 'Angle (braços iguals)'
+    shape_buttons()['l_angle'].click()
+    wait.until(lambda _: '6 vèrtexs · previsualització' in by_id('geometry-feedback').text)
+    shape_buttons()['clipped_trapezoid'].click()
+    wait.until(lambda _: '8 vèrtexs · previsualització' in by_id('geometry-feedback').text)
     by_id('reshape-tools').find_element(By.CSS_SELECTOR, '[data-hull="concave_hull"]').click()
     wait.until(lambda _: by_id('geometry-feedback').text.startswith('Envolupant còncava'))
     by_id('reshape-tools').find_element(By.CSS_SELECTOR, '[data-hull="convex_hull"]').click()

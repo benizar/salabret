@@ -12,6 +12,7 @@ import {evidenceForCapture} from './review-scope.mjs';
 import {geometryHandles, hexagonInView} from './geometry-handles.js';
 import {geometryCut} from './geometry-cut.js';
 import {geometryPilot} from './geometry-pilot.js';
+import {geometryPresets} from './geometry-presets.js';
 
 (() => {
   "use strict";
@@ -1833,6 +1834,7 @@ import {geometryPilot} from './geometry-pilot.js';
   }
 
   function openGeometryPanel(trigger) {
+    loadPresets(() => request(workspaceApi("/geometry-shapes?automatic_only=true")));
     const creating = mode === "create";
     ui["geometry-title"].textContent = creating ? "Crea una captura" : "Ajusta la captura";
     ui["geometry-subtitle"].textContent = creating ? "(màscara manual)" : "(edició de geometria)";
@@ -1945,6 +1947,9 @@ import {geometryPilot} from './geometry-pilot.js';
   ui["vertex-slider"].addEventListener("change", simplify);
   ui["vertex-limit"].addEventListener("change", simplify);
   ui["magic-shape"].addEventListener("click", () => previewGeometry("auto_shape", {}, {preset: true}));
+  const loadPresets = geometryPresets(
+    ui["reshape-tools"], id => previewGeometry(id, {}, {preset: true}),
+  );
   ui["reshape-tools"].querySelectorAll("[data-hull]").forEach(button => {
     button.addEventListener("click", () => previewGeometry(button.dataset.hull));
   });

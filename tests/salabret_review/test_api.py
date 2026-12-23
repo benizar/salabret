@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from math import dist
 from pathlib import Path
 
 import pytest
@@ -143,6 +144,10 @@ def test_shape_rotation_symmetry_and_pixel_buffer_are_previews(client: TestClien
     assert len(corner.exterior.coords) == 7
     assert corner.area == pytest.approx(polygon.area)
     assert corner.centroid.distance(polygon.centroid) < 1e-6
+    outer = list(corner.exterior.coords)
+    assert dist(outer[0], outer[1]) / dist(outer[0], outer[-2]) == pytest.approx(2)
+    equal_arms = list(preview(polygon, "l_angle").exterior.coords)
+    assert dist(equal_arms[0], equal_arms[1]) == pytest.approx(dist(equal_arms[0], equal_arms[-2]))
     assert preview(corner, "mirror").equals_exact(preview(corner, "mirror_horizontal"), 1e-8)
     assert preview(corner, "mirror_vertical").symmetric_difference(corner).area > 1
     for template in ("equilateral", "isosceles", "right", "scalene"):
@@ -319,30 +324,34 @@ def test_rectangle_preview_covers_both_ends_of_a_rotated_row(client: TestClient)
     assert client.get(collection + "/items").json()["features"] == []
 
 
-def test_magic_shape_catalog_uses_a_triangle_with_clipped_corners(client: TestClient) -> None:
-    """Magic and the pilot try the clipped triangle instead of sharp triangles or the trapezoid."""
+def test_magic_shape_catalog_uses_shapes_with_clipped_corners(client: TestClient) -> None:
+    """Manual choices and automatic fitting share the active catalogue."""
     from shapely.affinity import scale, translate
 
     from salabret_review.geometry_tools import project_geometry
     from salabret_review.shape_catalog import load_shape_catalog
 
     templates = load_shape_catalog()
-    assert {key for key, template in templates.items() if template.automatic} == {
-        "rectangle", "l_shape", "hexagon", "clipped_triangle",
+    shapes = client.get("/api/geometry-shapes", params={"automatic_only": True}).json()
+    assert {entry["id"] for entry in shapes} == {
+        "rectangle", "l_shape", "l_angle", "hexagon", "clipped_triangle", "clipped_trapezoid",
     }
+    assert "trapezoid" in {entry["id"] for entry in client.get("/api/geometry-shapes").json()}
     crs = "EPSG:25831"
     collection = "/api/collections/clipped"
     assert client.post("/api/collections", json={
         "name": "Clipped corners", "collection_id": "clipped", "working_crs": crs,
     }).status_code == 201
-    triangle = translate(scale(templates["clipped_triangle"].polygon, 20, 20), 350_000, 4_550_000)
-    for operation in ("auto_shape", "auto_edit"):
-        preview = client.post(collection + "/geometry-preview", json={
-            "geometry": mapping(project_geometry(triangle, crs, "EPSG:4326")),
-            "operation": operation,
-            "pixels": 0,
-        }).json()
-        assert preview["shape_id"] == "clipped_triangle" and preview["vertices"] == 6
+    for template_id, vertices in (("clipped_triangle", 6), ("clipped_trapezoid", 8)):
+        template = templates[template_id]
+        geometry = translate(scale(template.polygon, 20, 20), 350_000, 4_550_000)
+        for operation in ("auto_shape", "auto_edit"):
+            preview = client.post(collection + "/geometry-preview", json={
+                "geometry": mapping(project_geometry(geometry, crs, "EPSG:4326")),
+                "operation": operation,
+                "pixels": 0,
+            }).json()
+            assert preview["shape_id"] == template_id and preview["vertices"] == vertices
 
 
 @pytest.mark.parametrize(
