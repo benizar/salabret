@@ -17,8 +17,9 @@ export function evidenceStyle(layer, feature, {maskFill, contextLine}) {
     },
     detections: {
       color: gradeColor(properties, "#dc7b24"),
-      weight: 2.4,
-      fillOpacity: properties.automatic_consensus_grade ? 0.12 : 0.02,
+      weight: 2,
+      dashArray: "6 4",
+      fill: false,
       className: "evidence-vector",
     },
     consensus: {

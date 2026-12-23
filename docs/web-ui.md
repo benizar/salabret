@@ -61,10 +61,11 @@ mapa. **Contorn incorrecte** (segmentació incorrecta) és l’opció inicial.
 Per deixar de veure altres models durant la revisió, usa **Filtra per model de màscara**.
 Canviar la selecció cancel·la el descart que estaves preparant.
 
-Amb una sola màscara en edició, el lliscador simplifica el contorn quan el mous,
+A **Edició manual**, el lliscador simplifica el contorn quan el mous,
 conservant les parts i els forats. Comença al nombre real de vèrtexs i, quan
 tries una forma, mostra el recompte de la plantilla sense perdre el contorn
-de referència que pots tornar a simplificar amb el lliscador.
+de referència que pots tornar a simplificar amb el lliscador. En revisió
+individual, el mateix grup conté l’eina **Parteix la captura**.
 En **Formes**, cada icona de les **Formes predefinides** previsualitza la seua
 plantilla i **Forma màgica** tria la que millor encaixa. **Rectangle** usa el
 rectangle orientat més menut que cobreix tot el contorn. La **Forma en L**
@@ -79,9 +80,9 @@ El resultat es pot restaurar o desar com qualsevol altra edició.
 A **Formes**, les envolupants es calculen a partir de la captura activa. La
 convexa ompli els entrants del contorn; la còncava en pot conservar. El
 resultat es pot simplificar amb el mateix lliscador.
-**Transformacions** conté les simetries, l’edició de vèrtexs i els botons que
-activen els tiradors de **Reescala** i **Gira**. Dins de l’edició,
-**Torna a la màscara original** (`Ctrl+Z`, `⌘Z` al Mac) restaura el contorn
+**Transformacions** conté les simetries i els tiradors de **Reescala** i
+**Gira**. Prem **Vèrtexs** per mostrar o ocultar els punts editables.
+En una fila pròpia, **Torna a la màscara original** (`Ctrl+Z`, `⌘Z` al Mac) restaura el contorn
 que tenia la captura abans dels canvis provisionals.
 Es poden arrossegar els vèrtexs sense ajust automàtic a altres
 punts, línies o contorns. **Cancel·la** (Esc) recupera el contorn anterior.
@@ -95,13 +96,14 @@ prémer **Edita** per acabar. Les capes `masks` i `proposal_masks` de l’eixida
 conserven les geometries del model; `review_items` i `review_history` del
 GeoPackage guarden l’estat de Revisió i les versions anteriors.
 
-Amb **Pilot automàtic d’edició** actiu (icona del robot), les captures pendents seleccionades
-que encara no s’han editat reben una previsualització de **Forma màgica**
-seguida d’un marge exterior d’**1 píxel** d’ortofoto per defecte. El marge es
-pot ajustar per a la pròxima previsualització; amb **0** només s’aplica la
-forma. Si l’eixida no té mida de píxel registrada, el pilot
-només proposa la forma. La proposta es pot ajustar, restaurar, desar o
-acceptar com qualsevol altra edició.
+El robot a l’esquerra de **Formes** activa el **Pilot automàtic d’edició**.
+Mentre **Edita** està actiu, el pilot recorda l’última forma triada, siga
+**Forma màgica**, una plantilla o una envolupant. Si encara no n’has triat
+cap, usa **Forma màgica**. Quan selecciones una captura pendent sense editar,
+el pilot previsualitza eixa forma amb el **Marge del pilot**, ajustable en
+una fila separada (per defecte **1 píxel** d’ortofoto). Amb **0** o si l’eixida
+no registra la mida del píxel, aplica només la forma. Pots ajustar, restaurar,
+desar o acceptar cada proposta.
 
 En posar el punter sobre un control d’edició o enfocar-lo amb el teclat,
 es mostra una ajuda breu. En mode fosc, el blau del logo marca la pestanya
@@ -110,6 +112,8 @@ principals com **Forma màgica** i **Desa i accepta**.
 Al mapa, les icones de les captures seleccionades tenen una vora blava i
 conserven el símbol de revisió. La icona de la captura activa es dibuixa
 davant de les altres.
+En **Tota la vista**, la capa **Caixes de detecció** mostra les caixes
+registrades a l’àrea visible, amb contorns discontinus sobre les màscares.
 
 L’auditoria del GeoPackage registra les eines aplicades i l’ordre en què
 s’han usat en cada edició desada. El **Quadern de pesca** conserva les accions

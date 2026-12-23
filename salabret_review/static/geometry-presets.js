@@ -23,7 +23,7 @@ function shapeButton({id, label, vertices}, preview) {
   )).join(" "));
   svg.append(polygon);
   button.append(svg);
-  button.addEventListener("click", () => preview(id));
+  button.addEventListener("click", () => preview(id, label));
   return button;
 }
 

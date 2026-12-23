@@ -299,47 +299,52 @@
           <form id="geometry-tools" novalidate>
             <p id="geometry-hint" class="action-hint"></p>
             <div class="action-buttons-inline">
-              <button id="geometry-freehand" type="button" title="Dibuixa un contorn propi al mapa" hidden><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#draw-rectangle"></use></svg><span>Dibuixa a mà</span></button>
               <button id="restore-geometry" class="icon-control" type="button" title="Torna a la màscara original (Ctrl+Z)" aria-label="Torna a la màscara original" aria-keyshortcuts="Control+Z Meta+Z"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#undo"></use></svg></button>
-              <fieldset id="geometry-pilot-tools" hidden>
-                <legend class="action-sr-only">Pilot automàtic d’edició</legend>
-                <button id="geometry-pilot" class="icon-control" type="button" title="Previsualitza la Forma màgica i el marge en les captures pendents" aria-label="Pilot automàtic d’edició" aria-pressed="false"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#robot"></use></svg></button>
-                <label for="geometry-pilot-pixels">Marge (px)</label>
-                <input id="geometry-pilot-pixels" type="number" min="0" max="1000" step="1" value="1" title="Marge exterior per a la pròxima previsualització; 0 desactiva el marge" required>
-              </fieldset>
             </div>
-            <fieldset id="simplify-target" class="geometry-settings">
-              <legend>Simplifica el contorn</legend>
-              <label for="vertex-slider">Màxim de vèrtexs</label>
-              <div class="geometry-range">
-                <input id="vertex-slider" type="range" min="3" max="8" step="1" value="8" aria-describedby="vertex-range" title="Redueix els vèrtexs conservant les parts i els forats">
-                <input id="vertex-limit" type="number" min="3" step="1" value="8" aria-label="Màxim de vèrtexs (valor exacte)" title="Escriu el nombre màxim de vèrtexs" required>
-              </div>
-              <p id="vertex-range" class="action-hint"></p>
-            </fieldset>
             <fieldset id="reshape-tools" class="geometry-settings">
               <legend>Formes</legend>
-              <div class="action-buttons-inline">
-                <button id="magic-shape" class="geometry-magic" type="button" title="Previsualitza la forma més semblant al contorn, tenint en compte girs i simetries"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#magic-shape"></use></svg>Forma màgica</button>
-                <button class="icon-control" type="button" data-hull="convex_hull" title="Envolupant convexa · Cobreix la captura i ompli els entrants" aria-label="Envolupant convexa"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#convex-hull"></use></svg></button>
-                <button class="icon-control" type="button" data-hull="concave_hull" title="Envolupant còncava · Cobreix la captura i pot conservar entrants" aria-label="Envolupant còncava"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#concave-hull"></use></svg></button>
+              <div class="geometry-shape-layout">
+                <button id="geometry-pilot" class="icon-control" type="button" title="Aplica l’última forma triada a la pròxima captura pendent" aria-label="Pilot automàtic d’edició" aria-pressed="false" hidden><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#robot"></use></svg></button>
+                <div class="geometry-shape-options">
+                  <div class="action-buttons-inline">
+                    <button id="magic-shape" class="geometry-magic" type="button" title="Previsualitza la forma més semblant al contorn, tenint en compte girs i simetries"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#magic-shape"></use></svg>Forma màgica</button>
+                    <button class="icon-control" type="button" data-hull="convex_hull" title="Envolupant convexa · Cobreix la captura i ompli els entrants" aria-label="Envolupant convexa"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#convex-hull"></use></svg></button>
+                    <button class="icon-control" type="button" data-hull="concave_hull" title="Envolupant còncava · Cobreix la captura i pot conservar entrants" aria-label="Envolupant còncava"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#concave-hull"></use></svg></button>
+                  </div>
+                  <div id="shape-choices" class="action-buttons-inline" role="group" aria-label="Formes predefinides"></div>
+                  <p id="shape-catalog-status" class="action-hint" role="status"></p>
+                </div>
               </div>
-              <div id="shape-choices" class="action-buttons-inline" role="group" aria-label="Formes predefinides"></div>
-              <p id="shape-catalog-status" class="action-hint" role="status"></p>
+            </fieldset>
+            <div id="geometry-pilot-margin" hidden>
+              <label for="geometry-pilot-pixels">Marge del pilot (px)</label>
+              <input id="geometry-pilot-pixels" type="number" min="0" max="1000" step="1" value="1" title="Marge exterior per a la pròxima previsualització; 0 desactiva el marge" required>
+            </div>
+            <fieldset id="manual-tools" class="geometry-settings">
+              <legend>Edició manual</legend>
+              <div id="simplify-target">
+                <label for="vertex-slider">Màxim de vèrtexs</label>
+                <div class="geometry-range">
+                  <input id="vertex-slider" type="range" min="3" max="8" step="1" value="8" aria-describedby="vertex-range" title="Redueix els vèrtexs conservant les parts i els forats">
+                  <input id="vertex-limit" type="number" min="3" step="1" value="8" aria-label="Màxim de vèrtexs (valor exacte)" title="Escriu el nombre màxim de vèrtexs" required>
+                </div>
+                <p id="vertex-range" class="action-hint"></p>
+              </div>
+              <div class="action-buttons-inline">
+                <button id="geometry-freehand" type="button" title="Dibuixa un contorn propi al mapa" hidden><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#draw-rectangle"></use></svg><span>Dibuixa a mà</span></button>
+                <button id="split-geometry" type="button" aria-pressed="false" title="Parteix la captura amb una línia: afig vèrtexs amb clic esquerre i acaba amb clic dret" hidden><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#cut-line"></use></svg><span>Parteix la captura</span></button>
+              </div>
             </fieldset>
             <fieldset id="transform-tools" class="geometry-settings">
               <legend>Transformacions</legend>
               <div class="action-buttons-inline">
-                <button id="geometry-vertices" class="icon-control" type="button" aria-pressed="true" title="Edita els vèrtexs" aria-label="Edita els vèrtexs"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#vertices"></use></svg></button>
+                <button id="geometry-vertices" class="icon-control" type="button" aria-pressed="false" title="Mostra o oculta els vèrtexs editables" aria-label="Edita els vèrtexs"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#vertices"></use></svg></button>
                 <button id="geometry-handles" class="icon-control" type="button" aria-pressed="false" title="Reescala amb tiradors" aria-label="Reescala amb tiradors"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#scale-corner"></use></svg></button>
                 <button id="geometry-handle-rotate" class="icon-control" type="button" aria-pressed="false" title="Gira amb tiradors" aria-label="Gira amb tiradors"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#rotate"></use></svg></button>
                 <button id="mirror-geometry" class="icon-control" type="button" data-transform="mirror_horizontal" title="Simetria horitzontal" aria-label="Simetria horitzontal"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#mirror"></use></svg></button>
                 <button class="icon-control" type="button" data-transform="mirror_vertical" title="Simetria vertical" aria-label="Simetria vertical"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#mirror-vertical"></use></svg></button>
               </div>
             </fieldset>
-            <div class="action-buttons-inline">
-              <button id="split-geometry" type="button" aria-pressed="false" title="Parteix la captura amb una línia: afig vèrtexs amb clic esquerre i acaba amb clic dret" hidden><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#cut-line"></use></svg><span>Parteix la captura</span></button>
-            </div>
             <output id="geometry-feedback" aria-live="polite"></output>
             <div class="action-buttons-inline">
               <button id="cancel-geometry" type="button" title="Ix de l’edició sense desar (Esc)"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#stop"></use></svg>Cancel·la</button>

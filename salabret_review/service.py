@@ -950,13 +950,14 @@ class ReviewService:
         maximum_vertices: int | None = None,
         angle: float | None = None,
         buffer_distance_m: float | None = None,
+        shape_operation: str = "auto_shape",
         cuts: Sequence[GeometryCut] = (),
     ) -> dict[str, Any]:
         """Return a WGS84 editing preview without changing any stored item."""
         crs = self.repository.get_collection(collection_id).working_crs
         return geometry_preview(
             geometry, crs, operation=operation, maximum_vertices=maximum_vertices,
-            angle=angle, buffer_distance_m=buffer_distance_m, cuts=cuts,
+            angle=angle, buffer_distance_m=buffer_distance_m, shape_operation=shape_operation, cuts=cuts,
         )
 
     def active_items(

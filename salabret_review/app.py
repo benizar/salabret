@@ -500,6 +500,7 @@ def _create_application(
     ) -> dict[str, Any]:
         """Preview a simpler contour without editing the collection."""
         operation = str(payload.get("operation", ""))
+        shape_operation = str(payload.get("shape_operation", "auto_shape"))
         distance = None
         if operation in {"buffer", "auto_edit"}:
             pixels = payload.get("pixels", 1) if operation == "auto_edit" else payload.get("pixels")
@@ -516,6 +517,7 @@ def _create_application(
             collection_id, _geometry(payload), operation=operation,
             maximum_vertices=payload.get("maximum_vertices"),
             angle=payload.get("angle"), buffer_distance_m=distance,
+            shape_operation=shape_operation,
             cuts=_geometry_cuts(payload) if operation == "split" else (),
         )
 

@@ -237,10 +237,18 @@ def geometry_preview(
     maximum_vertices: int | None = None,
     angle: float | None = None,
     buffer_distance_m: float | None = None,
+    shape_operation: str = "auto_shape",
     cuts: Sequence[GeometryCut] = (),
 ) -> dict[str, Any]:
     """Compute an editing preview from WGS84 and return results in WGS84."""
-    automatic = operation in {"auto_shape", "auto_edit"}
+    pilot = operation == "auto_edit"
+    if pilot:
+        if shape_operation in EDIT_OPERATIONS and shape_operation not in {
+            "auto_shape", "convex_hull", "concave_hull",
+        }:
+            raise ValueError("Tria una forma coneguda per al pilot automàtic.")
+        operation = shape_operation
+    automatic = operation == "auto_shape"
     if automatic or operation not in EDIT_OPERATIONS:
         templates = load_shape_catalog()
         if not automatic and operation not in templates:
@@ -272,12 +280,12 @@ def geometry_preview(
             raise ValueError("El catàleg no té cap plantilla activa per a Forma màgica.")
         template, result = _closest_template(working, candidates)
         attributes = {"shape_id": template.shape_id, "shape_label": template.label}
-        if operation == "auto_edit" and buffer_distance_m:
-            result = _buffer_geometry(result, buffer_distance_m, crs)
     elif operation in templates:
         template = templates[operation]
         rectangle = _rotated_rectangle(working)
         result = rectangle if template.fit_envelope else _fit_template(template, working, _heading(rectangle))
+        if pilot:
+            attributes = {"shape_label": template.label}
     elif operation == "convex_hull":
         result = working.convex_hull
         attributes = {"shape_label": "Envolupant convexa"}
@@ -300,6 +308,10 @@ def geometry_preview(
     else:
         vertical = operation == "mirror_vertical"
         result = scale(working, xfact=1 if vertical else -1, yfact=-1 if vertical else 1, origin=working.centroid)
+    if pilot:
+        attributes.setdefault("shape_id", operation)
+        if buffer_distance_m:
+            result = _buffer_geometry(result, buffer_distance_m, crs)
     return {
         **attributes, "geometry": mapping(project_geometry(result, crs, "EPSG:4326")),
         "vertices": _vertex_count(result),

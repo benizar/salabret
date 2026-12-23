@@ -1,7 +1,7 @@
 import {humanReviewColors} from './review-status.mjs';
 
 export const coverageLayers = ["source_seeds", "origins", "roi_bounds", "chip_bounds"];
-export const viewportLayers = [...coverageLayers, "cadastral_parcels", "proposal_masks", "masks"];
+export const viewportLayers = [...coverageLayers, "cadastral_parcels", "detections", "proposal_masks", "masks"];
 
 function addLayerGroups(map, panel, sections) {
   const entries = new Map();

@@ -1,5 +1,6 @@
 import {evidenceStyle} from './evidence-layers.js';
 import {coverageLayers, viewportLayers} from './map-layers.js';
+import {normalizeLegacyAutomaticGrade} from './review-status.mjs';
 
 /** Show recorded coverage and model evidence even with an empty review queue. */
 export function mapCoverage(L, map, overview, groups, overviewGroups, originIcon, {report, selectParcel}) {
@@ -18,9 +19,13 @@ export function mapCoverage(L, map, overview, groups, overviewGroups, originIcon
     target.createPane('surveyCoverage').style.zIndex = '390';
     target.createPane('surveyRois').style.zIndex = '389';
     target.createPane('surveyMasks').style.zIndex = '395';
+    const detectionPane = target.createPane('surveyDetections');
+    detectionPane.style.zIndex = '405';
+    detectionPane.style.pointerEvents = 'none';
     const coverageRenderer = L.canvas({pane: 'surveyCoverage', padding: 0.1});
     const roiRenderer = L.canvas({pane: 'surveyRois', padding: 0.1});
     const maskRenderer = L.canvas({pane: 'surveyMasks', padding: 0.1});
+    const detectionRenderer = L.canvas({pane: 'surveyDetections', padding: 0.1});
     let timer, pending;
 
     function render(name, doc) {
@@ -30,9 +35,12 @@ export function mapCoverage(L, map, overview, groups, overviewGroups, originIcon
       const isChip = name === 'chip_bounds';
       const isOutline = isRoi || isChip;
       const isParcel = name === 'cadastral_parcels';
+      const isDetection = name === 'detections';
       const renderer = isParcel ? undefined
+        : isDetection ? detectionRenderer
         : isRoi ? roiRenderer : coverageLayers.includes(name) ? coverageRenderer : maskRenderer;
       const pane = isParcel ? 'surveyParcels' : renderer.options.pane;
+      if (isDetection) doc.features.forEach(normalizeLegacyAutomaticGrade);
       const outline = isRoi
         ? {color: roiLine, weight: 5, fill: false}
         : {color: '#fff', weight: 1.5, dashArray: '5 5', fill: false};

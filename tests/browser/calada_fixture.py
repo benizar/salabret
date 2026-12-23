@@ -81,11 +81,18 @@ def fixture(root: Path) -> WebConfig:
         dst.write({'geometry': {'type': 'Point', 'coordinates': (350000, 4550000)},
                    'properties': {'sample_id': 'prepared'}})
     with fiona.open(workspace, 'w', driver='GPKG', layer='chip_bounds', crs='EPSG:25831',
-                    schema={'geometry': 'Polygon', 'properties': {'chip_id': 'str'}}) as dst:
+                     schema={'geometry': 'Polygon', 'properties': {'chip_id': 'str'}}) as dst:
         for x in (349950, 350050):
             ring = [(x,4550000),(x+50,4550000),(x+50,4550050),(x,4550050),(x,4550000)]
             dst.write({'geometry': {'type': 'Polygon', 'coordinates': [ring]},
                        'properties': {'chip_id': f'chip-{x}'}})
+    with fiona.open(workspace, 'w', driver='GPKG', layer='detections', crs='EPSG:25831',
+                    schema={'geometry': 'Polygon', 'properties': {'detection_id': 'str', 'sample_id': 'str'}}) as dst:
+        for detection_id, x in (('detection-near', 350025), ('detection-far', 350095)):
+            dst.write({
+                'geometry': box(x, 4550030, x + 12, 4550040).__geo_interface__,
+                'properties': {'sample_id': 'prepared', 'detection_id': detection_id},
+            })
     with fiona.open(workspace, 'w', driver='GPKG', layer='cadastral_parcels', crs='EPSG:25831',
                     schema={'geometry': 'Polygon',
                             'properties': {'sample_id': 'str', 'parcel_id': 'str', 'area_m2': 'float'}}) as dst:

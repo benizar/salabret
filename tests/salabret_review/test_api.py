@@ -133,7 +133,7 @@ def test_shape_rotation_symmetry_and_pixel_buffer_are_previews(client: TestClien
     to_native = Transformer.from_crs(4326, 25831, always_xy=True).transform
     endpoint = collection + "/geometry-preview"
 
-    def preview(geometry: Polygon, operation: str, **parameters: float) -> Polygon:
+    def preview(geometry: Polygon, operation: str, **parameters: int | float | str) -> Polygon:
         response = client.post(endpoint, json={
             "geometry": mapping(transform(to_wgs, geometry)), "operation": operation, **parameters,
         })
@@ -178,8 +178,16 @@ def test_shape_rotation_symmetry_and_pixel_buffer_are_previews(client: TestClien
     assert preview(polygon, "buffer", pixels=2).area == pytest.approx(45)
     assert preview(polygon, "auto_edit", pixels=0).area == pytest.approx(polygon.area)
     assert preview(polygon, "auto_edit", pixels=2).area == pytest.approx(45)
+    angle = preview(polygon, "l_angle")
+    pilot_angle = preview(polygon, "auto_edit", shape_operation="l_angle", pixels=2)
+    assert pilot_angle.symmetric_difference(angle.buffer(0.5, join_style="mitre")).area < 1e-6
+    pilot_hull = preview(recessed, "auto_edit", shape_operation="convex_hull", pixels=0)
+    assert pilot_hull.symmetric_difference(convex).area < 1e-6
     assert client.post(endpoint, json={
         "geometry": mapping(transform(to_wgs, polygon)), "operation": "auto_edit", "pixels": -1,
+    }).status_code == 422
+    assert client.post(endpoint, json={
+        "geometry": mapping(transform(to_wgs, polygon)), "operation": "auto_edit", "shape_operation": "split",
     }).status_code == 422
     assert preview(polygon, "buffer", pixels=-2).area == pytest.approx(21)
     assert client.post(endpoint, json={

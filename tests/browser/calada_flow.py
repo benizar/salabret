@@ -533,7 +533,15 @@ def exercise_mask_metadata(browser: webdriver.Chrome) -> None:
         f'{project_url}/api/workspaces/{workspace}/collections/masks/items/import',
         json.dumps({
             'source_crs': 'EPSG:25831',
-            'geojson': {'type': 'FeatureCollection', 'features': [feature]},
+            'geojson': {'type': 'FeatureCollection', 'features': [feature, {
+                **feature, 'id': 'pilot-target',
+                'geometry': {
+                    'type': 'Polygon',
+                    'coordinates': [[[350095, 4550030], [350107, 4550030], [350107, 4550040],
+                                     [350095, 4550040], [350095, 4550030]]],
+                },
+                'properties': {'sample_id': 'prepared', 'representative_prompt_model': 'deeppvmapper'},
+            }]},
         }).encode(),
         {'Content-Type': 'application/json'},
     )
@@ -546,8 +554,21 @@ def exercise_mask_metadata(browser: webdriver.Chrome) -> None:
     by_id = lambda name: browser.find_element(By.ID, name)
     wait.until(lambda _: by_id('fit-roi').is_enabled())
     Select(by_id('model-filter')).select_by_value('solarseg')
+    by_id('fit-coverage').click()
     legend = browser.find_element(By.CSS_SELECTOR, '#map .leaflet-control-layers-toggle')
     ActionChains(browser).move_to_element(legend).perform()
+    detections = browser.find_element(By.CSS_SELECTOR, 'label:has(.key-detection) input')
+    detections.click()
+    wait.until(lambda _: browser.find_elements(By.CSS_SELECTOR, '#map .leaflet-surveyDetections-pane canvas'))
+    assert set(browser.execute_async_script("""
+        const done = arguments[arguments.length - 1];
+        const lastRequest = performance.getEntriesByType('resource').map(e => new URL(e.name))
+            .findLast(url => url.pathname.endsWith('/evidence/detections')
+                && url.searchParams.get('limit') === '25000');
+        fetch(lastRequest).then(response => response.json())
+            .then(data => done(data.features.map(feature => feature.properties.detection_id)));
+    """)) == {'detection-near', 'detection-far'}
+    detections.click()
     for mode in ('capture', 'others', 'all'):
         scope = by_id('review-layer-scope').find_element(By.CSS_SELECTOR, f'input[value="{mode}"]')
         scope.click()
@@ -646,7 +667,13 @@ def exercise_mask_metadata(browser: webdriver.Chrome) -> None:
     active_colour = by_id('actions-tab').value_of_css_property('background-color')
     assert by_id('review-link').value_of_css_property('background-color') == active_colour
     assert by_id('edit').value_of_css_property('background-color') == active_colour
+    vertex_markers = lambda: browser.find_elements(By.CSS_SELECTOR, '#map .marker-icon')
+    assert by_id('geometry-vertices').get_attribute('aria-pressed') == 'false' and not vertex_markers()
+    by_id('geometry-vertices').click()
+    wait.until(lambda _: vertex_markers())
     assert by_id('geometry-vertices').value_of_css_property('background-color') == active_colour
+    by_id('geometry-vertices').click()
+    assert not vertex_markers()
     assert by_id('geometry-handles').value_of_css_property('background-color') != active_colour
     assert magic.value_of_css_property('background-color') == by_id('accept-geometry').value_of_css_property('background-color')
     assert magic.value_of_css_property('background-color') != active_colour
@@ -688,7 +715,7 @@ def exercise_mask_metadata(browser: webdriver.Chrome) -> None:
     assert not robot.text and robot.get_attribute('aria-label') == 'Pilot automàtic d’edició'
     assert robot.find_element(By.CSS_SELECTOR, 'use').get_dom_attribute('href').endswith('#robot')
     ActionChains(browser).move_to_element(robot).perform()
-    wait.until(lambda _: 'Previsualitza la Forma màgica i el marge' in by_id('action-tooltip').text)
+    wait.until(lambda _: 'Forma màgica. Aplica la forma i el marge' in by_id('action-tooltip').text)
     robot.click()
     wait.until(lambda _: '+ 1 px ·' in by_id('geometry-feedback').text)
     with urlopen(f'{project_url}/api/workspaces/{workspace}/collections/masks/items/mask-with-evidence') as response:
@@ -699,10 +726,31 @@ def exercise_mask_metadata(browser: webdriver.Chrome) -> None:
     with urlopen(f'{project_url}/api/workspaces/{workspace}/collections/masks/geometry-usage') as response:
         steps = json.load(response)['sequences']
     assert any(step['tools'][0].startswith('auto_edit:') and step['tools'][1:] == ['buffer'] for step in steps)
+    angle = shape_buttons()['l_angle']
+    browser.execute_script("arguments[0].scrollIntoView({block: 'center'})", angle)
+    angle.click()
+    wait.until(lambda _: '6 vèrtexs · previsualització' in by_id('geometry-feedback').text)
+    by_id('restore-geometry').send_keys(Keys.CONTROL, 'z')
+    margin = by_id('geometry-pilot-pixels')
+    margin.send_keys(Keys.CONTROL, 'a')
+    margin.send_keys('2', Keys.TAB)
+    by_id('work-tab').click()
+    by_id('goto-input').clear()
+    by_id('goto-input').send_keys('pilot-target', Keys.ENTER)
+    wait.until(lambda _: by_id('current-id').text == 'pilot-target' and by_id('actions-tab').is_enabled())
+    by_id('actions-tab').click()
+    wait.until(lambda _: 'Angle (braços iguals) + 2 px' in by_id('geometry-feedback').text)
+    assert robot.get_attribute('aria-pressed') == 'true'
+    by_id('restore-geometry').send_keys(Keys.CONTROL, 'z')
     browser.execute_script("arguments[0].scrollIntoView({block: 'center'})", by_id('geometry-pilot'))
     by_id('geometry-pilot').click()
+    by_id('work-tab').click()
+    by_id('goto-input').clear()
+    by_id('goto-input').send_keys('mask-with-evidence', Keys.ENTER)
+    wait.until(lambda _: by_id('current-id').text == 'mask-with-evidence')
     by_id('undo').click()
     wait.until(lambda _: not by_id('undo').is_enabled() and by_id('edit').is_enabled())
+    by_id('actions-tab').click()
     by_id('vertex-slider').send_keys(Keys.HOME)
     wait.until(lambda _: 'previsualització sense desar' in by_id('geometry-feedback').text)
     by_id('next').click()
