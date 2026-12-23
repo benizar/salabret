@@ -199,20 +199,11 @@
           </label>
           <div id="state" class="state">Selecciona una col·lecció</div>
           <div class="decision-legend" aria-label="Llegenda de la revisió">
-            <span><i class="decision accepted">✓</i><b>Acceptada sense edició</b></span>
-            <span><i class="decision removed">×</i><b>Descartada</b></span>
-            <span><i class="decision doubt">?</i><b>Dubte</b></span>
-            <span><i class="decision pending">?</i><b>Pendent</b></span>
-          </div>
-          <div class="decision-legend provenance-legend" aria-label="Llegenda de l’origen de la geometria">
-            <span>
-              <i class="review-legend-icon"><svg class="review-badge review-origin-edited" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M8.4 14.2 14.6 8l2.4 2.4-6.2 6.2-3.2.8.8-3.2Z"/></svg></i>
-              <b>Editada</b>
-            </span>
-            <span>
-              <i class="review-legend-icon"><svg class="review-badge review-origin-manual" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 7v10M7 12h10"/></svg></i>
-              <b>Creada manualment</b>
-            </span>
+            <span><i data-badge="accepted" aria-hidden="true"></i><b>Acceptada sense edició</b></span>
+            <span><i data-badge="removed" aria-hidden="true"></i><b>Descartada</b></span>
+            <span><i data-badge="doubt" aria-hidden="true"></i><b>Dubte</b></span>
+            <span><i data-badge="pending" aria-hidden="true"></i><b>Pendent</b></span>
+            <span class="manual-decision-legend"><i data-badge="manual" aria-hidden="true"></i><b>Creada o editada manualment</b></span>
           </div>
         </section>
         <section id="proposal-section" class="inspector-section proposal-section" aria-label="Propostes geomètriques" hidden>

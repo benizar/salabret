@@ -1100,7 +1100,8 @@ def test_remove_manual_create_export_and_static_ui(client: TestClient) -> None:
     assert 'current-selection-legend' not in index.text
     assert index.text.count('class="validation-icon"') == 3
     assert index.text.count('class="filter-icon"') == 3
-    assert '<i class="decision pending">?</i><b>Pendent</b>' in index.text
+    assert 'data-badge="pending" aria-hidden="true"></i><b>Pendent</b>' in index.text
+    assert index.text.count("Creada o editada manualment") == 1
     assert 'class="decision-legend"' in index.text
     assert "Navegació i filtres" not in index.text
     assert '>Treball</button>' not in index.text
@@ -1126,8 +1127,6 @@ def test_remove_manual_create_export_and_static_ui(client: TestClient) -> None:
     assert "Grau roig automàtic" not in index.text
     assert "Validació contrastiva positiva" not in index.text
     assert "Baixa confiança als dos models" not in index.text
-    assert "Editada" in index.text
-    assert "Creada manualment" in index.text
     assert "review-origin-edited" in index.text
     assert "review-origin-manual" in index.text
     assert "Detecció i revisió són independents" not in index.text
@@ -1228,7 +1227,7 @@ def test_remove_manual_create_export_and_static_ui(client: TestClient) -> None:
     assert "sampleScopedEvidence" in script.text
     assert '"source_seeds", "origins", "roi_bounds", "chip_bounds"' in layers
     assert "layerControl.removeLayer(group)" in script.text
-    assert "origin-star-marker" in layers
+    assert "origin-feed-marker" in layers
     assert 'target.on(\'moveend resize\', schedule)' in client.get('/static/map-coverage.js').text
     assert ".evidence-parcel" in styles.text
     assert ".evidence-context" in styles.text
@@ -1240,21 +1239,14 @@ def test_remove_manual_create_export_and_static_ui(client: TestClient) -> None:
     assert ".layer-key.key-chips" in styles.text
     assert ".review-mask-selected" in styles.text
     assert "box-selection-active" in styles.text
-    assert ".origin-star-shape" in styles.text
-    assert ".review-status-removed" in styles.text
-    assert ".review-status-accepted" in styles.text
-    assert ".review-status-doubt" in styles.text
-    assert ".review-status-pending" in styles.text
+    assert ".seed-feed-disc" in styles.text
     assert ".state.is-pending" in styles.text
     assert "background: var(--doubt)" in styles.text
-    assert ".review-status-edited circle" in styles.text
-    assert ".review-status-manual circle" in styles.text
-    assert 'if (reviewStatus === "pending") return' not in script.text
-    assert 'pending: "M9.8 9' in script.text
-    assert "reviewBadgePaths[reviewStatus]" in script.text
-    assert "badges.push" not in script.text
+    assert "captureBadge(humanReviewStatus(properties))" in script.text
+    symbols = client.get("/static/review-symbols.js")
+    assert symbols.status_code == 200 and 'class="capture-status-glyph"' in symbols.text
     assert "--selection: #00C5FF" in styles.text
-    assert "background: var(--accepted)" in styles.text
+    assert 'data-status="accepted"] { --capture-fill: var(--accepted);' in styles.text
     assert '.map-view-button[aria-pressed="true"]' in styles.text
     assert ".map-view-button" in styles.text
     assert ".goto-control" in styles.text

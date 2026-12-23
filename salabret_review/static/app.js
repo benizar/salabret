@@ -13,6 +13,7 @@ import {geometryHandles, rectangleInView} from './geometry-handles.js';
 import {geometryCut} from './geometry-cut.js';
 import {geometryPilot} from './geometry-pilot.js';
 import {geometryPresets} from './geometry-presets.js';
+import {captureBadge} from './review-symbols.js';
 
 (() => {
   "use strict";
@@ -24,6 +25,9 @@ import {geometryPresets} from './geometry-presets.js';
 
   const {map, overviewMap, originIcon, reviewStatusLayer, reviewStatusClusters, reviewDisplayGroup, geometryProposalLayer,
     sampleScopedEvidence, evidenceGroups, overviewCoverage, layerControl} = createReviewMap(L);
+  for (const badge of document.querySelectorAll(".decision-legend [data-badge]")) {
+    badge.innerHTML = captureBadge(badge.dataset.badge);
+  }
   const geometryOptions = { allowSelfIntersection: false, snappable: false };
   map.pm?.setLang("ca", { tooltips: {
     firstVertex: "Fes clic per posar el primer vèrtex",
@@ -192,21 +196,6 @@ import {geometryPresets} from './geometry-presets.js';
   const maskFill = tokens.getPropertyValue('--fish').trim();
   const seedFill = tokens.getPropertyValue('--seed').trim();
   const contextLine = tokens.getPropertyValue('--context').trim();
-  const reviewBadge = (className, path) => (
-    `<svg class="review-badge ${className}" viewBox="0 0 24 24" aria-hidden="true">`
-    + `<circle cx="12" cy="12" r="10"/><path d="${path}"/></svg>`
-  );
-  const reviewBadgePaths = {
-    accepted: "m7 12 3 3 7-7",
-    removed: "m8 8 8 8M16 8l-8 8",
-    doubt: "M9.8 9a2.4 2.4 0 0 1 4.6.9c0 1.8-2.4 2.1-2.4 3.8M12 17.5h.01",
-    pending: "M9.8 9a2.4 2.4 0 0 1 4.6.9c0 1.8-2.4 2.1-2.4 3.8M12 17.5h.01",
-    waiting: "M12 7v5l3 2M7 4h10M7 20h10",
-    adjudication: "M12 5v10M8 9l4-4 4 4M9 19h6",
-    standby: "M8 12h8M12 8v8",
-    edited: "M8.4 14.2 14.6 8l2.4 2.4-6.2 6.2-3.2.8.8-3.2Z",
-    manual: "M12 7v10M7 12h10",
-  };
   const current = () => items[position] || null;
   const workspaceId = () => activeWorkspace?.workspace_id || "";
   const workspaceApi = (path) => (
@@ -576,16 +565,11 @@ import {geometryPresets} from './geometry-presets.js';
     reviewStatusMarkers.length = 0;
     collectionLayer.eachLayer((layer) => {
       const properties = metadata(layer.feature);
-      const reviewStatus = humanReviewStatus(properties);
-      const badge = reviewBadge(
-        `review-status-${reviewStatus}`,
-        reviewBadgePaths[reviewStatus],
-      );
       const icon = L.divIcon({
         className: "review-status-marker",
-        iconSize: [24, 24],
-        iconAnchor: [12, 12],
-        html: badge,
+        iconSize: [50, 36],
+        iconAnchor: [19.5, 15],
+        html: captureBadge(humanReviewStatus(properties)),
       });
       reviewStatusMarkers.push(L.marker(
         layer.getCenter?.() || layer.getBounds().getCenter(),

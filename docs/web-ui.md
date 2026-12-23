@@ -142,9 +142,9 @@ copiar un GeoPackage actiu, fes servir una còpia coherent de SQLite o tanca
 tots els accessos després de sincronitzar-lo.
 
 El filtre **Revisió** compta les captures carregades que coincideixen amb
-els filtres de model i confiança. En revisió individual, el verd identifica
-les acceptades sense edició; el llapis i el signe més blaus identifiquen
-les acceptades amb un contorn editat o creat manualment, respectivament.
+els filtres de model i confiança. En revisió individual, el peix verd
+identifica les acceptades sense edició i el blau, les creades o editades
+manualment i acceptades.
 Cada captura compta en una sola categoria. Els recomptes s’actualitzen en
 desar o desfer una decisió.
 
@@ -165,8 +165,9 @@ En posar el punter sobre un control d’edició o enfocar-lo amb el teclat,
 es mostra una ajuda breu. En mode fosc, el blau del logo marca la pestanya
 activa i els controls seleccionats; el verd de la xarxa destaca accions
 principals com **Accepta**.
-Al mapa, les icones de les captures seleccionades tenen una vora blava i
-conserven el símbol de revisió. La icona de la captura activa es dibuixa
+Al mapa, les captures porten un peix amb el símbol de revisió al distintiu
+de la dreta; les llavors de l’eixida es mostren com a grànuls de pinso.
+Les captures seleccionades tenen una vora blava i la icona activa es dibuixa
 davant de les altres. En allunyar el mapa, les icones pròximes s’agrupen amb
 un recompte: les captures es mostren en verd fosc i les llavors de l’eixida,
 en marró. Les captures seleccionades queden visibles per separat. Fes clic

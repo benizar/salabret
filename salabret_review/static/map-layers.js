@@ -1,4 +1,5 @@
 import {humanReviewColors} from './review-status.mjs';
+import {seedFeedSymbol} from './review-symbols.js';
 
 export const coverageLayers = ["source_seeds", "origins", "roi_bounds", "chip_bounds"];
 export const viewportLayers = [...coverageLayers, "cadastral_parcels", "detections", "proposal_masks", "masks"];
@@ -55,7 +56,8 @@ function addLayerGroups(map, panel, sections) {
     visibility.addEventListener('change', update);
     for (const [key, text, layer] of layers) {
       const row = document.createElement('label');
-      row.innerHTML = `<input type="checkbox"><span class="layer-key ${key}"><i aria-hidden="true"></i>${text}</span>`;
+      const symbol = key === 'key-origin' ? seedFeedSymbol : '<i aria-hidden="true"></i>';
+      row.innerHTML = `<input type="checkbox"><span class="layer-key ${key}">${symbol}${text}</span>`;
       const choice = row.querySelector('input');
       choice.checked = map.hasLayer(layer);
       const syncVisibility = () => {
@@ -124,15 +126,10 @@ export function createReviewMap(L) {
   map.getPane("reviewStatus").style.zIndex = 675;
 
   const originIcon = L.divIcon({
-    className: "origin-star-marker",
-    iconSize: [30, 30],
-    iconAnchor: [15, 15],
-    html: [
-      '<svg viewBox="0 0 24 24" aria-hidden="true">',
-      '<path class="origin-star-halo" d="m12 1.7 3.15 6.38 7.04 1.02-5.1 4.97 1.2 7.01L12 17.77l-6.29 3.31 1.2-7.01-5.1-4.97 7.04-1.02L12 1.7Z"/>',
-      '<path class="origin-star-shape" d="m12 1.7 3.15 6.38 7.04 1.02-5.1 4.97 1.2 7.01L12 17.77l-6.29 3.31 1.2-7.01-5.1-4.97 7.04-1.02L12 1.7Z"/>',
-      "</svg>",
-    ].join(""),
+    className: "origin-feed-marker",
+    iconSize: [43, 43],
+    iconAnchor: [21.5, 21.5],
+    html: seedFeedSymbol,
   });
   const reviewStatusLayer = L.layerGroup();
   const reviewStatusClusters = markerClusters(L, {

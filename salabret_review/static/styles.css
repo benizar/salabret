@@ -300,25 +300,10 @@ main { display: contents; }
 .decision-legend { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 10px; font-size: 12px; }
 .decision-legend span { display: flex; align-items: center; gap: 7px; }
 .decision-legend b { font-weight: 700; }
-.decision {
-  width: 19px;
-  height: 19px;
-  display: grid;
-  flex: 0 0 19px;
-  place-items: center;
-  border: 2px solid currentColor;
-  border-radius: 50%;
-  font: 800 13px/1 "IBM Plex Sans", sans-serif;
-}
-.decision.accepted, .decision.removed, .decision.doubt, .decision.pending { border-color: white; color: white; box-shadow: 0 0 0 1px rgba(21, 34, 29, .25); }
-.decision.accepted { background: var(--accepted); }
-.decision.removed { background: var(--removed); }
-.decision.doubt { background: var(--doubt); }
-.decision.pending { background: var(--pending-icon); }
 .human-review-section > .decision-legend { margin-top: 12px; }
-.provenance-legend { padding-top: 12px; border-top: 1px solid var(--line); }
-.review-legend-icon { display: grid; width: 21px; height: 21px; flex: 0 0 21px; place-items: center; }
-.review-legend-icon .review-badge { width: 21px; height: 21px; }
+.manual-decision-legend { grid-column: 1 / -1; }
+.decision-legend i { flex: none; }
+.decision-legend .capture-badge { display: block; width: 42px; height: 30px; }
 dl { display: grid; grid-template-columns: minmax(80px, auto) 1fr; gap: 8px 12px; margin: 0 0 24px; font-size: 13px; }
 dt { color: #58615d; }
 dd { margin: 0; overflow-wrap: anywhere; }
@@ -573,22 +558,8 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .legend-layer-group.is-muted .legend-layer-options {opacity:.68;}
 .layer-key { display: inline-flex; align-items: center; gap: 7px; }
 .layer-key i { flex: none; width: 17px; height: 11px; border: 2px solid currentColor; background: color-mix(in srgb, currentColor 18%, transparent); }
-.layer-key.key-origin i {
-  position: relative;
-  width: 18px;
-  height: 18px;
-  border: 0;
-  background: #171c19;
-  clip-path: polygon(50% 0, 61% 34%, 98% 35%, 68% 56%, 79% 92%, 50% 70%, 21% 92%, 32% 56%, 2% 35%, 39% 34%);
-}
-.layer-key.key-origin i::after {
-  position: absolute;
-  inset: 2px;
-  background: var(--seed);
-  clip-path: inherit;
-  content: "";
-}
 .layer-key.key-origin {color:var(--seed-label);}
+.layer-key .seed-feed { flex: none; width: 18px; height: 18px; }
 .layer-key.key-source-origin i {width:.55rem;height:.55rem;border:1px solid #563d27;border-radius:50%;background:#daa364;}
 .layer-key.key-review i {border:2px solid var(--selection);background:var(--fish);}
 .layer-key.key-imagery {color:var(--ortho-label);}
@@ -615,15 +586,16 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .evidence-context { filter: drop-shadow(0 0 1.4px #fff); }
 .evidence-building, .evidence-installation { filter: drop-shadow(0 0 1.4px #17201c); }
 .evidence-vector { filter: drop-shadow(0 0 1px rgba(255, 255, 255, .95)); }
-.origin-star-marker { border: 0; background: transparent; }
-.origin-star-marker svg {
-  width: 30px;
-  height: 30px;
+.origin-feed-marker { border: 0; background: transparent; }
+.origin-feed-marker .seed-feed {
+  width: 43px;
+  height: 43px;
   overflow: visible;
   filter: drop-shadow(0 1px 2px rgba(21, 34, 29, .65));
 }
-.origin-star-halo { fill: #fff; stroke: #fff; stroke-linejoin: round; stroke-width: 4.5; }
-.origin-star-shape { fill:var(--seed); stroke: #171c19; stroke-linejoin: round; stroke-width: 1.7; }
+.seed-feed-disc { fill: #4a3424; stroke: #fff8e6; stroke-width: 2; }
+.seed-feed rect { fill: #ffc070; stroke: #7b4824; stroke-width: .85; }
+.seed-feed ellipse { fill: #fff1b7; }
 .overview-seed-dot { border: 1px solid #563d27; background: #daa364; border-radius: 50%; }
 .map-cluster {
   --cluster-fill: #26494a;
@@ -666,20 +638,36 @@ dd { margin: 0; overflow-wrap: anywhere; }
 }
 .map-cluster > button:focus-visible { outline: 2px solid var(--selection); outline-offset: 2px; }
 .review-status-marker { border: 0; background: transparent; }
+.review-status-marker .capture-badge { width: 50px; height: 36px; filter: drop-shadow(0 1px 1.2px #17201c); }
+.capture-badge { --capture-fill: var(--pending-icon); --capture-rim: #fff; }
+.capture-badge[data-status="accepted"] { --capture-fill: var(--accepted); }
+.capture-badge[data-status="removed"] { --capture-fill: var(--removed); }
+.capture-badge[data-status="doubt"] { --capture-fill: var(--doubt); }
+.capture-badge:is([data-status="edited"], [data-status="manual"]) { --capture-fill: var(--review-edit); }
+.capture-fish-disc { fill: var(--capture-fill); stroke: var(--capture-rim); stroke-width: 1.55; }
+.capture-fish { fill: #edf3ee; }
+.capture-fish-eye { fill: var(--capture-fill); }
+.capture-fish-gill { fill: none; stroke: var(--capture-fill); stroke-width: .9; stroke-linecap: round; }
+.capture-status-disc {
+  fill: color-mix(in srgb, var(--capture-fill) 37%, #17201d);
+  stroke: var(--capture-rim);
+  stroke-width: 1.55;
+}
+.capture-status-glyph {
+  fill: none;
+  stroke: #fff;
+  stroke-width: 2.55;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.review-marker-selected .capture-badge { --capture-rim: var(--selection); }
+.review-marker-selected .capture-fish-disc { stroke-width: 2.1; }
+.review-marker-active .capture-fish-disc { stroke-width: 2.8; }
+.review-marker-active .capture-status-disc { stroke-width: 1.95; }
 .review-badge { width: 24px; height: 24px; overflow: visible; filter: drop-shadow(0 1px 2px rgba(21, 34, 29, .65)); }
-.review-status-accepted circle { fill: var(--accepted); stroke: white; stroke-width: 2; }
-.review-status-edited circle, .review-status-manual circle { fill: var(--review-edit); stroke: white; stroke-width: 2; }
-.review-status-removed circle { fill: var(--removed); stroke: white; stroke-width: 2; }
-.review-status-doubt circle { fill: var(--doubt); stroke: white; stroke-width: 2; }
-.review-status-pending circle { fill: var(--pending-icon); stroke: white; stroke-width: 2; }
-.review-status-waiting circle { fill: #936200; stroke: white; stroke-width: 2; }
-.review-status-adjudication circle { fill: var(--doubt); stroke: white; stroke-width: 2; }
-.review-status-standby circle { fill: #687b72; stroke: white; stroke-width: 2; }
-.review-marker-selected .review-badge circle { stroke: var(--selection); stroke-width: 2.5; }
-.review-marker-active .review-badge circle { stroke-width: 3.5; }
 .review-badge:is(.review-origin-edited,.review-origin-manual) circle { fill: var(--review-edit); stroke: white; stroke-width: 2; }
 .review-badge path { fill: none; stroke: white; stroke-linecap: round; stroke-linejoin: round; stroke-width: 2.4; }
-.review-origin-edited path, .review-status-edited path { fill: white; stroke: white; stroke-width: 1.2; }
+.review-origin-edited path { fill: white; stroke: white; stroke-width: 1.2; }
 .review-mask-selected { pointer-events: all; filter: drop-shadow(0 0 2px #fff) drop-shadow(0 0 2px var(--selection)); }
 .review-mask-active { pointer-events: all; filter: drop-shadow(0 0 2px #fff) drop-shadow(0 0 3px #15221d); }
 .selection-box { filter: drop-shadow(0 0 2px rgba(255, 255, 255, .95)); }

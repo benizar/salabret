@@ -964,14 +964,14 @@ def exercise_mask_metadata(browser: webdriver.Chrome) -> None:
         properties = json.load(response)['properties']
     assert properties['_review_state'] == 'reviewed' and properties['_review_geometry_edited']
     assert review_count('edited') == 1 and review_count('accepted') == 1
-    edited_marker = browser.find_element(By.CSS_SELECTOR, '#map .review-status-edited circle')
+    edited_marker = browser.find_element(By.CSS_SELECTOR, '#map [data-status="edited"] .capture-fish-disc')
     assert edited_marker.value_of_css_property('fill') == 'rgb(0, 114, 178)'
     markers = browser.find_elements(By.CSS_SELECTOR, '#map .review-status-marker')
     active_marker, = (marker for marker in markers if 'review-marker-active' in marker.get_attribute('class'))
     assert int(active_marker.value_of_css_property('z-index')) == max(
         int(marker.value_of_css_property('z-index')) for marker in markers
     )
-    assert active_marker.find_element(By.CSS_SELECTOR, 'circle').value_of_css_property('stroke') == 'rgb(0, 197, 255)'
+    assert active_marker.find_element(By.CSS_SELECTOR, '.capture-status-disc').value_of_css_property('stroke') == 'rgb(0, 197, 255)'
     by_id('geometry-vertices').click()
     browser.find_element(By.CSS_SELECTOR, '.geometry-handle-center').send_keys(Keys.ARROW_RIGHT)
     by_id('accept').click()

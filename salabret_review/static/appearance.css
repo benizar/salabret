@@ -23,7 +23,6 @@
 :root[data-ui-scheme=dark] body {
   --paper:var(--ground); --panel:var(--surface); --ink:CanvasText; --muted:var(--secondary); --line:var(--frame);
   --blue:var(--cool); --deep-blue:var(--cool); --green-dark:var(--cool); --amber:var(--warm); --red:var(--alert);
-  --pending-icon:#929690;
   color:var(--ink); background:var(--paper); font-family:system-ui,sans-serif;
 }
 :root[data-ui-scheme=dark] {
