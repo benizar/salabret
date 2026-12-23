@@ -1248,6 +1248,7 @@ def exercise_mask_metadata(browser: webdriver.Chrome) -> None:
     assert all(properties['_review_geometry_edited'] for properties in changed.values())
     assert (changed['bulk-0']['_review_version'], changed['bulk-0']['_review_state']) == (2, 'pending')
     assert (changed['bulk-1']['_review_version'], changed['bulk-1']['_review_state']) == (3, 'reviewed')
+    by_id('fit-current').click()
     bulk_paths()[0].click()
     wait.until(lambda _: by_id('geometry-handles').is_enabled())
     assert not by_id('save-group-geometry').is_displayed()
