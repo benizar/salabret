@@ -1294,11 +1294,12 @@ import {geometryPresets} from './geometry-presets.js';
     ui["reviewer-name"].disabled = ui["reviewer-add"].disabled =
       ui["reviewer-open"].disabled = busy;
     ui["reviewer-remove"].disabled = busy || !activeReviewer;
-    ui["status-filter"].disabled = busy || mode !== null;
-    ui["model-filter"].disabled = busy || mode !== null;
+    const reviewFiltersDisabled = busy || creating || (editing && Boolean(item));
+    ui["status-filter"].disabled = reviewFiltersDisabled;
+    ui["model-filter"].disabled = reviewFiltersDisabled;
     ui["omit-model"].hidden = proposalTriage || ["all", "none"].includes(ui["model-filter"].value);
     ui["omit-model"].disabled = busy || mode !== null || !pendingForModel().length;
-    ui["grade-filter"].disabled = busy || mode !== null;
+    ui["grade-filter"].disabled = reviewFiltersDisabled;
     [ui["work-tab"], ui["metadata-tab"]].forEach((tab) => {
       tab.disabled = busy || creating;
     });

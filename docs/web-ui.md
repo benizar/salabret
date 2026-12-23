@@ -96,7 +96,7 @@ registra la geometria i l’acceptació en un sol canvi, que també es pot desfe
 en un pas.
 **Desa i accepta** passa directament a editar la captura següent del filtre
 actiu, també després de crear una captura o d’acceptar les peces d’un tall.
-Si no hi ha cap altra captura al filtre, no avança. Amb **Desa**, **Edita**
+Si el filtre queda buit, pots canviar-lo sense eixir d’**Edita**. Amb **Desa**, **Edita**
 continua actiu en la mateixa captura i pots usar **Anterior/Següent** o anar a un ID.
 Desa o restaura el contorn provisional abans de canviar de captura. Torna a
 prémer **Edita** per acabar. Les capes `masks` i `proposal_masks` de l’eixida
