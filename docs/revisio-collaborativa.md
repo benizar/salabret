@@ -11,12 +11,50 @@ calades i capes poden veure els col·laboradors.
 | Mode | Font de veritat | Accés |
 |---|---|---|
 | Individual, web local o Tauri | GeoPackage local | Perfils locals de **Persones** |
+| Pilot privat amb equip reduït | Còpia GeoPackage, amb un únic procés de Revisió | Identitats Tailscale autoritzades per campanya |
 | Equip a la mateixa xarxa o remot | Revisió en PostGIS, amb una única API | Comptes autenticats i membres per campanya |
 | Tasques sense connexió, més endavant | Assignacions emeses pel servidor; retorn de propostes versionades | Paquets GeoPackage de treball, sense fusió directa de fitxers |
 
 Tauri pot empaquetar el client i el servei local per al primer mode o obrir la
 mateixa Revisió remota per al segon. No caldrà instal·lar PostGIS per a la
 revisió individual.
+
+## Connexió remota: mateix servei, accés privat o públic
+
+El pilot proposat és una còpia del resultat de Tarragona, amb un únic
+procés de Revisió que escriu al GeoPackage. El workbench i el servei del
+pilot han d’escoltar en punts d’accés separats. El túnel apunta només al
+del pilot, publicat en loopback a l’amfitrió si el client del túnel hi corre,
+o en una xarxa privada de Compose si els dos serveis hi corren. El pilot
+només munta les dades publicades i les capes d’evidència necessàries. La
+còpia manté els identificadors i la procedència; les respostes de l’API no
+inclouen rutes locals ni credencials de les fonts.
+`make up` i `make review` són els fluxos locals actuals; no constitueixen
+el mode autenticat per a col·laboradors.
+
+| Transport | Accés dels col·laboradors | Identitat de Revisió |
+|---|---|---|
+| [Tailscale Serve](https://tailscale.com/kb/1312/serve), recomanat per al pilot | HTTPS privat; els col·legues necessiten Tailscale i accés al servei segons la política de la tailnet | Mapar la identitat que envia Serve a un compte de Salabret i comprovar-ne els permisos a cada campanya |
+| [OpenTunnel d’Anomaly](https://github.com/anomalyco/opentunnel) o [Tailscale Funnel](https://tailscale.com/kb/1223/funnel) | URL pública, sense client Tailscale | Sessió de Salabret amb OIDC i autorització per campanya abans d’obrir l’URL |
+
+Serve elimina les capçaleres d’identitat rebudes del navegador i les
+substituïx per les de la tailnet. Acceptar-les només en el punt d’accés
+connectat a Serve, sense accés directe per als col·laboradors, i vincular
+`Tailscale-User-Login` a un compte intern autoritzat. Si falta la identitat
+o el compte està revocat, denegar la petició. Funnel no aporta aquestes
+capçaleres.
+[OpenTunnel](https://github.com/anomalyco/opentunnel/blob/dev/docs/trust-boundary.md),
+el transport que usa també [OpenCode](https://opencode.ai/docs/cli/web),
+no aporta un compte de revisor. El servidor de Salabret no ha de donar
+privilegis basant-se en l’URL, `Host`, les capçaleres del navegador ni el
+fet que la connexió del túnel arribe des de loopback.
+
+Un túnel des de l’ordinador de l’operador deixa de servir quan aquest
+s’apaga. En traslladar la Revisió a un [Droplet](https://docs.digitalocean.com/products/droplets/),
+es pot mantindre Serve per a l’accés privat o posar-hi un domini HTTPS amb
+OIDC per a l’accés des del navegador. La base de dades queda a una xarxa
+privada en tots dos casos. Allotjar només el relé al Droplet no traslladaria
+la Revisió ni li donaria disponibilitat pròpia.
 
 ## Capes d’arquitectura
 
@@ -38,11 +76,12 @@ revisió individual.
 
 ## Identitat i revisions
 
-Els noms que ara es poden triar i els àlies com **Furtiu** són perfils locals,
-no una autenticació remota. En mode servidor, vincular cada persona a un
-identificador estable d’un proveïdor OIDC; el servidor resol l’actor a partir
-de la sessió i comprova la pertinença a la campanya i l’assignació. El nom
-visible es pot canviar sense alterar l’autoria històrica.
+Els noms que ara es poden triar i els àlies com **Furtiu** són perfils locals.
+En mode servidor, les decisions fan referència a un compte intern. En
+afegir OIDC, es vincula el compte a l’identificador estable del proveïdor
+(`iss`, `sub`). El servidor resol l’actor a partir de la identitat autenticada
+i comprova la pertinença a la campanya i l’assignació. Canviar el nom visible
+o passar de Serve a OIDC conserva l’autoria històrica.
 
 Separar els rols d’administració/publicació, revisió i adjudicació.
 Oferir una cua repartida per lots o calades i reutilitzar la revisió
@@ -56,17 +95,10 @@ i si la ronda ja ha estat resolta.
 
 ## Fases de lliurament
 
-1. **Frontera i pilot privat.** Crear un servei exposable només de Revisió amb
-   Docker Compose i entrades Make, amb una còpia de prova de Tarragona i una
-   única instància propietària del GeoPackage. Provar dues identitats i una
-   adjudicació amb [Tailscale Serve](https://tailscale.com/kb/1312/serve)
-   dins de la tailnet. Per al pilot es poden mapar les identitats de Serve a
-   comptes de Salabret si el servei només rep trànsit del proxy de confiança.
-   Si cal accés sense client Tailscale, [Funnel](https://tailscale.com/kb/1223/funnel)
-   i [OpenTunnel](https://github.com/anomalyco/opentunnel) són alternatives
-   de transport accessibles des d’Internet. Cap de les dues autentica per
-   si sola els revisors de Salabret: activar la sessió OIDC i l’autorització
-   abans d’exposar-les.
+1. **Frontera i pilot privat.** Crear el mode de Revisió amb Docker Compose
+   i objectius Make. Verificar primer en local que el servei només exposa
+   rutes de Revisió i les dades publicades. Després, validar dues identitats,
+   una revocació d’accés i una adjudicació amb la còpia de Tarragona.
 2. **PostGIS i importació.** Afegir serveis de Revisió, migracions i PostGIS al
    Compose del mode servidor. Importar des d’una còpia coherent del GeoPackage
    i comprovar IDs, geometries, versions, assignacions, propostes i recompte
@@ -86,4 +118,6 @@ i si la ronda ja ha estat resolta.
 El pilot es considera complet quan dos revisors poden treballar alhora, les
 propostes i els vots independents mantenen la privadesa, un lot obsolet no
 sobreescriu canvis, les rutes locals són inaccessibles al compte col·laborador
-i una restauració recupera les mateixes captures, cues i auditories.
+i una restauració recupera les mateixes captures, cues i auditories. Abans
+d’ampliar l’equip, comprovar també l’aïllament entre campanyes i que després
+de revocar un compte es deneguen tant les lectures com les escriptures.
