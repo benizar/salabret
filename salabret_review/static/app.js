@@ -49,7 +49,7 @@ import {geometryPresets} from './geometry-presets.js';
     "busy-label", "doubt", "doubt-dialog", "doubt-note", "doubt-description",
     "multi-select", "box-select", "selection-count",
     "remove-action", "remove-form", "remove-target", "remove-other-toggle",
-    "remove-other-field", "remove-other-text", "remove-error", "remove-cancel",
+    "remove-other-field", "remove-other-text", "remove-error", "remove-confirm", "remove-cancel",
     "omit-model", "omit-model-dialog", "omit-model-description",
     "geometry-action", "geometry-tools", "manual-tools", "simplify-target", "vertex-limit", "vertex-slider",
     "vertex-minimum", "save-geometry", "accept-geometry", "undo-geometry", "restore-geometry", "save-group-geometry",
@@ -89,6 +89,8 @@ import {geometryPresets} from './geometry-presets.js';
   });
   let collectionLayer = null;
   let overviewCollectionLayer = null;
+  let overviewOriginals = null;
+  let originalsRequest = null;
   let loadedCollectionId;
   let splitViewEnabled = false;
   let overviewZoomOffset = Math.log2(Number(ui["overview-scale"].value));
@@ -474,26 +476,38 @@ import {geometryPresets} from './geometry-presets.js';
     return true;
   }
 
+  function referenceCapture(feature) {
+    const captures = feature.properties.captures;
+    return captures.find(item => itemId(item) === itemId(current()))
+      ?? captures.find(item => selectedItemIds.has(itemId(item)))
+      ?? captures[0];
+  }
+
+  function referenceStyle(feature) {
+    const item = referenceCapture(feature);
+    const selected = selectedItemIds.has(itemId(item));
+    return {...reviewItemStyle(item), weight: selected ? 3 : 1.5, fillOpacity: selected ? 0 : 0.10};
+  }
+
   function rebuildOverviewCollectionLayer() {
     if (overviewCollectionLayer) overviewMap.removeLayer(overviewCollectionLayer);
+    overviewCollectionLayer = null;
+    if (!splitViewEnabled || !overviewOriginals) return;
+    const visible = new Map(items.map(item => [itemId(item), item]));
+    const features = overviewOriginals.flatMap(original => {
+      const captures = original.properties.review_item_ids.map(id => visible.get(id)).filter(Boolean);
+      return captures.length ? [{...original, properties: {captures}}] : [];
+    });
     overviewCollectionLayer = L.geoJSON(
-      { type: "FeatureCollection", features: items },
+      { type: "FeatureCollection", features },
       {
-        style: (feature) => {
-          const style = reviewItemStyle(feature);
-          return {
-            ...style,
-            weight: selectedItemIds.has(itemId(feature)) ? 3 : 1.5,
-            fillOpacity: selectedItemIds.has(itemId(feature)) ? 0 : 0.10,
-          };
-        },
+        style: referenceStyle,
+        pmIgnore: true,
         onEachFeature: (feature, layer) => {
           layer.on("click", (event) => {
             L.DomEvent.stopPropagation(event);
             if (!canChangeSelection()) return;
-            const index = items.findIndex(
-              (item) => itemId(item) === itemId(feature),
-            );
+            const index = items.indexOf(referenceCapture(feature));
             if (index >= 0 && selectItem(index, {additive: additiveSelection(event.originalEvent)})) {
               map.panTo(layer.getBounds().getCenter(), { animate: false });
             }
@@ -503,6 +517,24 @@ import {geometryPresets} from './geometry-presets.js';
     );
     if (map.hasLayer(reviewDisplayGroup)) {
       overviewCollectionLayer.addTo(overviewMap);
+    }
+  }
+
+  async function loadOverviewOriginals() {
+    if (!splitViewEnabled || overviewOriginals || originalsRequest || !collectionId()) return;
+    const requestUrl = workspaceApi(`/collections/${encodeURIComponent(collectionId())}/original-geometries`);
+    const loading = request(requestUrl, {cache: "no-store"});
+    originalsRequest = loading;
+    try {
+      const {features} = await loading;
+      if (originalsRequest !== loading) return;
+      overviewOriginals = features;
+      rebuildOverviewCollectionLayer();
+      focusCurrentLayer();
+    } catch (error) {
+      if (originalsRequest === loading) setMessage(error.message);
+    } finally {
+      if (originalsRequest === loading) originalsRequest = null;
     }
   }
 
@@ -566,14 +598,7 @@ import {geometryPresets} from './geometry-presets.js';
     itemLayer = null;
     if (!collectionLayer) return;
     collectionLayer.setStyle(reviewItemStyle);
-    overviewCollectionLayer?.setStyle((feature) => {
-      const style = reviewItemStyle(feature);
-      return {
-        ...style,
-        weight: selectedItemIds.has(itemId(feature)) ? 3 : 1.5,
-        fillOpacity: selectedItemIds.has(itemId(feature)) ? 0 : 0.10,
-      };
-    });
+    overviewCollectionLayer?.setStyle(referenceStyle);
     const activeId = itemId(current());
     const outsideCaptureScope = id => layerScope === "capture" && id !== activeId && !selectedItemIds.has(id);
     const selectedLayers = [];
@@ -593,9 +618,18 @@ import {geometryPresets} from './geometry-presets.js';
     if (itemLayer) {
       itemLayer.bringToFront();
     }
+    let activeReference = null;
     overviewCollectionLayer?.eachLayer(layer => {
-      layer.getElement()?.classList.toggle("review-out-of-scope", outsideCaptureScope(itemId(layer.feature)));
+      const id = itemId(referenceCapture(layer.feature));
+      const selected = selectedItemIds.has(id);
+      const active = selected && id === activeId;
+      layer.getElement()?.classList.toggle("review-mask-selected", selected);
+      layer.getElement()?.classList.toggle("review-mask-active", active);
+      layer.getElement()?.classList.toggle("review-out-of-scope", outsideCaptureScope(id));
+      if (selected) layer.bringToFront();
+      if (active) activeReference = layer;
     });
+    activeReference?.bringToFront();
     reviewStatusLayer.eachLayer(marker => {
       const id = marker.options.reviewItemId;
       const selected = selectedItemIds.has(id);
@@ -938,6 +972,9 @@ import {geometryPresets} from './geometry-presets.js';
   }
 
   map.on("moveend", syncComparisonFromDetail);
+  overviewMap.on("dragend", () => {
+    if (splitViewEnabled) map.panTo(overviewMap.getCenter(), {animate: false});
+  });
 
   function describeImagery(descriptor) {
     const layers = descriptor?.layers || descriptor?.layer;
@@ -1273,6 +1310,8 @@ import {geometryPresets} from './geometry-presets.js';
     [ui.accept, ui.remove].forEach((button) => {
       button.disabled = assignmentDisabled;
     });
+    ui["remove-confirm"].disabled = assignmentDisabled;
+    ui["remove-cancel"].disabled = busy;
     if (!busy && removeTargets.length && (assignmentDisabled || !sameRemovalSelection())) {
       if (ui["remove-action"].contains(document.activeElement)) ui["actions-tab"].focus();
       if (editing) openGeometryPanel(ui.edit);
@@ -1414,6 +1453,7 @@ import {geometryPresets} from './geometry-presets.js';
     const loadingCollectionId = collectionId();
     loadedCollectionId = undefined;
     undoTarget = [];
+    overviewOriginals = originalsRequest = null;
     updateButtons();
     setMessage();
     if (managedReview() && !activeReviewer) {
@@ -1449,6 +1489,7 @@ import {geometryPresets} from './geometry-presets.js';
       historyReady = false;
     }
     rebuildCollectionLayer();
+    loadOverviewOriginals();
     await render({ fitRoi, moveMap });
     loadedCollectionId = loadingCollectionId;
     updateButtons();
@@ -1856,6 +1897,8 @@ import {geometryPresets} from './geometry-presets.js';
     splitViewEnabled = !splitViewEnabled;
     mapShell.classList.toggle("split-view", splitViewEnabled);
     contextPanel.hidden = !splitViewEnabled;
+    rebuildOverviewCollectionLayer();
+    loadOverviewOriginals();
     layoutMapSplit();
     window.requestAnimationFrame(() => {
       const keepHistory = historyReady;
@@ -1908,6 +1951,7 @@ import {geometryPresets} from './geometry-presets.js';
       : `${targets.length} captures seleccionades`;
     actions.open(ui["remove-action"], ui.remove, {
       focus: ui["remove-form"].querySelector('input[name="removal-reason"]:checked'),
+      onEscape: () => busy,
       onClose(explicit) {
         removeTargets = [];
         if (explicit && mode === "edit") openGeometryPanel(ui.edit);
@@ -1925,6 +1969,14 @@ import {geometryPresets} from './geometry-presets.js';
   });
   ui["remove-cancel"].addEventListener("click", () => {
     actions.close();
+  });
+  ui["remove-form"].addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" || event.defaultPrevented || event.isComposing
+        || event.ctrlKey || event.metaKey || event.altKey || event.target.closest("button")) return;
+    event.preventDefault();
+    if (!event.repeat && !ui["remove-confirm"].disabled) {
+      ui["remove-form"].requestSubmit(ui["remove-confirm"]);
+    }
   });
   ui["remove-form"].addEventListener("submit", (event) => {
     event.preventDefault();
@@ -2787,11 +2839,6 @@ import {geometryPresets} from './geometry-presets.js';
 
   document.addEventListener("keydown", (event) => {
     if (event.defaultPrevented || document.querySelector('dialog[open]')) return;
-    if (event.key === "Escape" && removeTargets.length && !ui["actions-panel"].hidden) {
-      event.preventDefault();
-      actions.close();
-      return;
-    }
     if (event.key === "Escape" && mode !== null && !busy) {
       event.preventDefault();
       if (!cancelDrawing()) cancelGeometry();

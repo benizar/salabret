@@ -391,6 +391,15 @@ def exercise(browser: webdriver.Chrome) -> None:
     wait.until(lambda _: matching_tiles('earlier'))
     dates.select_by_visible_text('WMS d’un any posterior')
     wait.until(lambda _: matching_tiles('later'))
+    assert overview.value_of_css_property('cursor') == 'grab'
+    detail_pane = by_id('map').find_element(By.CSS_SELECTOR, '.leaflet-map-pane')
+    before_pan = detail_pane.value_of_css_property('transform')
+    drag = ActionChains(browser).move_to_element(overview).click_and_hold().move_by_offset(-48, 24)
+    drag.perform()
+    assert overview.value_of_css_property('cursor') == 'grabbing'
+    drag.release().perform()
+    wait.until(lambda _: detail_pane.value_of_css_property('transform') != before_pan
+               and matching_tiles('later'))
     responsive_actions()
     by_id('split-view').click()
     wait.until(lambda _: not by_id('detail-date-tag').is_displayed())
@@ -615,12 +624,21 @@ def exercise_mask_metadata(browser: webdriver.Chrome) -> None:
     assert not by_id('reviewer-dialog').is_displayed()
     by_id('remove').click()
     assert by_id('actions-tab').get_attribute('aria-selected') == 'true'
-    assert 'segmentació incorrecta' in by_id('remove-action').text
-    assert 'una ombra' in by_id('remove-action').text
+    discard_text = by_id('remove-action').text
+    assert all(label in discard_text for label in ('Captura contaminada', 'Captura incompleta',
+                                                   'Digitalització inviable', 'Dubte'))
+    assert 'panells' not in discard_text and 'Captura poc clara' not in discard_text
+    assert by_id('remove-confirm').text == 'Confirma el descart'
+    assert by_id('remove-confirm').value_of_css_property('background-color') != (
+        by_id('remove-cancel').value_of_css_property('background-color')
+    )
     reason = lambda key: by_id('remove-action').find_element(By.CSS_SELECTOR, f'input[value="{key}"]')
-    assert reason('incorrect_segmentation').is_selected()
+    assert reason('contaminated_capture').is_selected()
     reason('false_positive').click()
-    assert reason('false_positive').is_selected() and not reason('incorrect_segmentation').is_selected()
+    assert reason('false_positive').is_selected() and not reason('contaminated_capture').is_selected()
+    reason('other').click()
+    by_id('remove-other-text').send_keys(Keys.ENTER)
+    assert by_id('remove-error').text == 'Descriu l’altre motiu.'
     for width in (1024, 390):
         browser.set_window_size(width, 820)
         assert browser.execute_script("""
@@ -630,7 +648,7 @@ def exercise_mask_metadata(browser: webdriver.Chrome) -> None:
                 (map.right <= inspector.left || map.bottom <= inspector.top);
         """)
     browser.set_window_size(1024, 600)
-    by_id('remove-cancel').click()
+    by_id('remove-other-text').send_keys(Keys.ESCAPE)
     assert not by_id('remove-action').is_displayed()
     by_id('remove').click()
     by_id('work-tab').click()
@@ -838,6 +856,10 @@ def exercise_mask_metadata(browser: webdriver.Chrome) -> None:
     wait.until(lambda _: not by_id('message').text)
     assert by_id('undo-geometry').is_enabled()
     by_id('geometry-title').send_keys('d')
+    wait.until(lambda _: by_id('doubt-dialog').is_displayed())
+    browser.switch_to.active_element.send_keys(Keys.ESCAPE)
+    assert not by_id('doubt-dialog').is_displayed() and by_id('undo-geometry').is_enabled()
+    by_id('geometry-title').send_keys('d')
     by_id('doubt-dialog').find_element(By.CSS_SELECTOR, '[value=documentation]').click()
     wait.until(lambda _: current_capture() == 'accepted' and by_id('undo').is_enabled())
     item_url = f'{project_url}/api/workspaces/{workspace}/collections/masks/items/mask-with-evidence'
@@ -851,15 +873,16 @@ def exercise_mask_metadata(browser: webdriver.Chrome) -> None:
     edited_path = active_path()
     by_id('geometry-title').send_keys(Keys.DELETE)
     wait.until(lambda _: by_id('remove-action').is_displayed())
-    by_id('remove-cancel').click()
+    browser.switch_to.active_element.send_keys(Keys.ESCAPE)
     assert by_id('geometry-tools').is_displayed() and active_path() == edited_path
     by_id('remove').click()
     wait.until(lambda _: by_id('remove-action').is_displayed())
-    by_id('remove-confirm').click()
+    reason('contaminated_capture').send_keys(Keys.ENTER)
     wait.until(lambda _: current_capture() == 'accepted' and by_id('undo').is_enabled())
     with urlopen(item_url) as response:
         properties = json.load(response)['properties']
     assert properties['_review_geometry_edited'] and properties['_review_decision'] == 'remove'
+    assert properties['_review_removal_reason'] == 'contaminated_capture'
     assert by_id('geometry-tools').is_displayed()
     by_id('undo').click()
     wait.until(lambda _: current_capture() == 'mask-with-evidence' and by_id('edit').is_enabled())
@@ -1200,12 +1223,24 @@ def exercise_mask_metadata(browser: webdriver.Chrome) -> None:
     begin_multi()
     by_id('undo-geometry').click()
     assert sorted(path.get_dom_attribute('d') for path in bulk_paths()) == before
+    by_id('split-view').click()
+    Select(by_id('comparison-mode')).select_by_value('temporal')
+
+    def widths(map_id: str) -> list[int]:
+        return sorted(round(path.rect['width']) for path in browser.find_elements(
+            By.CSS_SELECTOR, f'#{map_id} path.review-mask',
+        ))
+
+    wait.until(lambda _: len(widths('overview-map')) == 2 and widths('overview-map') == widths('map'))
+    reference_widths = widths('overview-map')
     shape_buttons()['rectangle'].click()
     wait.until(lambda _: by_id('save-group-geometry').is_enabled())
     assert by_id('review-save').text == 'Desa l’esborrany'
     by_id('multi-select').click()
     by_id('save-group-geometry').click()
     wait.until(lambda _: 'Geometries desades' in by_id('geometry-feedback').text)
+    assert widths('overview-map') == reference_widths
+    assert all(edited > original for edited, original in zip(widths('map'), reference_widths))
     assert 'capes SIG pendents' in by_id('review-save-status').text
     with urlopen(items_url) as response:
         changed = {item['id']: item['properties'] for item in json.load(response)['features']
@@ -1216,6 +1251,8 @@ def exercise_mask_metadata(browser: webdriver.Chrome) -> None:
     bulk_paths()[0].click()
     wait.until(lambda _: by_id('geometry-handles').is_enabled())
     assert not by_id('save-group-geometry').is_displayed()
+    assert browser.find_element(By.CSS_SELECTOR, '#map .geometry-handle-center').is_displayed()
+    assert not browser.find_elements(By.CSS_SELECTOR, '#overview-map .geometry-handle-center')
     saved_path = active_path()
     browser.find_element(By.CSS_SELECTOR, '.geometry-handle-center').send_keys(Keys.ARROW_RIGHT)
     wait.until(lambda _: active_path() != saved_path and by_id('undo-geometry').is_enabled())

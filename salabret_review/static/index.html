@@ -35,8 +35,9 @@
   <main>
     <section class="map-shell">
       <div id="review-context" hidden>
-        <div id="overview-map" aria-label="Mapa auxiliar de comparació"></div>
+        <div id="overview-map" aria-label="Mapa de comparació amb les màscares originals"></div>
         <div class="comparison-controls">
+          <span>Màscares originals</span>
           <label>
             Compara
             <select id="comparison-mode" aria-label="Mode de vista partida">
@@ -60,7 +61,7 @@
         </div>
       </div>
       <div class="review-detail">
-      <div id="map" aria-label="Mapa de revisió d’instal·lacions"></div>
+      <div id="map" aria-label="Mapa de revisió de captures"></div>
       <span id="detail-date-tag" class="review-date-tag" hidden></span>
       <div class="map-notices">
         <span id="review-imagery-status" role="status"></span>
@@ -278,21 +279,22 @@
             <p id="remove-target" class="action-hint"></p>
             <fieldset class="remove-reasons">
               <legend class="action-sr-only">Tria el motiu del descart</legend>
-              <label><input type="radio" name="removal-reason" value="incorrect_segmentation" checked><span><b>Contorn incorrecte</b> <small>(segmentació incorrecta)</small><span class="reason-example">Hi ha panells, però la màscara agafa mitja teulada o ajunta dos grups.</span></span></label>
-              <label><input type="radio" name="removal-reason" value="false_positive"><span><b>Captura aparent</b> <small>(fals positiu)</small><span class="reason-example">No hi ha panells: el model hi ha confós una ombra, una claraboia o un altre element.</span></span></label>
-              <label><input type="radio" name="removal-reason" value="partial_installation"><span><b>Captura incompleta</b> <small>(màscara incompleta)</small><span class="reason-example">Hi ha més panells del mateix grup, per exemple més enllà de la vora d’un xip.</span></span></label>
-              <label><input type="radio" name="removal-reason" value="valid_alternative"><span><b>Alternativa vàlida</b><span class="reason-example">El contorn és acceptable i ja n’has triat un altre.</span></span></label>
-              <label><input type="radio" name="removal-reason" value="occluded_or_unclear"><span><b>Captura poc clara</b><span class="reason-example">La vegetació o la falta de detall impedeixen confirmar-la.</span></span></label>
+              <label><input type="radio" name="removal-reason" value="contaminated_capture" checked><span><b>Captura contaminada</b><span class="reason-example">És allò que busquem, però els errors del contorn fan més fàcil refer-lo de zero que corregir-lo.</span></span></label>
+              <label><input type="radio" name="removal-reason" value="false_positive"><span><b>Fals positiu</b><span class="reason-example">La captura correspon a un element diferent d’allò que busquem.</span></span></label>
+              <label><input type="radio" name="removal-reason" value="incomplete_capture"><span><b>Captura incompleta</b><span class="reason-example">Només recull una part d’allò que busquem i triem una altra captura més completa.</span></span></label>
+              <label><input type="radio" name="removal-reason" value="valid_alternative"><span><b>Alternativa vàlida</b><span class="reason-example">El contorn és aprofitable i ja n’hem triat un altre per al mateix element.</span></span></label>
+              <label><input type="radio" name="removal-reason" value="digitization_infeasible"><span><b>Digitalització inviable</b><span class="reason-example">L’ocultació, la qualitat de l’ortofoto o altres obstacles impedeixen obtindre una màscara fiable, tant automàticament com a mà.</span></span></label>
               <label><input id="remove-other-toggle" type="radio" name="removal-reason" value="other"><span><b>Altre motiu</b></span></label>
             </fieldset>
+            <p class="action-hint">Si encara cal verificar què mostra la captura, marca-la com a <strong>Dubte</strong>.</p>
             <label id="remove-other-field" class="action-field" hidden>
               Descriu el motiu
               <input id="remove-other-text" type="text" autocomplete="off" disabled>
             </label>
             <p id="remove-error" class="action-error" role="alert"></p>
             <div class="action-buttons-inline">
-              <button id="remove-confirm" class="action-danger" type="submit">Descarta</button>
-              <button id="remove-cancel" type="button">Cancel·la</button>
+              <button id="remove-confirm" class="action-danger" type="submit" title="Confirma el descart (Retorn)" aria-keyshortcuts="Enter">Confirma el descart</button>
+              <button id="remove-cancel" type="button" title="Cancel·la el descart (Esc)" aria-keyshortcuts="Escape">Cancel·la</button>
             </div>
           </form>
         </section>

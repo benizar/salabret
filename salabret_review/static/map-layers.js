@@ -62,7 +62,7 @@ export function createReviewMap(L) {
   }).setView([20, 0], 2);
   const overviewMap = L.map("overview-map", {
     zoomControl: false,
-    dragging: false,
+    inertia: false,
     scrollWheelZoom: false,
     doubleClickZoom: false,
     touchZoom: false,
@@ -153,8 +153,8 @@ export function createReviewMap(L) {
       ["key-proposal", "Totes les màscares de proposta", evidenceGroups.proposal_masks],
       ["key-consensus", "Caixes de consens", evidenceGroups.consensus],
       ["key-mask", "Màscares finals", evidenceGroups.masks],
-      ["key-sample", "Instal·lacions de la mostra", evidenceGroups.sample_installations],
-      ["key-installation", "Instal·lacions originals", evidenceGroups.installations],
+      ["key-sample", "Candidats de la mostra", evidenceGroups.sample_installations],
+      ["key-installation", "Candidats de l’eixida", evidenceGroups.installations],
     ]],
   ];
   // Use Leaflet's collapsible control; the child checkboxes retain their choices

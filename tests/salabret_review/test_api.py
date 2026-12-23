@@ -269,6 +269,9 @@ def test_geometry_only_batch_keeps_decisions_and_follow_up(client: TestClient) -
     assert doubt["properties"]["_review_state"] == "pending"
     assert doubt["properties"]["review_follow_up"] == "fieldwork"
     assert doubt["properties"]["review_follow_up_note"] == "Comprova la coberta"
+    originals = client.get(collection + "/original-geometries").json()["features"]
+    assert [feature["id"] for feature in originals] == ["a", "b", "c"]
+    assert all(shape(feature["geometry"]).equals(before) for feature in originals)
 
 
 def test_shape_rotation_symmetry_and_pixel_buffer_are_previews(client: TestClient) -> None:
@@ -391,6 +394,9 @@ def test_split_capture_preview_save_and_undo(client: TestClient) -> None:
     assert shape(primary["geometry"]).area > shape(part["geometry"]).area
     assert shape(primary["geometry"]).union(shape(part["geometry"])).equals(source)
     assert shape(primary["geometry"]).intersection(shape(part["geometry"])).area == 0
+    reference, = client.get(collection + "/original-geometries").json()["features"]
+    assert reference["id"] == "original" and shape(reference["geometry"]).equals(source)
+    assert reference["properties"] == {"review_item_ids": ["original", part["id"]]}
     restored = client.post(collection + "/items/batch/undo", json={
         "items": [{"item_id": "original", "version": 2}],
     })
@@ -420,6 +426,12 @@ def test_split_capture_preview_save_and_undo(client: TestClient) -> None:
     assert restored_multiple.status_code == 200
     assert shape(client.get(collection + "/items/original").json()["geometry"]).equals(source)
     assert len(client.get(collection + "/export.geojson").json()["features"]) == 1
+    assert client.post(collection + "/items/manual", json={
+        "geometry": geometry, "crs": "EPSG:4326",
+    }).status_code == 201
+    assert [feature["id"] for feature in client.get(
+        collection + "/original-geometries",
+    ).json()["features"]] == ["original"]
 
 
 def test_magic_shape_uses_the_editable_catalog(
@@ -1003,7 +1015,9 @@ def test_remove_manual_create_export_and_static_ui(client: TestClient) -> None:
     assert 'id="remove-dialog"' not in index.text
     assert 'value="duplicate"' not in index.text and 'value="outside_area_of_interest"' not in index.text
     assert 'value="false_positive"' in index.text
-    assert 'type="radio" name="removal-reason" value="incorrect_segmentation" checked' in index.text
+    assert 'type="radio" name="removal-reason" value="contaminated_capture" checked' in index.text
+    assert 'value="incomplete_capture"' in index.text and 'value="digitization_infeasible"' in index.text
+    assert 'value="occluded_or_unclear"' not in index.text
     assert 'value="other"' in index.text
     assert 'id="multi-select"' in index.text
     assert 'id="box-select"' in index.text

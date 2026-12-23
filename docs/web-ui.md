@@ -28,11 +28,16 @@ l’ortofoto local de la campanya. El servidor només llig la finestra visible i
 amples, cal acostar-se o triar un WMS de referència. El fons del visor no modifica la font
 d’inferència ni l’ortofoto registrada al resultat.
 
-En vista partida, el detall queda a la dreta, amb els controls de revisió i la llegenda.
+En vista partida, el detall editable queda a la dreta, amb els controls de
+revisió i els tiradors. L’esquerra mostra els contorns originals importats,
+també després de desar o acceptar una edició. Si es parteix una captura,
+les peces comparteixen el mateix contorn original a l’esquerra. Les captures
+creades durant la revisió només apareixen a la dreta.
 Arrossega el separador central o ajusta’l amb les fletxes esquerra i dreta quan té el focus.
 El navegador recorda l’amplada; un doble clic al separador recupera la proporció inicial.
-El context segueix el centre i el zoom del detall. El selector **Context** dins del
-mapa fixa l’escala relativa: a 4× es mostra quatre vegades més terreny per píxel.
+Pots arrossegar qualsevol dels dos mapes; quan acabes el desplaçament,
+tots dos mostren el mateix centre. El selector **Context** fixa l’escala
+relativa: a 4× es mostra quatre vegades més terreny per píxel.
 
 En la vista partida, tria **Escala** o **Temps** al mapa auxiliar. Amb **Escala**,
 el mapa auxiliar mostra més context amb el factor seleccionat. Amb **Temps**,
@@ -54,10 +59,13 @@ obert un GeoPackage independent, es mostra la fitxa registrada en mode de consul
 Per seleccionar diverses màscares, mantín **Ctrl** (o **⌘** al Mac) i fes clic en
 cadascuna. Per seleccionar-ne una zona, mantín **Maj** i arrossega. També pots activar
 els botons corresponents i fer els gestos sense mantindre les tecles.
-**Descarta** obri la pestanya **Accions** i deixa la captura (màscara) visible al
-mapa. **Contorn incorrecte** (segmentació incorrecta) és l’opció inicial.
-**Captura incompleta** indica que falten parts de l’objecte; **Captura aparent**
-(fals positiu), que s’ha confós amb una ombra, una claraboia o un altre element.
+**Descarta** obri la pestanya **Accions** i deixa la captura visible al
+mapa. **Captura contaminada** és l’opció inicial: els errors del contorn
+fan més fàcil refer-lo de zero que corregir-lo. **Captura incompleta** indica
+que ja hem triat una altra captura més completa. **Digitalització inviable**
+indica que no es pot traçar una màscara fiable a partir de la imatge. Usa
+**Dubte** si encara cal verificar-la. Dins del formulari, **Retorn** confirma
+el descart amb el motiu triat; **Esc** tanca el menú sense decidir res.
 Per deixar de veure altres models durant la revisió, usa **Filtra per model de màscara**.
 Canviar la selecció cancel·la el descart que estaves preparant.
 

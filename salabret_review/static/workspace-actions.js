@@ -25,7 +25,7 @@ export function workspaceActions() {
   document.addEventListener('keydown', event => {
     if (event.key !== 'Escape' || event.defaultPrevented || !active
         || document.querySelector('dialog[open]')) return;
-    if (root.hidden || !root.contains(event.target) && event.target !== active.trigger) return;
+    if (root.hidden) return;
     event.preventDefault();
     if (!active.onEscape?.()) close();
   });

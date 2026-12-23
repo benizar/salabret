@@ -7,7 +7,9 @@ import sqlite3
 import uuid
 from typing import Any, Sequence
 import fiona
+from shapely import from_wkb
 from shapely.geometry import mapping
+from shapely.geometry.base import BaseGeometry
 from ..models import AuditEvent, Collection, ReviewItem, ReviewVersion
 
 from .base import ItemNotFoundError, ReviewRepositoryError, VersionConflictError, _now
@@ -542,6 +544,42 @@ class ItemStore(ReviewDatabase):
         with self._connection() as connection:
             rows = connection.execute(query, parameters).fetchall()
         return [self._version(row) for row in rows]
+
+    def list_original_geometries(
+        self, collection_id: str,
+    ) -> list[tuple[str, BaseGeometry, list[str]]]:
+        """Return imported contours once, with the IDs of their split descendants."""
+        with self._connection() as connection:
+            rows = connection.execute(
+                """
+                SELECT item_id, action,
+                       CASE WHEN action = 'imported' THEN geometry_wkb END AS geometry,
+                       CASE WHEN action = 'geometry_split_part'
+                            THEN json_extract(properties_json, '$.split_from_item_id')
+                       END AS parent
+                FROM gr_item_versions
+                WHERE collection_id = ? AND version = 1
+                  AND action IN ('imported', 'geometry_split_part')
+                ORDER BY item_id
+                """,
+                (collection_id,),
+            ).fetchall()
+        originals = {
+            row["item_id"]: (from_wkb(row["geometry"]), [row["item_id"]])
+            for row in rows if row["action"] == "imported"
+        }
+        parents = {row["item_id"]: row["parent"] for row in rows if row["parent"]}
+        for item_id, parent in parents.items():
+            visited = {item_id}
+            while parent in parents and parent not in visited:
+                visited.add(parent)
+                parent = parents[parent]
+            if parent in originals:
+                originals[parent][1].append(item_id)
+        return [
+            (item_id, geometry, related)
+            for item_id, (geometry, related) in originals.items()
+        ]
 
     def list_audit_events(
         self,

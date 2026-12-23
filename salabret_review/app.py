@@ -501,6 +501,11 @@ def _create_application(
             content=service.feature_collection(collection_id, items)
         )
 
+    @app.get("/api/collections/{collection_id}/original-geometries")
+    def original_geometries(collection_id: str) -> dict[str, Any]:
+        """Return read-only comparison contours without review decisions."""
+        return service.original_feature_collection(collection_id)
+
     @app.get("/api/collections/{collection_id}/items/{item_id}")
     def get_item(collection_id: str, item_id: str) -> dict[str, Any]:
         item = repository.get_item(collection_id, item_id)

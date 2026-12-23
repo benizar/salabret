@@ -996,6 +996,32 @@ class ReviewService:
             working_crs=collection.working_crs,
         )
 
+    def original_feature_collection(self, collection_id: str) -> dict[str, Any]:
+        """Serialize the immutable reference contours for the comparison map."""
+        collection = self.repository.get_collection(collection_id)
+        source = _crs(collection.working_crs)
+        target = CRS.from_epsg(4326)
+        transformer = None if source.equals(target) else Transformer.from_crs(
+            source, target, always_xy=True,
+        )
+        return {
+            "type": "FeatureCollection",
+            "features": [
+                {
+                    "type": "Feature",
+                    "id": item_id,
+                    "geometry": mapping(
+                        geometry if transformer is None
+                        else transform_geometry(transformer.transform, geometry)
+                    ),
+                    "properties": {"review_item_ids": related},
+                }
+                for item_id, geometry, related in self.repository.list_original_geometries(
+                    collection_id,
+                )
+            ],
+        }
+
     def export_feature_collection(
         self,
         collection_id: str,
