@@ -66,6 +66,7 @@ conservant les parts i els forats. Comença al nombre real de vèrtexs i, quan
 tries una forma, mostra el recompte de la plantilla sense perdre el contorn
 de referència que pots tornar a simplificar amb el lliscador. En revisió
 individual, el mateix grup conté l’eina **Parteix la captura**.
+El mínim apareix a l’esquerra del lliscador; a la dreta pots escriure el valor exacte.
 En **Autoformes**, cada icona de les **Formes predefinides** previsualitza la seua
 plantilla i **Forma màgica** tria la que millor encaixa. **Rectangle** usa el
 rectangle orientat més menut que cobreix tot el contorn. La **Forma en L**
@@ -83,8 +84,8 @@ resultat es pot simplificar amb el mateix lliscador.
 **Transformacions** conté les simetries i els tiradors de **Reescala** i
 **Gira**. Prem **Vèrtexs** per mostrar o ocultar els punts editables.
 En crear o editar, **Desfés el canvi** (`Ctrl+Z`, `⌘Z` al Mac) recupera
-la previsualització anterior. **Torna a la forma original**, amb la doble
-fletxa, restaura directament el contorn de partida. Fora de l’edició,
+la previsualització anterior. **Torna a la forma original** (`Ctrl+Maj+Z`,
+`⌘⇧Z` al Mac) restaura directament el contorn de partida. Fora de l’edició,
 `Ctrl+Z` desfà l’última acció desada.
 Es poden arrossegar els vèrtexs sense ajust automàtic a altres
 punts, línies o contorns. **Cancel·la** (Esc) tanca l’edició sense desar.

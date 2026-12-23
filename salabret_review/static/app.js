@@ -52,7 +52,8 @@ import {geometryPresets} from './geometry-presets.js';
     "remove-other-field", "remove-other-text", "remove-error", "remove-cancel",
     "omit-model", "omit-model-dialog", "omit-model-description",
     "geometry-action", "geometry-tools", "manual-tools", "simplify-target", "vertex-limit", "vertex-slider",
-    "vertex-range", "save-geometry", "accept-geometry", "undo-geometry", "restore-geometry",
+    "vertex-minimum", "save-geometry", "accept-geometry", "undo-geometry", "restore-geometry",
+    "shape-preview",
     "cancel-geometry", "geometry-feedback", "reshape-tools", "magic-shape", "transform-tools", "split-geometry",
     "geometry-title", "geometry-subtitle", "geometry-hint", "geometry-vertices", "geometry-handles",
     "geometry-handle-rotate", "geometry-freehand",
@@ -1230,7 +1231,7 @@ import {geometryPresets} from './geometry-presets.js';
       || !(drawingDraft || cut.drawing || geometryHistory.length > 1);
     const restoreLabel = creating ? "Torna al contorn inicial" : "Torna a la forma original";
     ui["restore-geometry"].querySelector("span").textContent = restoreLabel;
-    ui["restore-geometry"].title = restoreLabel;
+    ui["restore-geometry"].title = `${restoreLabel} (Ctrl+Maj+Z)`;
     ui["split-geometry"].hidden = !canSplit;
     ui["split-geometry"].disabled = busy;
     ui["split-geometry"].setAttribute("aria-pressed", String(cut.drawing));
@@ -1793,6 +1794,8 @@ import {geometryPresets} from './geometry-presets.js';
     simplifyBase = undefined;
     originalGeometryById.clear();
     geometryToolsByLayer.clear();
+    ui["shape-preview"].textContent = "";
+    ui["geometry-feedback"].textContent = "";
   }
 
   function stopGeometryEdit() {
@@ -1872,12 +1875,13 @@ import {geometryPresets} from './geometry-presets.js';
 
   function setVertexRange(minimum, maximum, preferred) {
     const value = Number.isFinite(preferred) ? preferred : maximum;
+    const min = Math.min(minimum, value);
     for (const control of [ui["vertex-slider"], ui["vertex-limit"]]) {
-      control.min = Math.min(minimum, value);
+      control.min = min;
       control.max = Math.max(maximum, value);
       control.value = value;
     }
-    ui["vertex-range"].textContent = minimum === maximum ? `${maximum} vèrtexs` : `${minimum}–${maximum} vèrtexs`;
+    ui["vertex-minimum"].textContent = min;
   }
 
   function setLayerGeometry(layer, geometry) {
@@ -1914,6 +1918,7 @@ import {geometryPresets} from './geometry-presets.js';
     const cutPreview = cut.snapshot();
     if (previous && previous.cutPreview.cuts === cutPreview.cuts
         && layers.every(({geometry}, index) => geometry === previous.layers[index].geometry)) return;
+    ui["shape-preview"].textContent = "";
     const step = {layers, cutPreview, simplifyBase, vertexLimit: ui["vertex-limit"].valueAsNumber};
     if (coalesce && geometryHistory.length > 1) geometryHistory[geometryHistory.length - 1] = step;
     else geometryHistory.push(step);
@@ -1930,6 +1935,7 @@ import {geometryPresets} from './geometry-presets.js';
     resetSimplification(step.simplifyBase, step.vertexLimit);
     resumeGeometryInput();
     setMessage();
+    ui["shape-preview"].textContent = "";
     ui["geometry-feedback"].textContent = feedback;
     showGeometryHint();
     updateButtons();
@@ -1951,6 +1957,7 @@ import {geometryPresets} from './geometry-presets.js';
     if (busy || drawingDraft || cut.drawing || cut.cuts.length || transformHandles.dragging || editingLayers.length !== 1) return;
     const [layer] = editingLayers;
     const before = layer.toGeoJSON(false).geometry;
+    ui["shape-preview"].textContent = "";
     ui["geometry-feedback"].textContent = "";
     setBusy(true, "Calculant el contorn…");
     pauseGeometryInput();
@@ -1965,7 +1972,6 @@ import {geometryPresets} from './geometry-presets.js';
       }
       const pixels = operation === "auto_edit" ? options.pixels : 0;
       const margin = pixels ? ` ${pixels < 0 ? "−" : "+"} ${Math.abs(pixels)} px` : "";
-      ui["geometry-feedback"].textContent = `${shape_label ? `${shape_label}${margin} · ` : ""}${vertices} vèrtexs · previsualització sense desar`;
       if (preset) {
         const slider = ui["vertex-slider"];
         setVertexRange(Number(slider.min), Number(slider.max), vertices);
@@ -1975,6 +1981,7 @@ import {geometryPresets} from './geometry-presets.js';
         resetSimplification();
       }
       if (changed) rememberGeometryStep();
+      if (shape_label) ui["shape-preview"].textContent = `${shape_label}${margin}`;
     } catch (error) {
       if (operation === "simplify") {
         const rings = before.type === "MultiPolygon" ? before.coordinates.flat() : before.coordinates;
@@ -2085,8 +2092,7 @@ import {geometryPresets} from './geometry-presets.js';
     geometryHistory.pop();
     const step = geometryHistory.at(-1);
     const parts = step.cutPreview.parts.length;
-    showGeometryStep(step, parts
-      ? `${parts} captures · previsualització sense desar` : "Últim canvi desfet.");
+    showGeometryStep(step, parts ? `${parts} captures` : "Últim canvi desfet.");
   });
   ui["restore-geometry"].addEventListener("click", () => {
     if (drawingDraft) endDraftDrawing();
@@ -2252,7 +2258,6 @@ import {geometryPresets} from './geometry-presets.js';
     recordGeometryTool(draft, "create_rectangle");
     resetSimplification();
     rememberGeometryStep();
-    ui["geometry-feedback"].textContent = "Contorn provisional · encara no s’ha desat";
     updateButtons();
   });
 
@@ -2287,7 +2292,6 @@ import {geometryPresets} from './geometry-presets.js';
     endDraftDrawing();
     resetSimplification();
     rememberGeometryStep();
-    ui["geometry-feedback"].textContent = "Contorn provisional · encara no s’ha desat";
     updateButtons();
   });
 
@@ -2567,11 +2571,12 @@ import {geometryPresets} from './geometry-presets.js';
     }
     const target = event.target;
     const typing = target.matches("input, textarea, select, [role=separator]") || target.isContentEditable;
-    const undoShortcut = (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey
+    const zShortcut = (event.ctrlKey || event.metaKey) && !event.altKey
       && event.key.toLowerCase() === "z";
-    if (undoShortcut && mode !== null && !typing) {
+    if (zShortcut && mode !== null && (!typing || target === ui["vertex-slider"])) {
       event.preventDefault();
-      if (!ui["undo-geometry"].disabled) ui["undo-geometry"].click();
+      const button = ui[event.shiftKey ? "restore-geometry" : "undo-geometry"];
+      if (!button.disabled) button.click();
       return;
     }
     if (event.key === "Shift" && !typing && mode === null && !busy) {
@@ -2581,7 +2586,7 @@ import {geometryPresets} from './geometry-presets.js';
     }
     if (typing || target.closest("#actions-panel") || mode !== null || busy) return;
     if (event.key === "Enter" && target.closest("a, button, summary")) return;
-    if (undoShortcut) {
+    if (zShortcut && !event.shiftKey) {
       event.preventDefault();
       if (!ui.undo.disabled) ui.undo.click();
     } else if (event.key === "Escape") {

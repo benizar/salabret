@@ -300,7 +300,7 @@
             <p id="geometry-hint" class="action-hint"></p>
             <div class="action-buttons-inline">
               <button id="undo-geometry" type="button" title="Desfés el canvi (Ctrl+Z)" aria-keyshortcuts="Control+Z Meta+Z"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#undo"></use></svg><span>Desfés el canvi</span></button>
-              <button id="restore-geometry" type="button" title="Torna a la forma original"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#restore-shape"></use></svg><span>Torna a la forma original</span></button>
+              <button id="restore-geometry" type="button" title="Torna a la forma original (Ctrl+Maj+Z)" aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#restore-shape"></use></svg><span>Torna a la forma original</span></button>
             </div>
             <fieldset id="reshape-tools" class="geometry-settings">
               <legend>Autoformes</legend>
@@ -315,6 +315,7 @@
                 <button class="icon-control" type="button" data-hull="concave_hull" title="Envolupant còncava · Cobreix la captura i pot conservar entrants" aria-label="Envolupant còncava"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#concave-hull"></use></svg></button>
               </div>
               <div id="shape-choices" class="action-buttons-inline" role="group" aria-label="Formes predefinides"></div>
+              <output id="shape-preview" class="action-hint" aria-live="polite"></output>
               <p id="shape-catalog-status" class="action-hint" role="status"></p>
             </fieldset>
             <fieldset id="manual-tools" class="geometry-settings">
@@ -322,10 +323,10 @@
               <div id="simplify-target">
                 <label for="vertex-slider">Màxim de vèrtexs</label>
                 <div class="geometry-range">
-                  <input id="vertex-slider" type="range" min="3" max="8" step="1" value="8" aria-describedby="vertex-range" title="Redueix els vèrtexs conservant les parts i els forats">
+                  <span id="vertex-minimum" aria-hidden="true">3</span>
+                  <input id="vertex-slider" type="range" min="3" max="8" step="1" value="8" title="Redueix els vèrtexs conservant les parts i els forats">
                   <input id="vertex-limit" type="number" min="3" step="1" value="8" aria-label="Màxim de vèrtexs (valor exacte)" title="Escriu el nombre màxim de vèrtexs" required>
                 </div>
-                <p id="vertex-range" class="action-hint"></p>
               </div>
               <div class="action-buttons-inline">
                 <button id="geometry-freehand" type="button" title="Dibuixa un contorn propi al mapa" hidden><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#draw-rectangle"></use></svg><span>Dibuixa a mà</span></button>

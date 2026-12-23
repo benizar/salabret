@@ -69,7 +69,7 @@ export function geometryCut(L, map, color, {preview, isBusy, working, changed, f
       cuts = nextCuts;
       showParts();
       applied(source);
-      feedback(`${parts.length} captures · previsualització sense desar`);
+      feedback(`${parts.length} captures`);
     } catch (error) {
       feedback(error.message);
     } finally {

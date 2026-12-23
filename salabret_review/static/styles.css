@@ -412,7 +412,8 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .review-draft {filter:drop-shadow(0 0 1px #111);}
 .geometry-cut-source {display:none;}
 #map.geometry-cutting, #map.geometry-cutting .leaflet-interactive {cursor:crosshair;}
-.geometry-range {display:grid;grid-template-columns:minmax(0,1fr) 4rem;gap:.45rem;align-items:center;}
+.geometry-range {display:grid;grid-template-columns:auto minmax(0,1fr) 4rem;gap:.45rem;align-items:center;}
+#vertex-minimum {color:var(--muted);}
 #geometry-pilot-pixels {width:4rem;}
 .workspace-actions .geometry-range input[type=range] {width:100%;margin:0;padding:0;accent-color:var(--accent);}
 #geometry-tools button:not([hidden]) {display:inline-flex;align-items:center;gap:.3rem;}
