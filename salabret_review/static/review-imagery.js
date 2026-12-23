@@ -10,19 +10,18 @@ function imageryYear(source) {
 /** Select imagery for regular review, spatial context and temporal comparison. */
 export function reviewImagery(L, map, overviewMap, describe) {
   const select = document.getElementById('review-basemap');
-  const temporalSelect = document.getElementById('temporal-basemap');
+  const comparisonSelect = document.getElementById('comparison-basemap');
   const dateTag = document.getElementById('detail-date-tag');
   const status = document.getElementById('review-imagery-status');
   let sources = [];
   let catalogWarning;
-  let layout = 'detail';
+  let split = false;
   const messages = {detail: '', context: ''};
   function showStatus() {
-    const comparisonLabel = layout === 'temporal' ? 'Altra data' : 'Context';
     status.textContent = [
       catalogWarning,
       messages.detail,
-      messages.context && messages.context !== messages.detail ? `${comparisonLabel}: ${messages.context}` : '',
+      messages.context && messages.context !== messages.detail ? `Mapa esquerre: ${messages.context}` : '',
     ].filter(Boolean).join(' · ');
   }
   function report(side, message) {
@@ -113,41 +112,24 @@ export function reviewImagery(L, map, overviewMap, describe) {
   }
 
   const selectedSource = () => sources.find((source) => source.id === select.value);
-  const sameSeries = (source, base) => Boolean(base?.provider && base.product
-    && source.provider === base.provider && source.product === base.product);
-
-  function populateDates() {
-    const baseSource = selectedSource();
-    const baseYear = imageryYear(baseSource);
-    const previous = temporalSelect.value;
-    const editions = sources
-      .map(source => ({source, year: imageryYear(source)}))
-      .filter(({year}) => year && year !== baseYear)
-      .sort((a, b) => b.year - a.year);
-    const closest = [...editions].sort((a, b) => {
-      const bySeries = Number(sameSeries(b.source, baseSource)) - Number(sameSeries(a.source, baseSource));
-      if (bySeries || !baseYear) return bySeries || b.year - a.year;
-      return Math.abs(a.year - baseYear) - Math.abs(b.year - baseYear) || a.year - b.year;
-    })[0]?.source;
-    temporalSelect.replaceChildren(...(editions.length
-      ? editions.map(({source}) => new Option(source.label, source.id))
-      : [new Option('Cap altra edició amb any disponible', '')]));
-    temporalSelect.disabled = !editions.length;
-    if (closest) {
-      temporalSelect.value = editions.some(({source}) => source.id === previous) ? previous : closest.id;
-    }
+  function populateComparisonSources() {
+    const previous = comparisonSelect.value;
+    const alternatives = sources.filter(source => source.url && source.id !== select.value);
+    comparisonSelect.replaceChildren(new Option('Mateixa ortofoto', ''),
+      ...alternatives.map(source => new Option(source.label, source.id)));
+    comparisonSelect.disabled = !alternatives.length;
+    comparisonSelect.value = alternatives.some(source => source.id === previous) ? previous : '';
   }
 
   function update() {
     const selected = selectedSource();
-    const temporal = layout === 'temporal';
+    const alternative = sources.find(source => source.id === comparisonSelect.value);
     detail(selected);
     select.title = select.selectedOptions[0]?.textContent || '';
-    const comparison = temporal ? sources.find(source => source.id === temporalSelect.value) : selected;
-    context(layout === 'detail' ? undefined : comparison);
-    temporalSelect.title = temporalSelect.selectedOptions[0]?.textContent || '';
+    context(split ? alternative || selected : undefined);
+    comparisonSelect.title = comparisonSelect.selectedOptions[0]?.textContent || '';
     const year = imageryYear(selected);
-    dateTag.hidden = !temporal;
+    dateTag.hidden = !split || !alternative;
     dateTag.textContent = year ? ['Base', selected.provider, year].filter(Boolean).join(' · ')
       : selected ? 'Base · data no indicada' : 'Base · sense ortofoto';
     dateTag.title = selected?.label || '';
@@ -156,10 +138,10 @@ export function reviewImagery(L, map, overviewMap, describe) {
   }
 
   select.addEventListener('change', () => {
-    populateDates();
+    populateComparisonSources();
     update();
   });
-  temporalSelect.addEventListener('change', update);
+  comparisonSelect.addEventListener('change', update);
   return {
     setSources(local, configured, referenceMaps, warning) {
       const previous = select.value;
@@ -175,11 +157,11 @@ export function reviewImagery(L, map, overviewMap, describe) {
         ...sources.map(source => new Option(source.label, source.id)));
       select.value = sources.some(source => source.id === previous) ? previous
         : local ? 'local' : sources.some(source => source.id === 'configured') ? 'configured' : '';
-      populateDates();
+      populateComparisonSources();
       update();
     },
-    setLayout(value) {
-      layout = value;
+    setSplit(value) {
+      split = value;
       update();
     },
   };

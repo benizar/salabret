@@ -36,18 +36,15 @@ creades durant la revisió només apareixen a la dreta.
 Arrossega el separador central o ajusta’l amb les fletxes esquerra i dreta quan té el focus.
 El navegador recorda l’amplada; un doble clic al separador recupera la proporció inicial.
 Pots arrossegar qualsevol dels dos mapes; quan acabes el desplaçament,
-tots dos mostren el mateix centre. El selector **Context** fixa l’escala
-relativa: a 4× es mostra quatre vegades més terreny per píxel.
+tots dos mostren el mateix centre. El selector **Escala** fixa el zoom
+relatiu: a 1× tenen la mateixa escala i a 4× l’esquerra mostra quatre
+vegades més terreny per píxel. **Ortofoto** tria de manera independent el
+mateix fons que a la dreta o un altre WMS del catàleg.
 
-En la vista partida, tria **Escala** o **Temps** al mapa auxiliar. Amb **Escala**,
-el mapa auxiliar mostra més context amb el factor seleccionat. El rectangle
-roig de l’esquerra delimita la zona que es veu a la dreta i la creu marca el
-seu centre. Usa **Marques de calibratge** a la barra del mapa esquerre per
-mostrar-les o amagar-les. Amb **Temps**,
-mostra una altra edició amb el mateix centre i zoom que el mapa principal.
-Tria-la en **Altra data** per consultar una edició del catàleg WMS. La comparació es tanca quan ixes de la
-vista partida. La fletxa de **Vista anterior** continua recuperant
-l’enquadrament anterior, independentment de la data triada.
+El rectangle roig de l’esquerra delimita la zona visible a la dreta i la
+creu en marca el centre. Usa **Marques de calibratge**, el primer botó de la
+barra superior esquerra, per mostrar-los o amagar-los. **Vista anterior**
+recupera l’enquadrament anterior amb l’ortofoto de comparació que tingues triada.
 
 La segona data ajuda a interpretar ombres, reflexos o parts tapades. Les cobertes
 poden tindre un desplaçament aparent entre edicions; el contorn de la màscara
@@ -103,11 +100,11 @@ la previsualització anterior. **Forma original** (`Ctrl+Maj+Z`,
 Es poden arrossegar els vèrtexs sense ajust automàtic a altres
 punts, línies o contorns. **Cancel·la** (Esc) tanca l’edició sense desar.
 En revisió individual la barra del mapa continua activa mentre edites.
-**Accepta** (Retorn), **Descarta** (Supr) i **Dubte** (D) desen el contorn i la
-decisió en un sol canvi i passen a la captura següent del filtre. **Dubte**
-conserva el contorn editat i manté la captura pendent de seguiment. En un
-tall, la decisió s’aplica a totes les peces. Si el filtre queda buit, pots
-canviar-lo sense eixir d’**Edita**.
+**Accepta** (Retorn) desa el contorn i l’acceptació en un sol canvi. Si has
+fet un tall, totes les peces queden acceptades. **Descarta** (Supr) i **Dubte**
+(D) registren la decisió sobre el contorn vigent i descarten el provisional
+quan confirmes. En tots tres casos continues amb la captura següent del
+filtre. Si el filtre queda buit, pots canviar-lo sense eixir d’**Edita**.
 
 Amb **Edita** actiu, pots afegir o llevar captures amb **Ctrl** (⌘ al Mac)
 i clic, o amb **Selecció múltiple**. **Selecció en caixa** i **Maj** més
@@ -115,8 +112,8 @@ arrossegament seleccionen les captures dins de la caixa. En grup, les
 **Autoformes** apliquen forma i marge per separat a cada captura; **Desfer**
 recupera tot el grup en un pas. Vèrtexs, tiradors, simetries, simplificació,
 talls i pilot automàtic queden desactivats fins que tornes a una sola captura.
-**Desa geometries**, al capdamunt d’**Accions**, guarda els contorns del
-grup sense canviar cap decisió de revisió. Després, fes clic en una captura
+**Desa i accepta geometries**, al capdamunt d’**Accions**, guarda els
+contorns modificats del grup i accepta aquestes captures. Després, fes clic en una captura
 per editar-la sola; si fas clic al fons, continues amb la captura activa.
 També pots restaurar els contorns originals abans de canviar la selecció.
 
@@ -134,14 +131,22 @@ sense moure el panell ni bloquejar els clics.
 
 La barra inferior indica si hi ha **canvis provisionals sense desar**, si
 els canvis estan confirmats amb **capes SIG** o **WAL** pendents, o si està
-**tot desat**. **Desa l’esborrany** deixa la captura individual pendent,
-conserva les decisions del grup o desa la proposta en una ronda independent.
+**tot desat**. **Desa i accepta** confirma els contorns modificats o la
+captura manual nova. En una ronda independent, **Desa la proposta** manté
+separats la proposta geomètrica i el vot.
 **Sincronitza**
 actualitza `review_items` i `review_history` i intenta consolidar el WAL;
 si un lector extern el manté ocupat, l’avís continua visible. El WAL forma
 part de l’estat de SQLite: no esborres `-wal`, `-shm` ni `-journal`. Per
 copiar un GeoPackage actiu, fes servir una còpia coherent de SQLite o tanca
 tots els accessos després de sincronitzar-lo.
+
+El filtre **Revisió** compta les captures carregades que coincideixen amb
+els filtres de model i confiança. En revisió individual, el verd identifica
+les acceptades sense edició; el llapis i el signe més blaus identifiquen
+les acceptades amb un contorn editat o creat manualment, respectivament.
+Cada captura compta en una sola categoria. Els recomptes s’actualitzen en
+desar o desfer una decisió.
 
 El **Marge (px)** d’**Autoformes** s’aplica a **Forma màgica**, a les
 plantilles i a les envolupants quan les tries, i també quan actua el robot.
@@ -300,10 +305,10 @@ d’evidència no obrin finestres emergents.
 Per a les màscares, **Metadades** mostra els xips d’origen i els apartats
 plegables amb els models, el consens i els camps tècnics.
 
-**Capes i llegenda → Fons del mapa** tria una ortofoto compartida pels dos
-mapes en mode **Escala**. El visor obri el raster local si està disponible.
-Si tarda a carregar, pots triar el WMS del mateix any. En mode **Temps**,
-**Altra data** selecciona l’edició del mapa esquerre.
+**Capes i llegenda → Fons del mapa** tria l’ortofoto base. El visor obri el
+raster local si està disponible. Si tarda a carregar, pots triar el WMS del
+mateix any. El mapa esquerre comparteix el fons base mentre el seu selector
+**Ortofoto** indique **Mateixa ortofoto**.
 Els WMS propis del projecte es declaren a `projects/<slug>/resources/reference-maps.yaml`
 amb la mateixa llista `reference_maps` que al fitxer de servidor `salabret-web.yaml`.
 Cada entrada declara `label`, `url`, `layer` i `attribution`; indica també `provider`,

@@ -303,11 +303,13 @@ def _create_application(
 
     @app.get("/api/evidence/layers")
     def evidence_layers() -> list[str]:
-        return list_evidence_layers(repository.path)
+        with repository.read_gis_layers():
+            return list_evidence_layers(repository.path)
 
     @app.get("/api/evidence/coverage")
     def coverage() -> dict[str, object]:
-        return {**evidence_coverage(repository.path), "pixel_size_m": workspace_pixel_size(repository.path)}
+        with repository.read_gis_layers():
+            return {**evidence_coverage(repository.path), "pixel_size_m": workspace_pixel_size(repository.path)}
 
     @app.get("/api/evidence/{layer}")
     def evidence_layer(
@@ -329,13 +331,14 @@ def _create_application(
             if all(value is None for value in values)
             else tuple(float(value) for value in values if value is not None)
         )
-        return evidence_feature_collection(
-            repository.path,
-            layer,
-            bbox_wgs84=bbox,  # type: ignore[arg-type]
-            sample_ids=set(sample_id) or None,
-            limit=limit,
-        )
+        with repository.read_gis_layers():
+            return evidence_feature_collection(
+                repository.path,
+                layer,
+                bbox_wgs84=bbox,  # type: ignore[arg-type]
+                sample_ids=set(sample_id) or None,
+                limit=limit,
+            )
 
     @app.post("/api/collections", status_code=201)
     def create_collection(
@@ -585,7 +588,7 @@ def _create_application(
             raise ValueError("accept must be a boolean")
         items = service.split_geometry(
             collection_id, item_id, _version(payload), _geometry(payload),
-            _geometry_cuts(payload), geometry_crs=str(payload["crs"]), accept=accept,
+            _geometry_cuts(payload), geometry_crs=str(payload["crs"]),
             tools=parse_geometry_tools(payload.get("geometry_tools")),
             operator=getattr(request.state, "session_actor", None),
             **_edit_decision(payload, accept),
@@ -604,9 +607,8 @@ def _create_application(
         if type(accept) is not bool:
             raise ValueError("accept must be a boolean")
         decision = _edit_decision(payload, accept)
-        preserve_review = payload.get("preserve_review", False)
-        if type(preserve_review) is not bool:
-            raise ValueError("preserve_review must be a boolean")
+        if payload.get("preserve_review", False) is not False:
+            raise ValueError("Cal acceptar les captures per desar-ne els contorns editats.")
         selected = _item_versions(payload)
         raw_items = payload["items"]
         audit = {
@@ -649,7 +651,6 @@ def _create_application(
             ],
             geometry_crs=str(payload["crs"]),
             accept=accept,
-            preserve_review=preserve_review,
             **decision,
             **audit,
         )

@@ -39,34 +39,27 @@
         <svg id="overview-comparison-frame" class="comparison-frame" aria-hidden="true" focusable="false" hidden>
           <rect class="comparison-extent"/><path class="comparison-crosshair"/>
         </svg>
+        <nav class="overview-view-controls map-view-controls leaflet-bar" aria-label="Controls del mapa de context">
+          <button id="toggle-comparison-frame" class="map-view-button" type="button" aria-label="Marques de calibratge" aria-controls="overview-comparison-frame" aria-pressed="true" title="Amaga les marques de calibratge">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="1"/><path d="M12 9v6m-3-3h6"/></svg>
+          </button>
+        </nav>
         <div class="comparison-controls">
-          <span>Màscares originals</span>
           <label>
-            Compara
-            <select id="comparison-mode" aria-label="Mode de vista partida">
-              <option value="split">Escala</option>
-              <option value="temporal">Temps</option>
-            </select>
-          </label>
-          <label id="overview-scale-field">
-            Context
-            <select id="overview-scale" aria-label="Factor d’allunyament del context respecte del detall" title="Quantes vegades mostra el context més terreny per píxel que el detall">
+            Escala
+            <select id="overview-scale" aria-label="Escala del context respecte del detall" title="Quantes vegades mostra el context més terreny per píxel que el detall">
+              <option value="1">1×</option>
               <option value="2">2×</option>
               <option value="4" selected>4×</option>
               <option value="6">6×</option>
               <option value="8">8×</option>
             </select>
           </label>
-          <label id="temporal-basemap-field" hidden>
-            Altra data
-            <select id="temporal-basemap"><option value="">Cap edició disponible</option></select>
+          <label>
+            Ortofoto
+            <select id="comparison-basemap" aria-label="Ortofoto del mapa esquerre"><option value="">Mateixa ortofoto</option></select>
           </label>
         </div>
-        <nav id="overview-view-tools" class="overview-view-controls map-view-controls leaflet-bar" aria-label="Controls del mapa de context" hidden>
-          <button id="toggle-comparison-frame" class="map-view-button" type="button" aria-label="Marques de calibratge" aria-controls="overview-comparison-frame" aria-pressed="true" title="Amaga les marques de calibratge">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="1"/><path d="M12 9v6m-3-3h6"/></svg>
-          </button>
-        </nav>
       </div>
       <div class="review-detail">
       <div id="map" aria-label="Mapa de revisió de captures"></div>
@@ -98,7 +91,7 @@
         <button id="box-zoom" class="map-view-button" type="button" title="Zoom per caixa" aria-label="Dibuixa una caixa per ajustar la vista" aria-pressed="false">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 13v4M13 15h4M15 15m-5 0a5 5 0 1 0 10 0 5 5 0 1 0-10 0M22 22l-3-3M6 18H5a2 2 0 0 1-2-2v-1M3 11v-1M3 6V5a2 2 0 0 1 2-2h1M10 3h1M15 3h1a2 2 0 0 1 2 2v1"/></svg>
         </button>
-        <button id="split-view" class="map-view-button" type="button" title="Vista partida: compara escala o temps" aria-label="Activa la vista partida per comparar escala o temps" aria-controls="review-context" aria-pressed="false">
+        <button id="split-view" class="map-view-button" type="button" title="Vista partida: compara escala i ortofoto" aria-label="Activa la vista partida per comparar escala i ortofoto" aria-controls="review-context" aria-pressed="false">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1M12 4v16M8 12h.01M16 12h.01"/></svg>
         </button>
         <button id="toggle-mask-summary" class="map-view-button" type="button" title="Mostra o oculta les dades de la selecció" aria-label="Mostra o oculta les dades de la selecció" aria-controls="active-mask-summary" aria-expanded="true" aria-pressed="true">
@@ -196,7 +189,7 @@
               <select id="status-filter" aria-label="Filtra per revisió">
                 <option value="all">Totes</option>
                 <option value="pending">Pendents</option>
-                <option value="accepted">Acceptades</option>
+                <option value="accepted">Acceptades sense edició</option>
                 <option value="removed">Descartades</option>
                 <option value="edited">Editades</option>
                 <option value="manual">Creades manualment</option>
@@ -206,7 +199,7 @@
           </label>
           <div id="state" class="state">Selecciona una col·lecció</div>
           <div class="decision-legend" aria-label="Llegenda de la revisió">
-            <span><i class="decision accepted">✓</i><b>Acceptada</b></span>
+            <span><i class="decision accepted">✓</i><b>Acceptada sense edició</b></span>
             <span><i class="decision removed">×</i><b>Descartada</b></span>
             <span><i class="decision doubt">?</i><b>Dubte</b></span>
             <span><i class="decision pending">?</i><b>Pendent</b></span>
@@ -299,6 +292,7 @@
               Descriu el motiu
               <input id="remove-other-text" type="text" autocomplete="off" disabled>
             </label>
+            <p id="remove-geometry-note" class="action-hint" hidden>Els canvis provisionals del contorn es descartaran.</p>
             <p id="remove-error" class="action-error" role="alert"></p>
             <div class="action-buttons-inline">
               <button id="remove-confirm" class="action-danger" type="submit" title="Confirma el descart (Retorn)" aria-keyshortcuts="Enter">Confirma el descart</button>
@@ -312,7 +306,7 @@
             <div class="action-buttons-inline">
               <button id="undo-geometry" type="button" title="Desfés el canvi (Ctrl+Z)" aria-keyshortcuts="Control+Z Meta+Z"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#undo"></use></svg><span>Desfer</span></button>
               <button id="restore-geometry" type="button" title="Torna a la forma original (Ctrl+Maj+Z)" aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#restore-shape"></use></svg><span>Forma original</span></button>
-              <button id="save-group-geometry" type="button" class="button primary" title="Desa les geometries i conserva la decisió de cada captura" hidden><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#save"></use></svg><span>Desa geometries</span></button>
+              <button id="save-group-geometry" type="button" class="button primary" title="Desa els contorns modificats i accepta aquestes captures" hidden><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#save"></use></svg><span>Desa i accepta geometries</span></button>
             </div>
             <fieldset id="reshape-tools" class="geometry-settings">
               <legend>Autoformes</legend>
@@ -361,7 +355,7 @@
             </fieldset>
             <div id="geometry-save-actions" class="action-buttons-inline">
               <button id="cancel-geometry" type="button" title="Ix de l’edició sense desar (Esc)"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#stop"></use></svg>Cancel·la</button>
-              <button id="save-geometry" type="button" title="Desa el contorn i deixa la captura pendent de revisió"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#save"></use></svg><span>Desa el contorn</span></button>
+              <button id="save-geometry" type="button" title="Desa una proposta per a la ronda independent" hidden><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#save"></use></svg><span>Desa la proposta</span></button>
               <button id="accept-geometry" type="button" class="action-accept" title="Desa, accepta i passa a editar la captura següent del filtre actiu"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#validate"></use></svg>Desa i accepta</button>
             </div>
           </form>

@@ -266,17 +266,17 @@ def test_workspace_statistics_reports_review_and_run_metrics(
 
     assert statistics["summary"] == {
         "total": 5,
-        "pending": 3,
-        "accepted": 1,
+        "pending": 2,
+        "accepted": 2,
         "removed": 1,
         "follow_up": 1,
         "edited": 1,
         "manual": 1,
-        "reviewed_percent": 40.0,
+        "reviewed_percent": 60.0,
         "active_area_m2": 30.0,
-        "accepted_area_m2": 4.0,
-        "accepted_area_known_count": 1,
-        "reviewed_area_m2": 13.0,
+        "accepted_area_m2": 10.0,
+        "accepted_area_known_count": 2,
+        "reviewed_area_m2": 19.0,
         "area_known_count": 5,
         "area_missing_count": 0,
     }
@@ -286,14 +286,14 @@ def test_workspace_statistics_reports_review_and_run_metrics(
             "green": {"accepted": 1, "removed": 0, "pending": 0},
             "orange": {"accepted": 0, "removed": 1, "pending": 1},
             "red": {"accepted": 0, "removed": 0, "pending": 1},
-            "none": {"accepted": 0, "removed": 0, "pending": 1},
+            "none": {"accepted": 1, "removed": 0, "pending": 0},
         },
     }
     assert statistics["provenance"] == {
         "counts": {"original": 3, "edited": 1, "manual": 1},
         "decision_matrix": {
             "original": {"accepted": 1, "removed": 1, "pending": 1},
-            "edited": {"accepted": 0, "removed": 0, "pending": 1},
+            "edited": {"accepted": 1, "removed": 0, "pending": 0},
             "manual": {"accepted": 0, "removed": 0, "pending": 1},
         },
         "area_m2": {"original": 29.0, "edited": 6.0, "manual": 4.0},
@@ -317,7 +317,7 @@ def test_workspace_statistics_reports_review_and_run_metrics(
         "max": 0.9,
         "mean": 0.55,
     }
-    assert solarseg_distribution["by_human_decision"]["accepted"]["median"] == 0.9
+    assert solarseg_distribution["by_human_decision"]["accepted"]["median"] == 0.8
     assert solarseg_distribution["by_human_decision"]["removed"]["median"] == 0.4
     assert solarseg_distribution["by_provenance"]["manual"] is None
     assert statistics["removal_reasons"] == {"duplicate": 1, "shadow": 1}
@@ -670,7 +670,7 @@ def test_workspace_statistics_supports_legacy_review_schema(
     statistics = workspace_statistics(path)
 
     assert statistics["summary"]["total"] == 5
-    assert statistics["summary"]["reviewed_percent"] == 40.0
+    assert statistics["summary"]["reviewed_percent"] == 60.0
     assert statistics["review_workflow"] is None
 
 
@@ -873,9 +873,9 @@ def test_workspace_statistics_describes_inter_model_consensus(
         {
             "model_count": 2,
             "total": 2,
-            "accepted": 1,
+            "accepted": 2,
             "removed": 0,
-            "pending": 1,
+            "pending": 0,
         },
         {
             "model_count": 3,

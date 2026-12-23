@@ -391,15 +391,20 @@ def exercise(browser: webdriver.Chrome) -> None:
             [...document.querySelectorAll(`${id} .leaflet-tile-loaded`)].some(tile =>
                 new URL(tile.src).searchParams.get('layers') === 'ok'));
     """))
-    comparison = Select(by_id('comparison-mode'))
-    comparison.select_by_visible_text('Temps')
     assert by_id('split-view').get_attribute('aria-pressed') == 'true'
-    assert not by_id('overview-scale').is_displayed()
-    wait.until(lambda _: not by_id('overview-comparison-frame').is_displayed()
-               and not by_id('overview-view-tools').is_displayed())
-    dates = Select(by_id('temporal-basemap'))
-    assert dates.first_selected_option.text == 'WMS d’un any anterior'
-    assert len(dates.options) == 2  # Neither the base year nor the undated WMS.
+    assert marks.rect['y'] - overview.rect['y'] < 20
+    scale = Select(by_id('overview-scale'))
+    dates = Select(by_id('comparison-basemap'))
+    assert dates.first_selected_option.text == 'Mateixa ortofoto'
+    dates.select_by_visible_text('WMS d’un any anterior')
+    wait.until(lambda _: js("""
+        const layers = id => [...document.querySelectorAll(`${id} .leaflet-tile-loaded`)]
+            .map(tile => new URL(tile.src).searchParams.get('layers'));
+        return layers('#map').includes('ok') && layers('#overview-map').includes('earlier');
+    """))
+    assert scale.first_selected_option.text == '6×'
+    wait.until(lambda _: comparison_marks_fit())
+    scale.select_by_value('1')
     assert len(browser.find_elements(By.CSS_SELECTOR, '.map-shell .leaflet-container')) == 2
 
     def matching_tiles(layer: str) -> bool:
@@ -438,9 +443,10 @@ def exercise(browser: webdriver.Chrome) -> None:
     assert not overview.is_displayed()
     by_id('split-view').click()
     wait.until(lambda _: matching_tiles('later'))
-    comparison.select_by_visible_text('Escala')
-    assert Select(by_id('overview-scale')).first_selected_option.text == '6×'
-    assert not by_id('temporal-basemap').is_displayed()
+    assert scale.first_selected_option.text == '1×'
+    scale.select_by_value('6')
+    assert dates.first_selected_option.text == 'WMS d’un any posterior'
+    wait.until(lambda _: comparison_marks_fit())
     by_id('split-view').click()
     ActionChains(browser).move_to_element(legend).perform()
     wait.until(lambda _: by_id('review-basemap').is_displayed())
@@ -895,9 +901,15 @@ def exercise_mask_metadata(browser: webdriver.Chrome) -> None:
     by_id('doubt-dialog').find_element(By.CSS_SELECTOR, '[value=documentation]').click()
     wait.until(lambda _: current_capture() == 'accepted' and by_id('undo').is_enabled())
     item_url = f'{project_url}/api/workspaces/{workspace}/collections/masks/items/mask-with-evidence'
+
+    def review_count(status: str) -> int:
+        option = by_id('status-filter').find_element(By.CSS_SELECTOR, f'option[value="{status}"]')
+        return int(option.get_property('textContent').rsplit('(', 1)[1].rstrip(')'))
+
     with urlopen(item_url) as response:
         properties = json.load(response)['properties']
-    assert properties['_review_geometry_edited'] and properties['review_follow_up'] == 'documentation'
+    assert not properties['_review_geometry_edited'] and properties['review_follow_up'] == 'documentation'
+    assert review_count('doubt') == 1
     by_id('undo').click()
     wait.until(lambda _: current_capture() == 'mask-with-evidence' and by_id('edit').is_enabled())
     by_id('vertex-slider').send_keys(Keys.HOME)
@@ -909,11 +921,12 @@ def exercise_mask_metadata(browser: webdriver.Chrome) -> None:
     assert by_id('geometry-tools').is_displayed() and active_path() == edited_path
     by_id('remove').click()
     wait.until(lambda _: by_id('remove-action').is_displayed())
+    assert by_id('remove-geometry-note').is_displayed()
     reason('contaminated_capture').send_keys(Keys.ENTER)
     wait.until(lambda _: current_capture() == 'accepted' and by_id('undo').is_enabled())
     with urlopen(item_url) as response:
         properties = json.load(response)['properties']
-    assert properties['_review_geometry_edited'] and properties['_review_decision'] == 'remove'
+    assert not properties['_review_geometry_edited'] and properties['_review_decision'] == 'remove'
     assert properties['_review_removal_reason'] == 'contaminated_capture'
     assert by_id('geometry-tools').is_displayed()
     by_id('undo').click()
@@ -926,6 +939,9 @@ def exercise_mask_metadata(browser: webdriver.Chrome) -> None:
     with urlopen(f'{project_url}/api/workspaces/{workspace}/collections/masks/items/mask-with-evidence') as response:
         properties = json.load(response)['properties']
     assert properties['_review_state'] == 'reviewed' and properties['_review_geometry_edited']
+    assert review_count('edited') == 1 and review_count('accepted') == 1
+    edited_marker = browser.find_element(By.CSS_SELECTOR, '#map .review-status-edited circle')
+    assert edited_marker.value_of_css_property('fill') == 'rgb(0, 114, 178)'
     markers = browser.find_elements(By.CSS_SELECTOR, '#map .review-status-marker')
     active_marker, = (marker for marker in markers if 'review-marker-active' in marker.get_attribute('class'))
     assert int(active_marker.value_of_css_property('z-index')) == max(
@@ -1151,6 +1167,7 @@ def exercise_mask_metadata(browser: webdriver.Chrome) -> None:
         manual, = (item for item in json.load(response)['features']
                    if item['properties']['_review_manually_created'])
     assert manual['properties']['_review_state'] == 'reviewed'
+    assert review_count('manual') == 1
     assert len(manual['geometry']['coordinates'][0]) == 5
     by_id('accept').click()
     wait.until(lambda _: current_capture() == 'pilot-target')
@@ -1256,7 +1273,7 @@ def exercise_mask_metadata(browser: webdriver.Chrome) -> None:
     by_id('undo-geometry').click()
     assert sorted(path.get_dom_attribute('d') for path in bulk_paths()) == before
     by_id('split-view').click()
-    Select(by_id('comparison-mode')).select_by_value('temporal')
+    Select(by_id('overview-scale')).select_by_value('1')
 
     def widths(map_id: str) -> list[int]:
         return sorted(round(path.rect['width']) for path in browser.find_elements(
@@ -1267,7 +1284,7 @@ def exercise_mask_metadata(browser: webdriver.Chrome) -> None:
     reference_widths = widths('overview-map')
     shape_buttons()['rectangle'].click()
     wait.until(lambda _: by_id('save-group-geometry').is_enabled())
-    assert by_id('review-save').text == 'Desa l’esborrany'
+    assert by_id('review-save').text == 'Desa i accepta'
     by_id('multi-select').click()
     by_id('save-group-geometry').click()
     wait.until(lambda _: 'Geometries desades' in by_id('geometry-feedback').text)
@@ -1278,8 +1295,9 @@ def exercise_mask_metadata(browser: webdriver.Chrome) -> None:
         changed = {item['id']: item['properties'] for item in json.load(response)['features']
                    if item['id'].startswith('bulk-')}
     assert all(properties['_review_geometry_edited'] for properties in changed.values())
-    assert (changed['bulk-0']['_review_version'], changed['bulk-0']['_review_state']) == (2, 'pending')
+    assert (changed['bulk-0']['_review_version'], changed['bulk-0']['_review_state']) == (2, 'reviewed')
     assert (changed['bulk-1']['_review_version'], changed['bulk-1']['_review_state']) == (3, 'reviewed')
+    assert review_count('edited') == 2 and review_count('accepted') == 0
     by_id('fit-current').click()
     bulk_paths()[0].click()
     wait.until(lambda _: by_id('geometry-handles').is_enabled())

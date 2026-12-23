@@ -44,12 +44,11 @@ import {geometryPresets} from './geometry-presets.js';
     "draw", "edit-label", "draw-label", "work-tab", "metadata-tab", "actions-tab",
     "work-panel", "metadata-panel", "actions-panel", "actions-dismiss", "status-filter", "model-filter", "grade-filter",
     "current-id", "fit-current", "fit-roi", "fit-coverage", "coverage-counts", "coverage-status", "box-zoom",
-    "split-view", "comparison-mode", "overview-scale", "overview-scale-field", "temporal-basemap-field",
-    "overview-view-tools", "toggle-comparison-frame", "overview-comparison-frame",
+    "split-view", "overview-scale", "toggle-comparison-frame", "overview-comparison-frame",
     "previous-view", "busy", "goto-form", "goto-input", "goto-submit",
     "busy-label", "doubt", "doubt-dialog", "doubt-note", "doubt-description",
     "multi-select", "box-select", "selection-count",
-    "remove-action", "remove-form", "remove-target", "remove-other-toggle",
+    "remove-action", "remove-form", "remove-target", "remove-geometry-note", "remove-other-toggle",
     "remove-other-field", "remove-other-text", "remove-error", "remove-confirm", "remove-cancel",
     "omit-model", "omit-model-dialog", "omit-model-description",
     "geometry-action", "geometry-tools", "manual-tools", "simplify-target", "vertex-limit", "vertex-slider",
@@ -344,6 +343,24 @@ import {geometryPresets} from './geometry-presets.js';
     ui["automatic-state"].className = `state${grade ? ` is-${grade}` : ""}`;
   }
 
+  function matchesReviewFilter(properties, status) {
+    if (status === "all") return true;
+    if (!managedReview()) return humanReviewStatus(properties) === status;
+    const ownDecision = properties._review_own_decision;
+    const ownContribution = properties.review_contribution_reviewer_id
+      === activeReviewer?.reviewer_id;
+    return (status === "pending" && properties._review_assignment_state === "assigned")
+      || (status === "accepted" && ownDecision === "include")
+      || (status === "removed" && ownDecision === "remove")
+      || (status === "doubt" && ownDecision === "uncertain")
+      || (status === "edited" && (
+        ownEditedItemIds.has(properties._review_item_id)
+        || (ownContribution && properties.review_contribution?.kind === "edit")
+      ))
+      || (status === "manual" && ownContribution
+        && properties.review_contribution?.kind === "new");
+  }
+
   function matchesFilters(item, {
     status = ui["status-filter"].value, model = ui["model-filter"].value, grade = ui["grade-filter"].value,
   } = {}) {
@@ -351,32 +368,6 @@ import {geometryPresets} from './geometry-presets.js';
     if (properties._review_decision === "remove" && properties._review_removal_reason === "split_undone") {
       return false;
     }
-    const ownDecision = properties._review_own_decision;
-    const ownContribution = properties.review_contribution_reviewer_id
-      === activeReviewer?.reviewer_id;
-    const statusMatches = managedReview()
-      ? status === "all"
-        || (status === "pending" && properties._review_assignment_state === "assigned")
-        || (status === "accepted" && ownDecision === "include")
-        || (status === "removed" && ownDecision === "remove")
-        || (status === "doubt" && ownDecision === "uncertain")
-        || (status === "edited" && (
-          ownEditedItemIds.has(properties._review_item_id)
-          || (ownContribution && properties.review_contribution?.kind === "edit")
-        ))
-        || (status === "manual" && ownContribution
-          && properties.review_contribution?.kind === "new")
-      : status === "all"
-      || (status === "pending" && properties._review_state === "pending")
-      || (
-        status === "accepted"
-        && properties._review_state === "reviewed"
-        && properties._review_decision === "include"
-      )
-      || (status === "removed" && properties._review_decision === "remove")
-      || (status === "edited" && properties._review_geometry_edited === true)
-      || (status === "manual" && properties._review_manually_created === true)
-      || (status === "doubt" && Boolean(properties.review_follow_up));
     const automaticGrade = automaticReviewGrade(properties);
     const gradeMatches = grade === "all"
       || (grade === "none" && !automaticGrade)
@@ -385,7 +376,25 @@ import {geometryPresets} from './geometry-presets.js';
     const modelMatches = model === "all"
       || (model === "none" && modelLineage.length === 0)
       || modelLineage.includes(model);
-    return statusMatches && modelMatches && gradeMatches;
+    return gradeMatches && modelMatches && matchesReviewFilter(properties, status);
+  }
+
+  function filteredItems() {
+    if (managedReview()) return allItems.filter(item => matchesFilters(item));
+    const filter = ui["status-filter"];
+    const selected = filter.value;
+    const counts = {all: 0};
+    const visible = allItems.filter(item => {
+      if (!matchesFilters(item, {status: "all"})) return false;
+      const status = humanReviewStatus(metadata(item));
+      counts.all += 1;
+      counts[status] = (counts[status] || 0) + 1;
+      return selected === "all" || selected === status;
+    });
+    for (const option of filter.options) {
+      option.textContent = `${option.dataset.label} (${counts[option.value] || 0})`;
+    }
+    return visible;
   }
 
   function applyFilters({
@@ -395,7 +404,7 @@ import {geometryPresets} from './geometry-presets.js';
   } = {}) {
     const previousId = itemId(current());
     if (selectedParcel) resetSelection();
-    items = allItems.filter(item => matchesFilters(item));
+    items = filteredItems();
     const preferredPosition = items.findIndex(
       (item) => metadata(item)._review_item_id === preferredItemId,
     );
@@ -565,14 +574,9 @@ import {geometryPresets} from './geometry-presets.js';
     collectionLayer.eachLayer((layer) => {
       const properties = metadata(layer.feature);
       const reviewStatus = humanReviewStatus(properties);
-      const badgeShape = properties._review_manually_created === true
-        ? "manual"
-        : properties._review_geometry_edited === true
-        ? "edited"
-        : reviewStatus;
       const badge = reviewBadge(
         `review-status-${reviewStatus}`,
-        reviewBadgePaths[badgeShape],
+        reviewBadgePaths[reviewStatus],
       );
       const icon = L.divIcon({
         className: "review-status-marker",
@@ -702,13 +706,14 @@ import {geometryPresets} from './geometry-presets.js';
       ]
       : [
         ["all", "Totes"], ["pending", "Pendents"],
-        ["accepted", "Acceptades"], ["removed", "Descartades"],
+        ["accepted", "Acceptades sense edició"], ["removed", "Descartades"],
         ["edited", "Editades"], ["manual", "Creades manualment"],
         ["doubt", "Amb dubtes"],
       ];
     ui["status-filter"].replaceChildren(...options.map(([value, label]) => {
       const option = document.createElement("option");
       option.value = value;
+      option.dataset.label = label;
       option.textContent = label;
       return option;
     }));
@@ -887,11 +892,11 @@ import {geometryPresets} from './geometry-presets.js';
       : saveState.wal_pending ? "Canvis confirmats · WAL pendent"
       : saveState.layers_pending ? "Canvis confirmats · capes SIG pendents" : "Tot desat";
     if (state.textContent !== label) state.textContent = label;
-    button.textContent = draft ? "Desa l’esborrany" : "Sincronitza";
+    button.textContent = draft ? (managedReview() ? "Desa la proposta" : "Desa i accepta") : "Sincronitza";
     button.title = !draft ? "Actualitza les capes SIG i consolida el WAL del GeoPackage"
       : managedReview() ? "Desa la proposta de revisió"
       : editingLayers.length > 1 ? ui["save-group-geometry"].title
-      : "Desa la geometria i deixa-la pendent de revisió";
+      : "Desa el contorn i accepta la captura";
     button.disabled = busy || activeWrites > 0 || !pending || drawingDraft || cut.pending || transformHandles.dragging;
   }
 
@@ -966,9 +971,8 @@ import {geometryPresets} from './geometry-presets.js';
 
   function syncComparisonFromDetail() {
     if (!splitViewEnabled || resizingSplit) return;
-    const offset = ui["comparison-mode"].value === "temporal" ? 0 : overviewZoomOffset;
     overviewMap.setView(
-      map.getCenter(), Math.max(overviewMap.getMinZoom(), map.getZoom() - offset), { animate: false },
+      map.getCenter(), Math.max(overviewMap.getMinZoom(), map.getZoom() - overviewZoomOffset), { animate: false },
     );
     scheduleComparisonFrame();
   }
@@ -980,11 +984,9 @@ import {geometryPresets} from './geometry-presets.js';
     comparisonFramePending = true;
     window.requestAnimationFrame(() => {
       comparisonFramePending = false;
-      const active = splitViewEnabled && ui["comparison-mode"].value === "split";
       const frame = ui["overview-comparison-frame"];
-      ui["overview-view-tools"].hidden = !active;
-      frame.toggleAttribute("hidden", !active || !showComparisonMarks);
-      if (!active || !showComparisonMarks) return;
+      frame.toggleAttribute("hidden", !splitViewEnabled || !showComparisonMarks);
+      if (frame.hasAttribute("hidden")) return;
 
       const size = map.getSize();
       const project = point => overviewMap.latLngToContainerPoint(map.containerPointToLatLng(point));
@@ -1305,6 +1307,8 @@ import {geometryPresets} from './geometry-presets.js';
         ? " is-removed"
         : reviewStatus === "accepted"
         ? " is-accepted"
+        : reviewStatus === "edited" || reviewStatus === "manual"
+        ? " is-edited"
         : reviewStatus === "doubt"
         ? " is-doubt"
        : reviewStatus === "pending"
@@ -1412,6 +1416,7 @@ import {geometryPresets} from './geometry-presets.js';
     ui["geometry-freehand"].title = drawingDraft ? "Torna al contorn provisional sense acabar el dibuix"
       : "Dibuixa un contorn propi al mapa";
     ui["accept-geometry"].hidden = managedReview();
+    ui["save-geometry"].hidden = !managedReview();
     ui["geometry-save-actions"].hidden = editing && !managedReview();
     const changingGeometry = busy || transformHandles.dragging || !editingLayers.length;
     ui["undo-geometry"].disabled = changingGeometry
@@ -1427,10 +1432,6 @@ import {geometryPresets} from './geometry-presets.js';
       ? "Atura el tall" : cut.cuts.length ? "Continua tallant" : "Parteix la captura";
     ui["split-geometry"].title = cut.drawing ? "Atura l’eina i conserva els talls previsualitzats"
       : "Afig vèrtexs amb clic esquerre i acaba la línia amb clic dret";
-    ui["save-geometry"].querySelector("span").textContent = managedReview()
-      ? "Desa la proposta" : creating ? "Desa la captura" : cut.cuts.length ? "Desa les peces" : "Desa el contorn";
-    ui["save-geometry"].title = managedReview() ? "Desa una proposta per a la ronda independent"
-      : "Desa els contorns i deixa les captures pendents de revisió";
     ui["save-geometry"].disabled = ui["accept-geometry"].disabled =
       busy || !editingLayers.length || drawingDraft || cut.pending;
     ui["save-group-geometry"].hidden = !multiple || managedReview();
@@ -1518,7 +1519,7 @@ import {geometryPresets} from './geometry-presets.js';
     allItems.forEach(normalizeLegacyAutomaticGrade);
     await Promise.all([deriveMissingGrades(allItems), refreshUndoTarget()]);
     populateModelFilter();
-    items = allItems.filter(item => matchesFilters(item));
+    items = filteredItems();
     const preferredPosition = items.findIndex(
       (item) => metadata(item)._review_item_id === preferredItemId,
     );
@@ -1682,6 +1683,8 @@ import {geometryPresets} from './geometry-presets.js';
       return;
     }
     const activeId = itemId(current());
+    const editing = mode === "edit";
+    const nextId = editing ? nextUnselectedItemId() : null;
     const activeRemainsVisible = current() && matchesFilters(current());
     const document = await request(
       workspaceApi(
@@ -1706,10 +1709,11 @@ import {geometryPresets} from './geometry-presets.js';
       : activeRemainsVisible;
     selectedItemIds.clear();
     applyFilters({
-      preferredItemId: mode === "edit" ? activeId : null,
-      fallbackPosition: mode === null && remainsVisible ? position + 1 : position,
+      preferredItemId: editing ? nextId || activeId : null,
+      fallbackPosition: !editing && remainsVisible ? position + 1 : position,
       moveMap: true,
     });
+    if (editing && actions.isActive(ui["remove-action"])) openGeometryPanel(ui.edit);
     if (location.pathname === "/review") window.SalabretFlow.refresh();
   }
 
@@ -1923,16 +1927,6 @@ import {geometryPresets} from './geometry-presets.js';
     "--map-actions-height", `${mapActions.offsetHeight}px`,
   )).observe(mapActions);
 
-  function applyComparisonMode() {
-    const comparison = ui["comparison-mode"].value;
-    const temporal = comparison === "temporal";
-    ui["overview-scale-field"].hidden = temporal;
-    ui["temporal-basemap-field"].hidden = !temporal;
-    syncComparisonFromDetail();
-    scheduleComparisonFrame();
-    imagery.setLayout(splitViewEnabled ? comparison : "detail");
-  }
-
   ui["split-view"].addEventListener("click", () => {
     const {lat, lng, zoom} = viewSnapshot();
     splitViewEnabled = !splitViewEnabled;
@@ -1953,12 +1947,13 @@ import {geometryPresets} from './geometry-presets.js';
         historyReady = keepHistory;
         applyingViewPreset = resizingSplit = false;
       }
-      applyComparisonMode();
+      syncComparisonFromDetail();
+      scheduleComparisonFrame();
+      imagery.setSplit(splitViewEnabled);
       coverage.setSplit(splitViewEnabled);
     });
     updateButtons();
   });
-  ui["comparison-mode"].addEventListener("change", applyComparisonMode);
   ui["overview-scale"].addEventListener("change", () => {
     overviewZoomOffset = Math.log2(Number(ui["overview-scale"].value));
     syncComparisonFromDetail();
@@ -1972,7 +1967,7 @@ import {geometryPresets} from './geometry-presets.js';
     "follow-up": "Desant el seguiment pendent…",
   };
   function decide(action, details = {}, targets = selectedItems()) {
-    if (mode === "edit" && !managedReview()) saveGeometry(action, details);
+    if (mode === "edit" && action === "accept" && !managedReview()) saveGeometry({advance: true});
     else guarded(() => mutate(action, details, targets), decisionMessages[action]);
   }
   ui.accept.addEventListener("click", () => decide("accept"));
@@ -1990,6 +1985,7 @@ import {geometryPresets} from './geometry-presets.js';
     ui["remove-target"].textContent = targets.length === 1
       ? itemId(targets[0])
       : `${targets.length} captures seleccionades`;
+    ui["remove-geometry-note"].hidden = mode !== "edit" || !geometryDraftChanged();
     actions.open(ui["remove-action"], ui.remove, {
       focus: ui["remove-form"].querySelector('input[name="removal-reason"]:checked'),
       onEscape: () => busy,
@@ -2053,6 +2049,8 @@ import {geometryPresets} from './geometry-presets.js';
     ui["doubt-note"].value = "";
     ui["doubt-description"].textContent = managedReview()
       ? "El dubte es desa dins de la teua revisió i el podràs consultar amb el filtre corresponent."
+      : mode === "edit" && geometryDraftChanged()
+      ? "Es desarà el dubte sobre el contorn vigent. Els canvis provisionals es descartaran."
       : "La màscara continuarà pendent i no entrarà en exports de treball revisat.";
     ui["doubt-dialog"].returnValue = "";
     ui["doubt-dialog"].showModal();
@@ -2417,7 +2415,7 @@ import {geometryPresets} from './geometry-presets.js';
   function geometryChangesPending() {
     if (!geometryDraftChanged()) return false;
     setMessage(editingLayers.length > 1 && !managedReview()
-      ? "Prem «Desa geometries» o restaura el grup abans de canviar de captura o eixir."
+      ? "Prem «Desa i accepta geometries» o restaura el grup abans de canviar de captura o eixir."
       : "Desa els canvis o restaura el contorn inicial abans de canviar de captura o eixir.");
     return true;
   }
@@ -2458,19 +2456,19 @@ import {geometryPresets} from './geometry-presets.js';
     }
   });
 
-  function saveGeometry(reviewAction = null, details = {}) {
-    if (busy || drawingDraft || cut.pending || transformHandles.dragging || !editingLayers.length
-        || reviewAction && managedReview()) return;
-    const nextId = reviewAction ? nextUnselectedItemId() : undefined;
+  function saveGeometry({advance = false} = {}) {
+    if (busy || drawingDraft || cut.pending || transformHandles.dragging || !editingLayers.length) return;
+    const managed = managedReview();
+    const nextId = advance ? nextUnselectedItemId() : undefined;
     if (mode === "create") {
-      saveDraft(reviewAction === "accept", nextId);
+      saveDraft(!managed, nextId);
       return;
     }
     if (cut.cuts.length) {
-      saveCut(reviewAction, nextId, details);
+      saveCut(nextId);
       return;
     }
-    const preserveReview = !reviewAction && editingLayers.length > 1 && !managedReview();
+    const groupSave = !advance && editingLayers.length > 1 && !managed;
     const edits = editingLayers.flatMap((layer) => {
       const layerItemId = itemId(layer.feature);
       const geometry = layer.toGeoJSON(false).geometry;
@@ -2478,7 +2476,7 @@ import {geometryPresets} from './geometry-presets.js';
       const properties = metadata(layer.feature);
       const alreadyAccepted = properties._review_state === "reviewed"
         && properties._review_decision === "include" && !properties.review_follow_up;
-      if (!changed && (!reviewAction || (reviewAction === "accept" && alreadyAccepted))) return [];
+      if (!changed && (!advance || alreadyAccepted)) return [];
       return [{
         item_id: layerItemId,
         version: properties._review_version,
@@ -2502,8 +2500,7 @@ import {geometryPresets} from './geometry-presets.js';
           {
             method: "PUT",
             body: JSON.stringify({
-              items: edits, crs: "EPSG:4326", review_action: reviewAction,
-              preserve_review: preserveReview, ...details,
+              items: edits, crs: "EPSG:4326", ...(managed ? {} : {accept: true}),
             }),
           },
         );
@@ -2512,7 +2509,7 @@ import {geometryPresets} from './geometry-presets.js';
         throw error;
       }
       const activeId = itemId(current());
-      if (managedReview()) {
+      if (managed) {
         await loadGeometryProposals();
         await loadItems(activeId, { fitRoi: false, resetHistory: false });
         setMessage("Proposta d’edició desada sense modificar la geometria compartida.");
@@ -2520,23 +2517,22 @@ import {geometryPresets} from './geometry-presets.js';
         (document.features || []).forEach(replaceItem);
         await refreshUndoTarget();
         if (nextId) selectedItemIds.clear();
-        if (preserveReview) multiSelectMode = boxSelectButtonMode = false;
+        if (groupSave) multiSelectMode = boxSelectButtonMode = false;
         applyFilters({ preferredItemId: nextId ?? activeId, moveMap: true });
-        if (preserveReview) setNotice("geometry-feedback", "Geometries desades. Tria una captura per editar-la sola.");
+        if (groupSave) setNotice("geometry-feedback", "Geometries desades i acceptades. Tria una captura per editar-la sola.");
         if (actions.isActive(ui["remove-action"])) openGeometryPanel(ui.edit);
-        if (reviewAction && location.pathname === "/review") window.SalabretFlow.refresh();
+        if (location.pathname === "/review") window.SalabretFlow.refresh();
       }
-    }, reviewAction ? decisionMessages[reviewAction]
-      : managedReview()
+    }, managed
       ? "Desant la proposta geomètrica al GeoPackage…"
-      : "Desant la geometria al GeoPackage…");
+      : decisionMessages.accept);
   }
 
   ui["save-geometry"].addEventListener("click", () => saveGeometry());
   ui["save-group-geometry"].addEventListener("click", () => saveGeometry());
-  ui["accept-geometry"].addEventListener("click", () => saveGeometry("accept"));
+  ui["accept-geometry"].addEventListener("click", () => saveGeometry({advance: true}));
 
-  function saveCut(reviewAction, nextId, details) {
+  function saveCut(nextId) {
     const [layer] = editingLayers;
     const id = itemId(layer.feature);
     guarded(async () => {
@@ -2547,7 +2543,7 @@ import {geometryPresets} from './geometry-presets.js';
         body: JSON.stringify({
           version: metadata(layer.feature)._review_version,
           geometry: layer.toGeoJSON(false).geometry,
-          cuts: cut.cuts, review_action: reviewAction, crs: "EPSG:4326", ...details,
+          cuts: cut.cuts, accept: true, crs: "EPSG:4326",
           geometry_tools: geometryToolsByLayer.get(layer) || [],
         }),
       });

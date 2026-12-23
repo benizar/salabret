@@ -605,7 +605,6 @@ class ReviewService:
         *,
         geometry_crs: str,
         accept: bool = False,
-        preserve_review: bool = False,
         review_action: str | None = None,
         reason: str | None = None,
         category: str | None = None,
@@ -613,7 +612,7 @@ class ReviewService:
         tools_by_item: dict[str, tuple[str, ...]] | None = None,
         operator: str | None = None,
     ) -> list[ReviewItem]:
-        """Replace geometries, optionally keeping or recording the review decision."""
+        """Accept edited contours atomically, or record decisions on unchanged contours."""
         if not edits:
             raise ValueError("At least one geometry edit is required")
         item_ids = [item_id for item_id, _, _ in edits]
@@ -624,9 +623,10 @@ class ReviewService:
         collection = self._require_single_review(collection_id)
         if collection.purpose == "proposal_triage":
             raise ValueError("Proposal triage geometries are immutable")
-        review_action = review_action or ("accept" if accept else None)
-        if preserve_review and review_action:
-            raise ValueError("Cannot preserve the review state and record a new decision.")
+        has_geometry = any(geometry is not None for _, _, geometry in edits)
+        review_action = review_action or ("accept" if accept or has_geometry else None)
+        if has_geometry and review_action != "accept":
+            raise ValueError("Cal acceptar la captura per desar-ne el contorn editat.")
         event, decision, details = _review_fields(
             review_action or "restore", reason, category, note,
         )
@@ -639,8 +639,8 @@ class ReviewService:
             current = current_by_id.get(item_id)
             if current is None:
                 current = self.repository.get_item(collection_id, item_id)
-            changes = {} if preserve_review else dict(decision)
-            properties = _decision_properties(current, details) if review_action else dict(current.properties)
+            changes = dict(decision)
+            properties = _decision_properties(current, details)
             payload = {**geometry_audit_payload((tools_by_item or {}).get(item_id, ()), operator), **details}
             action = event
             if geometry is not None:
@@ -655,10 +655,7 @@ class ReviewService:
                     "new_geometry_wkb_hex": to_wkb(normalized).hex(),
                     "input_crs": _crs(geometry_crs).to_string(),
                 })
-                if review_action:
-                    payload["review_action"] = review_action
-                if review_action == "accept":
-                    payload["accepted"] = True
+                payload.update(review_action="accept", accepted=True)
             elif not review_action:
                 raise ValueError("Geometry is required unless recording a review decision.")
             changes["properties_json"] = json.dumps(properties, sort_keys=True)
@@ -677,7 +674,6 @@ class ReviewService:
         cuts: Sequence[GeometryCut],
         *,
         geometry_crs: str,
-        accept: bool = False,
         review_action: str | None = None,
         reason: str | None = None,
         category: str | None = None,
@@ -685,17 +681,19 @@ class ReviewService:
         tools: Sequence[str] = (),
         operator: str | None = None,
     ) -> list[ReviewItem]:
-        """Split a capture atomically, retaining its identifier on the largest part."""
+        """Accept split contours atomically, keeping the largest part's identifier."""
         collection = self._require_single_review(collection_id)
         if collection.purpose == "proposal_triage":
             raise ValueError("Proposal triage geometries are immutable")
+        review_action = review_action or "accept"
+        if review_action != "accept":
+            raise ValueError("Cal acceptar la captura per desar-ne les peces.")
         crs = collection.working_crs
         current = self.repository.get_item(collection_id, item_id)
         working = _transform_geometry(geometry, geometry_crs, crs)
         main, *pieces = sorted(
             cut_parts(working, cuts, geometry_crs, crs), key=lambda part: (-part.area, part.bounds),
         )
-        review_action = review_action or ("accept" if accept else "restore")
         _, decision, details = _review_fields(review_action, reason, category, note)
         properties = _decision_properties(current, details)
         provenance = {"split_from_item_id": item_id, "split_from_item_version": expected_version}

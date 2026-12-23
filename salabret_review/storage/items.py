@@ -5,7 +5,8 @@ from __future__ import annotations
 import json
 import sqlite3
 import uuid
-from typing import Any, Sequence
+from contextlib import contextmanager
+from typing import Any, Iterator, Sequence
 import fiona
 from shapely import from_wkb
 from shapely.geometry import mapping
@@ -14,6 +15,16 @@ from ..models import AuditEvent, Collection, ReviewItem, ReviewVersion
 
 from .base import ItemNotFoundError, ReviewRepositoryError, VersionConflictError, _now
 from .base import ReviewDatabase
+
+
+_CURRENT_GEOMETRY_EDITED = """
+EXISTS (
+    SELECT 1 FROM gr_item_versions AS initial
+    WHERE initial.collection_id = i.collection_id AND initial.item_id = i.item_id
+      AND initial.version = 1
+      AND (initial.action = 'geometry_split_part' OR initial.geometry_wkb <> i.geometry_wkb)
+)
+"""
 
 
 class ItemStore(ReviewDatabase):
@@ -176,19 +187,9 @@ class ItemStore(ReviewDatabase):
         """Return a review item or raise ``ItemNotFoundError``."""
         with self._connection() as connection:
             row = connection.execute(
-                """
+                f"""
                 SELECT i.*,
-                       EXISTS (
-                           SELECT 1 FROM gr_item_versions AS edited
-                           WHERE edited.collection_id = i.collection_id
-                             AND edited.item_id = i.item_id
-                              AND edited.action IN (
-                                   'geometry_edited',
-                                   'geometry_split',
-                                   'geometry_split_part',
-                                  'geometry_proposal_materialized'
-                              )
-                       ) AS geometry_edited,
+                       {_CURRENT_GEOMETRY_EDITED} AS geometry_edited,
                        EXISTS (
                            SELECT 1 FROM gr_item_versions AS manual
                            WHERE manual.collection_id = i.collection_id
@@ -242,13 +243,7 @@ class ItemStore(ReviewDatabase):
             parameters.append(review_state)
         query = (
             "SELECT i.*, "
-            "EXISTS ("
-            "SELECT 1 FROM gr_item_versions AS edited "
-            "WHERE edited.collection_id = i.collection_id "
-            "AND edited.item_id = i.item_id "
-             "AND edited.action IN ('geometry_edited', 'geometry_split', 'geometry_split_part', "
-            "'geometry_proposal_materialized')"
-            ") AS geometry_edited, "
+            f"{_CURRENT_GEOMETRY_EDITED} AS geometry_edited, "
             "EXISTS ("
             "SELECT 1 FROM gr_item_versions AS manual "
             "WHERE manual.collection_id = i.collection_id "
@@ -628,6 +623,12 @@ class ItemStore(ReviewDatabase):
     def _sync_after_mutation(self) -> None:
         if not self.defer_layer_sync:
             self.flush_review_layers()
+
+    @contextmanager
+    def read_gis_layers(self) -> Iterator[None]:
+        """Read GIS layers without racing the schema changes during synchronization."""
+        with self._review_sync_lock:
+            yield
 
     def _review_layer_revisions(self) -> tuple[int, int]:
         with self._connection() as connection:

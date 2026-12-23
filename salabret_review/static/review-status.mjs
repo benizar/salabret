@@ -36,13 +36,12 @@ export const humanReviewStatus = (properties) => {
       uncertain: "doubt",
     }[properties._review_own_decision] || "pending";
   }
-  return properties._review_decision === "remove"
-    ? "removed"
-    : properties.review_follow_up
-    ? "doubt"
-    : properties._review_state === "reviewed"
-    ? "accepted"
-    : "pending";
+  if (properties._review_decision === "remove") return "removed";
+  if (properties.review_follow_up) return "doubt";
+  if (properties._review_state !== "reviewed") return "pending";
+  if (properties._review_manually_created === true) return "manual";
+  if (properties._review_geometry_edited === true) return "edited";
+  return "accepted";
 };
 export const humanReviewLabel = (properties) => {
   if (properties._review_workflow_policy) {
@@ -63,6 +62,8 @@ export const humanReviewLabel = (properties) => {
       general: "revisió general",
     }[properties.review_follow_up] || "amb dubtes"}`,
     accepted: "acceptada",
+    edited: "editada · acceptada",
+    manual: "creada manualment · acceptada",
     pending: "pendent",
   })[humanReviewStatus(properties)];
 };

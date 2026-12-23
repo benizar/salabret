@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import sqlite3
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from math import dist
 from pathlib import Path
+from threading import Event
 
 import pytest
 
@@ -128,6 +130,54 @@ def test_save_status_reports_wal_blocked_by_a_reader(client: TestClient) -> None
     assert client.post(status_url).json() == {"layers_pending": False, "wal_pending": False}
 
 
+def test_synchronize_waits_for_evidence_read(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Keep polygon evidence reads out of the GeoPackage layer-rewrite transaction."""
+    from salabret_review import app
+
+    assert client.post("/api/collections", json={
+        "name": "Contours", "collection_id": "masks", "working_crs": "EPSG:4326",
+    }).status_code == 201
+    repository = client.app.state.repository
+    reading = Event()
+    release = Event()
+    synchronizing = Event()
+    rewriting = Event()
+    read_layers = app.list_evidence_layers
+    synchronize = repository.synchronize_review
+    rewrite_layers = repository._sync_review_layers
+
+    def delayed_read(path: Path) -> list[str]:
+        reading.set()
+        assert release.wait(5)
+        return read_layers(path)
+
+    def start_sync() -> dict[str, bool]:
+        synchronizing.set()
+        return synchronize()
+
+    def record_rewrite() -> None:
+        rewriting.set()
+        rewrite_layers()
+
+    monkeypatch.setattr(app, "list_evidence_layers", delayed_read)
+    monkeypatch.setattr(repository, "synchronize_review", start_sync)
+    monkeypatch.setattr(repository, "_sync_review_layers", record_rewrite)
+    with ThreadPoolExecutor(max_workers=2) as workers:
+        layers = workers.submit(client.get, "/api/evidence/layers")
+        try:
+            assert reading.wait(5)
+            sync = workers.submit(client.post, "/api/save-status")
+            assert synchronizing.wait(5)
+            assert not rewriting.wait(0.1)
+        finally:
+            release.set()
+        assert layers.result().status_code == 200
+        assert sync.result().json() == {"layers_pending": False, "wal_pending": False}
+    assert rewriting.is_set()
+
+
 def test_save_and_accept_geometry_as_one_audited_edit(client: TestClient) -> None:
     """A stale item prevents partial writes, and undo restores geometry and decision."""
     collection = "/api/collections/edits"
@@ -168,8 +218,8 @@ def test_save_and_accept_geometry_as_one_audited_edit(client: TestClient) -> Non
     assert restored["properties"]["_review_state"] == "pending" and shape(restored["geometry"]).equals(before)
 
 
-def test_undo_latest_review_decision_with_edited_geometry(client: TestClient) -> None:
-    """Undo a review batch before returning to the older decision on another item."""
+def test_undo_latest_review_decision_without_saving_provisional_geometry(client: TestClient) -> None:
+    """Reject draft geometry for doubts and discards, and undo only saved decisions."""
     collection = "/api/collections/decisions"
     assert client.post("/api/collections", json={
         "name": "Decisions", "collection_id": "decisions", "working_crs": "EPSG:4326",
@@ -183,22 +233,31 @@ def test_undo_latest_review_decision_with_edited_geometry(client: TestClient) ->
         ]},
     }).status_code == 201
     endpoint = collection + "/items/batch/geometry"
-    follow_up = client.put(endpoint, json={
+    draft = {
         "crs": "EPSG:4326", "review_action": "follow-up", "category": "fieldwork", "note": "Comprova la coberta",
         "items": [{"item_id": "a", "version": 1, "geometry": mapping(after)}],
+    }
+    assert client.put(endpoint, json=draft).status_code == 422
+    follow_up = client.post(collection + "/items/batch/follow-up", json={
+        "category": "fieldwork", "note": "Comprova la coberta",
+        "items": [{"item_id": "a", "version": 1}],
     }).json()["features"][0]
-    assert follow_up["properties"]["_review_geometry_edited"] is True
+    assert follow_up["properties"]["_review_geometry_edited"] is False
     assert follow_up["properties"]["review_follow_up"] == "fieldwork"
     assert follow_up["properties"]["_review_state"] == "pending"
-    assert shape(follow_up["geometry"]).equals(after)
+    assert shape(follow_up["geometry"]).equals(before)
     undo_endpoint = collection + "/items/batch/undo"
     stale_target = client.get(collection + "/undo-target").json()
-    removed = client.put(endpoint, json={
+    assert client.put(endpoint, json={
         "crs": "EPSG:4326", "review_action": "remove", "reason": "incorrect_segmentation",
         "items": [{"item_id": "b", "version": 1, "geometry": mapping(after)}, {"item_id": "c", "version": 1}],
+    }).status_code == 422
+    removed = client.post(collection + "/items/batch/remove", json={
+        "reason": "incorrect_segmentation",
+        "items": [{"item_id": "b", "version": 1}, {"item_id": "c", "version": 1}],
     }).json()["features"]
     assert all(feature["properties"]["_review_decision"] == "remove" for feature in removed)
-    assert shape(removed[0]["geometry"]).equals(after)
+    assert all(shape(feature["geometry"]).equals(before) for feature in removed)
 
     assert client.post(undo_endpoint, json={**stale_target, "latest_only": True}).status_code == 409
     target = client.get(collection + "/undo-target").json()
@@ -221,18 +280,12 @@ def test_undo_latest_review_decision_with_edited_geometry(client: TestClient) ->
         "review_action": "remove",
         "reason": "incorrect_segmentation",
     })
-    assert split.status_code == 200
-    parts = split.json()["features"]
-    assert len(parts) == 2
-    assert all(part["properties"]["_review_removal_reason"] == "incorrect_segmentation" for part in parts)
-    target = client.get(collection + "/undo-target").json()
-    assert target["items"] == [{"item_id": "a", "version": 4}]
-    restored = client.post(undo_endpoint, json=target).json()["features"]
-    assert any(item["id"] == "a" and shape(item["geometry"]).equals(before) for item in restored)
+    assert split.status_code == 422
+    assert len(client.get(collection + "/items").json()["features"]) == 3
 
 
-def test_geometry_only_batch_keeps_decisions_and_follow_up(client: TestClient) -> None:
-    """Keep accepted, discarded and doubt outcomes while changing their contours."""
+def test_geometry_batch_accepts_edits_and_undo_restores_decisions(client: TestClient) -> None:
+    """Commit contours and acceptance together, retaining prior decisions in history."""
     collection = "/api/collections/geometry-only"
     assert client.post("/api/collections", json={
         "name": "Contours", "collection_id": "geometry-only", "working_crs": "EPSG:4326",
@@ -253,15 +306,26 @@ def test_geometry_only_batch_keeps_decisions_and_follow_up(client: TestClient) -
         "version": 1, "category": "fieldwork", "note": "Comprova la coberta",
     }).status_code == 200
     payload = {
-        "crs": "EPSG:4326", "preserve_review": True,
+        "crs": "EPSG:4326",
         "items": [{"item_id": item, "version": 2, "geometry": mapping(after)} for item in ("a", "b", "c")],
     }
     endpoint = collection + "/items/batch/geometry"
-    assert client.put(endpoint, json={**payload, "review_action": "accept"}).status_code == 422
+    assert client.put(endpoint, json={**payload, "preserve_review": True}).status_code == 422
     updated = client.put(endpoint, json=payload)
     assert updated.status_code == 200
-    accepted, discarded, doubt = updated.json()["features"]
-    assert all(shape(feature["geometry"]).equals(after) for feature in (accepted, discarded, doubt))
+    for edited in updated.json()["features"]:
+        assert shape(edited["geometry"]).equals(after)
+        assert edited["properties"]["_review_geometry_edited"] is True
+        assert edited["properties"]["_review_state"] == "reviewed"
+        assert edited["properties"]["_review_decision"] == "include"
+        assert "review_follow_up" not in edited["properties"]
+    target = client.get(collection + "/undo-target").json()
+    restored = client.post(collection + "/items/batch/undo", json=target)
+    assert restored.status_code == 200
+    accepted, discarded, doubt = restored.json()["features"]
+    for original in (accepted, discarded, doubt):
+        assert shape(original["geometry"]).equals(before)
+        assert original["properties"]["_review_geometry_edited"] is False
     assert accepted["properties"]["_review_state"] == "reviewed"
     assert accepted["properties"]["_review_decision"] == "include"
     assert discarded["properties"]["_review_decision"] == "remove"
@@ -996,9 +1060,9 @@ def test_remove_manual_create_export_and_static_ui(client: TestClient) -> None:
     assert 'id="split-view"' in index.text
     assert 'id="overview-map"' in index.text
     assert 'id="overview-scale"' in index.text
-    assert 'id="comparison-mode"' in index.text
-    assert '<option value="temporal">Temps</option>' in index.text
-    assert 'id="temporal-basemap"' in index.text
+    assert 'id="comparison-mode"' not in index.text
+    assert '<option value="1">1×</option>' in index.text
+    assert 'id="comparison-basemap"' in index.text
     assert '<option value="2">2×</option>' in index.text
     assert '<option value="4" selected>4×</option>' in index.text
     assert '<option value="6">6×</option>' in index.text
@@ -1097,7 +1161,7 @@ def test_remove_manual_create_export_and_static_ui(client: TestClient) -> None:
     assert "normalizeLegacyAutomaticGrade" in script.text
     assert 'properties.automatic_acceptance_rule !== "owlv2_rejected"' in status
     assert "viewHistory" in script.text
-    assert "Desant la geometria al GeoPackage" in script.text
+    assert "Desant l’acceptació al GeoPackage" in script.text
     assert 'decide("follow-up"' in script.text
     assert "/items/batch/" in script.text
     assert "selectedItemIds" in script.text
@@ -1181,13 +1245,11 @@ def test_remove_manual_create_export_and_static_ui(client: TestClient) -> None:
     assert ".review-status-pending" in styles.text
     assert ".state.is-pending" in styles.text
     assert "background: var(--doubt)" in styles.text
-    assert "properties._review_geometry_edited === true" in script.text
-    assert "properties._review_manually_created === true" in script.text
-    assert '? "manual"' in script.text
-    assert '? "edited"' in script.text
+    assert ".review-status-edited circle" in styles.text
+    assert ".review-status-manual circle" in styles.text
     assert 'if (reviewStatus === "pending") return' not in script.text
     assert 'pending: "M9.8 9' in script.text
-    assert "reviewBadgePaths[badgeShape]" in script.text
+    assert "reviewBadgePaths[reviewStatus]" in script.text
     assert "badges.push" not in script.text
     assert "--selection: #00C5FF" in styles.text
     assert "background: var(--accepted)" in styles.text
@@ -1231,7 +1293,7 @@ def test_static_model_filter_uses_private_loaded_queue(
     assert "representative_prompt_model" in logic
     assert "function populateModelFilter" in script
     assert 'modelLineage.includes(model)' in script
-    assert "return statusMatches && modelMatches && gradeMatches" in script
+    assert "return gradeMatches && modelMatches && matchesReviewFilter(properties, status)" in script
     assert '[ui["status-filter"], ui["model-filter"], ui["grade-filter"]]' in script
     population = script.split("function populateModelFilter", 1)[1].split(
         "const selectedItems =", 1

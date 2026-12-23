@@ -569,20 +569,21 @@ def test_multiple_undo_restores_snapshots_without_deleting_history(
         ],
         geometry_crs="EPSG:25831",
     )
-    accepted = service.review_many(
+    removed = service.review_many(
         collection_id,
         [(item.item_id, item.version) for item in edited],
-        action="accept",
+        action="remove",
+        reason="duplicate",
     )
 
     first_undo = service.undo_many(
         collection_id,
-        [(item.item_id, item.version) for item in accepted],
+        [(item.item_id, item.version) for item in removed],
     )
 
     assert [item.version for item in first_undo] == [4, 4]
     assert all(item.last_action == "undone" for item in first_undo)
-    assert all(item.review_state == "pending" for item in first_undo)
+    assert all(item.review_state == "reviewed" and item.decision == "include" for item in first_undo)
     assert all(item.can_undo for item in first_undo)
     assert first_undo[0].geometry.equals(edited[0].geometry)
 
@@ -606,7 +607,7 @@ def test_multiple_undo_restores_snapshots_without_deleting_history(
             collection_id,
             item_id=first.item_id,
         )
-    ] == ["imported", "geometry_edited", "accepted", "undone", "undone"]
+    ] == ["imported", "geometry_edited", "removed", "undone", "undone"]
 
 
 def test_geometry_edits_and_manual_items_store_working_crs_wkb(
@@ -643,7 +644,7 @@ def test_geometry_edits_and_manual_items_store_working_crs_wkb(
 
     assert edited.version == 3
     assert edited.decision == "include"
-    assert edited.review_state == "pending"
+    assert edited.review_state == "reviewed"
     assert edited.removal_reason is None
     assert edited.geometry.bounds[0] > 300_000
     assert edited.geometry_edited
@@ -698,7 +699,7 @@ def test_geometry_edits_and_manual_items_store_working_crs_wkb(
     )
     with fiona.open(repository.path, layer="review_items") as source:
         current = {feature["properties"]["item_id"]: feature for feature in source}
-    assert current[edited.item_id]["properties"]["state"] == "pending"
+    assert current[edited.item_id]["properties"]["state"] == "reviewed"
     with fiona.open(repository.path, layer="review_history") as source:
         assert len(source) == 5
     event = repository.list_audit_events(
@@ -710,7 +711,7 @@ def test_geometry_edits_and_manual_items_store_working_crs_wkb(
     assert event.payload["new_geometry_wkb_hex"]
     assert event.payload["geometry_changed"] is True
     assert event.payload["before"]["decision"] == "remove"
-    assert event.payload["after"]["review_state"] == "pending"
+    assert event.payload["after"]["review_state"] == "reviewed"
 
 
 def test_solo_reviewer_can_finalize_export_and_resume_after_roster_changes(
