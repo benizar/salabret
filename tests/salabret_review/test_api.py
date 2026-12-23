@@ -136,7 +136,9 @@ def test_synchronize_waits_for_evidence_read(
     """Keep polygon evidence reads out of the GeoPackage layer-rewrite transaction."""
     from salabret_review import app
 
-    assert client.post("/api/collections", json={
+    workspace, = client.get("/api/workspaces").json()
+    prefix = f"/api/workspaces/{workspace['workspace_id']}"
+    assert client.post(prefix + "/collections", json={
         "name": "Contours", "collection_id": "masks", "working_crs": "EPSG:4326",
     }).status_code == 201
     repository = client.app.state.repository
@@ -165,10 +167,10 @@ def test_synchronize_waits_for_evidence_read(
     monkeypatch.setattr(repository, "synchronize_review", start_sync)
     monkeypatch.setattr(repository, "_sync_review_layers", record_rewrite)
     with ThreadPoolExecutor(max_workers=2) as workers:
-        layers = workers.submit(client.get, "/api/evidence/layers")
+        layers = workers.submit(client.get, prefix + "/evidence/layers")
         try:
             assert reading.wait(5)
-            sync = workers.submit(client.post, "/api/save-status")
+            sync = workers.submit(client.post, prefix + "/save-status")
             assert synchronizing.wait(5)
             assert not rewriting.wait(0.1)
         finally:
