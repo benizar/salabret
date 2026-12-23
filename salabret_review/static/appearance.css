@@ -5,6 +5,7 @@
   --desk-bg: ButtonFace; --desk-fg: ButtonText; --desk-control: color-mix(in srgb, ButtonFace 76%, Canvas);
   --desk-line: color-mix(in srgb, ButtonText 23%, ButtonFace); --desk-muted: color-mix(in srgb, ButtonText 76%, ButtonFace);
   --desk-active: color-mix(in srgb, Highlight 32%, ButtonFace);
+  --desk-active-line: var(--desk-line); --desk-focus: Highlight;
 }
 :root[data-ui-scheme=light] {color-scheme:light;}
 :root[data-ui-scheme=dark] {
@@ -16,6 +17,8 @@
   --secondary:color-mix(in srgb, CanvasText 78%, Canvas);
   --cool:#9ed4ee; --warm:#f1c276; --alert:#ffada0; --good:#9adcac;
   --desk-bg:var(--surface); --desk-control:var(--raised); --desk-line:var(--frame);
+  --desk-active:color-mix(in srgb, var(--ortho) 36%, var(--desk-control));
+  --desk-active-line:var(--ortho); --desk-focus:var(--fish);
 }
 :root[data-ui-scheme=dark] body {
   --paper:var(--ground); --panel:var(--surface); --ink:CanvasText; --muted:var(--secondary); --line:var(--frame);
@@ -40,10 +43,10 @@
        .map-inspection-controls .active-mask-summary,.comparison-controls,.selection-bar,.edit-bar,.busy-indicator) {
     background:var(--raised);color:var(--ink);border-color:var(--line);
   }
-  & .workbench-window .block-number, & :is(.calada-column button[aria-haspopup=dialog],.check-status) {color:var(--cool);}
+  & .workbench-window .block-number, & :is(.calada-column button[aria-haspopup=dialog],.check-status) {color:var(--muted);}
   & .calada-column article.model-config-card {color:var(--ink);background:var(--panel);border-color:var(--line);}
   & .calada-column article.model-config-card:has(> label input:checked), & #analysis-panes button[aria-pressed=true] {
-    background:color-mix(in srgb, #4899bf 27%, var(--panel));border-color:#6ea9c2;
+    background:var(--desk-active);border-color:var(--desk-active-line);
   }
   & :is(.read-only .calada-column,.read-only .form-section,.read-only .model-config-card,.read-only .vocabulary-panel) {background:var(--ground);color:var(--muted);}
   & .read-only .calada-column > :is(h2,.form-section) {color:var(--muted);}
@@ -56,8 +59,13 @@
   & :is(.estimate-card.unavailable,.analysis-notice.warning,.duration-projection-warning,.job-state.prepared,.job-state.stale,.legacy-context-summary) {background:#453c2c;color:var(--warm);}
   & li[data-status=warning] .check-status {color:var(--warm);}
   & :is(.job-state.invalid,.job-state.incomplete,.job-state.failed,.job-state.cancelled,.proposal-state.rejected) {color:var(--alert);background:#493434;}
-   & :is(#job-progress,.leaflet-control-layers,.leaflet-control-zoom a,.map-view-button,.state,.action-button:not(.primary,.doubt,.danger,.geometry-action),.proposal-card button:not([data-proposal-action=accept])) {background:var(--surface);color:var(--ink);border-color:var(--line);}
-  & :is(.map-view-button,.action-button.selection-action)[aria-pressed=true], & .goto-control button {background:var(--desk-active);color:var(--desk-fg);}
+  & :is(.leaflet-control-layers,.leaflet-control-zoom a,.map-view-button,.state,.action-button:not(.primary,.doubt,.danger)),
+  & :where(#job-progress,.proposal-card button:not([data-proposal-action=accept]),.goto-control button) {background:var(--surface);color:var(--ink);border-color:var(--line);}
+  & :is(.map-view-button,.action-button)[aria-pressed=true], & .action-button.geometry-action[aria-expanded=true] {background:var(--desk-active);color:var(--desk-fg);border-color:var(--desk-active-line);}
+  & .action-button.geometry-action[aria-pressed=true] {box-shadow:none;}
+  & .tabs button[aria-selected=true] {background:var(--desk-active);color:var(--desk-fg);border-bottom-color:var(--desk-active-line);}
+  & .workspace-actions .geometry-range input[type=range],
+  & :is(.legend-scope,.legend-layer-group,.remove-reasons) input {accent-color:var(--ortho);}
   & :is(.state.is-green,.state.is-accepted,.proposal-state.accepted) {color:var(--good);}
   & :is(.state.is-orange,.state.is-waiting,.mask-evidence-warning) {color:var(--warm);}
   & :is(.state.is-removed,.state.is-red,.dialog-error,#message) {color:var(--alert);}

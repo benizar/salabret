@@ -300,17 +300,14 @@
             <p id="geometry-hint" class="action-hint"></p>
             <div class="action-buttons-inline">
               <button id="geometry-freehand" type="button" title="Dibuixa un contorn propi al mapa" hidden><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#draw-rectangle"></use></svg><span>Dibuixa a mà</span></button>
-              <button id="restore-geometry" class="icon-control" type="button" title="Restaura el contorn inicial" aria-label="Restaura el contorn inicial"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#undo"></use></svg></button>
-            </div>
-            <fieldset id="geometry-pilot-tools" class="geometry-settings" hidden>
-              <legend>Pilot automàtic d’edició</legend>
-              <div class="action-buttons-inline">
-                <button id="geometry-pilot" type="button" title="Proposa el Simplificat màgic i el marge a les captures pendents" aria-pressed="false">Activa el pilot</button>
+              <button id="restore-geometry" class="icon-control" type="button" title="Torna a la màscara original (Ctrl+Z)" aria-label="Torna a la màscara original" aria-keyshortcuts="Control+Z Meta+Z"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#undo"></use></svg></button>
+              <fieldset id="geometry-pilot-tools" hidden>
+                <legend class="action-sr-only">Pilot automàtic d’edició</legend>
+                <button id="geometry-pilot" class="icon-control" type="button" title="Previsualitza la Forma màgica i el marge en les captures pendents" aria-label="Pilot automàtic d’edició" aria-pressed="false"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#robot"></use></svg></button>
                 <label for="geometry-pilot-pixels">Marge (px)</label>
-                <input id="geometry-pilot-pixels" type="number" min="0" max="1000" step="1" value="1" title="Marge exterior en píxels de l’ortofoto; 0 desactiva el marge" required>
-              </div>
-              <p id="geometry-pilot-hint" class="action-hint"></p>
-            </fieldset>
+                <input id="geometry-pilot-pixels" type="number" min="0" max="1000" step="1" value="1" title="Marge exterior per a la pròxima previsualització; 0 desactiva el marge" required>
+              </fieldset>
+            </div>
             <fieldset id="simplify-target" class="geometry-settings">
               <legend>Simplifica el contorn</legend>
               <label for="vertex-slider">Màxim de vèrtexs</label>
@@ -322,13 +319,11 @@
             </fieldset>
             <fieldset id="reshape-tools" class="geometry-settings">
               <legend>Formes</legend>
-              <button id="magic-shape" class="geometry-magic" type="button" title="Previsualitza la forma més semblant al contorn, tenint en compte girs i simetries" disabled><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#magic-shape"></use></svg>Simplificat màgic</button>
-              <div id="shape-choices" class="action-buttons-inline"></div>
-              <div class="action-buttons-inline" role="group" aria-label="Envolupants del contorn">
+              <div class="action-buttons-inline">
+                <button id="magic-shape" class="geometry-magic" type="button" title="Previsualitza la forma més semblant al contorn, tenint en compte girs i simetries"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#magic-shape"></use></svg>Forma màgica</button>
                 <button class="icon-control" type="button" data-hull="convex_hull" title="Envolupant convexa · Cobreix la captura i ompli els entrants" aria-label="Envolupant convexa"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#convex-hull"></use></svg></button>
                 <button class="icon-control" type="button" data-hull="concave_hull" title="Envolupant còncava · Cobreix la captura i pot conservar entrants" aria-label="Envolupant còncava"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#concave-hull"></use></svg></button>
               </div>
-              <p id="shape-catalog-status" class="action-hint" role="status"></p>
             </fieldset>
             <fieldset id="transform-tools" class="geometry-settings">
               <legend>Transformacions</legend>

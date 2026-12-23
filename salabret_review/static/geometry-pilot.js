@@ -1,5 +1,5 @@
 /** Suggest one provisional shape per pending capture while the pilot is on. */
-export function geometryPilot({panel, toggle, pixels, hint}, {preview, update}) {
+export function geometryPilot({panel, toggle, pixels}, {preview, update}) {
   let enabled = false;
   let attemptedId;
   let state;
@@ -22,11 +22,12 @@ export function geometryPilot({panel, toggle, pixels, hint}, {preview, update}) 
       panel.disabled = state.busy;
       toggle.disabled = !enabled && state.dirty;
       toggle.setAttribute("aria-pressed", String(enabled));
-      toggle.textContent = enabled ? "Pilot actiu" : "Activa el pilot";
       pixels.disabled = !state.pixelSize;
-      hint.textContent = state.pixelSize
-        ? "Simplificat màgic i marge a les captures pendents sense editar. Nou marge: s’aplica a la pròxima previsualització."
-        : "Simplificat màgic sense marge: l’eixida no té una mida de píxel registrada.";
+      const action = enabled ? "Desactiva" : "Activa";
+      const proposal = state.pixelSize
+        ? "Previsualitza la Forma màgica i el marge en les captures pendents sense editar."
+        : "Previsualitza la Forma màgica sense marge: l’eixida no té una mida de píxel registrada.";
+      toggle.title = `${action} el pilot automàtic · ${proposal}`;
 
       if (!enabled || state.busy || state.dirty || !state.pending || state.id === attemptedId) return;
       const {id} = state;

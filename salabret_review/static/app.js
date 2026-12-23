@@ -12,7 +12,6 @@ import {evidenceForCapture} from './review-scope.mjs';
 import {geometryHandles, hexagonInView} from './geometry-handles.js';
 import {geometryCut} from './geometry-cut.js';
 import {geometryPilot} from './geometry-pilot.js';
-import {geometryPresets} from './geometry-presets.js';
 
 (() => {
   "use strict";
@@ -53,10 +52,10 @@ import {geometryPresets} from './geometry-presets.js';
     "omit-model", "omit-model-dialog", "omit-model-description",
     "geometry-action", "geometry-tools", "simplify-target", "vertex-limit", "vertex-slider",
     "vertex-range", "save-geometry", "accept-geometry", "restore-geometry",
-    "cancel-geometry", "geometry-feedback", "reshape-tools", "transform-tools", "split-geometry",
+    "cancel-geometry", "geometry-feedback", "reshape-tools", "magic-shape", "transform-tools", "split-geometry",
     "geometry-title", "geometry-subtitle", "geometry-hint", "geometry-vertices", "geometry-handles",
     "geometry-handle-rotate", "geometry-freehand",
-    "geometry-pilot-tools", "geometry-pilot", "geometry-pilot-pixels", "geometry-pilot-hint",
+    "geometry-pilot-tools", "geometry-pilot", "geometry-pilot-pixels",
     "proposal-section", "proposal-mode", "proposal-list",
     "toggle-mask-summary", "active-mask-summary", "active-mask-data",
     "mask-evidence", "selected-geometry-title", "parcel-metadata", "parcel-facts",
@@ -134,10 +133,6 @@ import {geometryPresets} from './geometry-presets.js';
     feedback: text => { ui["geometry-feedback"].textContent = text; },
     applied: layer => recordGeometryTool(layer, "split"),
   });
-  const loadPresets = geometryPresets(
-    ui["reshape-tools"],
-    (operation, flags = {preset: true}) => previewGeometry(operation, {}, flags),
-  );
   const vertexEvents = "pm:markerdragend pm:vertexadded pm:vertexremoved";
   const transformHandles = geometryHandles(L, map, (layer, tool) => {
     recordGeometryTool(layer, tool);
@@ -160,7 +155,6 @@ import {geometryPresets} from './geometry-presets.js';
     panel: ui["geometry-pilot-tools"],
     toggle: ui["geometry-pilot"],
     pixels: ui["geometry-pilot-pixels"],
-    hint: ui["geometry-pilot-hint"],
   }, {
     preview: pixels => previewGeometry("auto_edit", {pixels}),
     update: updateButtons,
@@ -577,7 +571,21 @@ import {geometryPresets} from './geometry-presets.js';
       layer.getElement()?.classList.toggle("review-out-of-scope", outsideCaptureScope(itemId(layer.feature)));
     });
     reviewStatusLayer.eachLayer(marker => {
-      marker.getElement()?.classList.toggle("review-out-of-scope", outsideCaptureScope(marker.options.reviewItemId));
+      const id = marker.options.reviewItemId;
+      const selected = selectedItemIds.has(id);
+      const active = selected && id === activeId;
+      const icon = marker.options.icon;
+      const className = [
+        "review-status-marker",
+        selected && "review-marker-selected",
+        active && "review-marker-active",
+        outsideCaptureScope(id) && "review-out-of-scope",
+      ].filter(Boolean).join(" ");
+      if (icon.options.className !== className) {
+        icon.options.className = className;
+        marker.setIcon(icon);
+        marker.setZIndexOffset(active ? 20000 : selected ? 10000 : 0);
+      }
     });
   }
 
@@ -1162,6 +1170,10 @@ import {geometryPresets} from './geometry-presets.js';
       || draftChanged || selectedItems().some(
       (selected) => metadata(selected)._review_can_undo !== true,
     );
+    ui.undo.title = editing ? "Desfés l’últim canvi desat" : "Desfés (Ctrl+Z)";
+    ui.undo.querySelector("kbd").hidden = editing;
+    if (editing) ui.undo.removeAttribute("aria-keyshortcuts");
+    else ui.undo.setAttribute("aria-keyshortcuts", "Control+Z Meta+Z");
     ui.edit.disabled = busy || (!editing && (
       proposalTriage
       || !geometryReady
@@ -1196,6 +1208,9 @@ import {geometryPresets} from './geometry-presets.js';
       : "Dibuixa un contorn propi al mapa";
     ui["accept-geometry"].hidden = managedReview();
     ui["restore-geometry"].disabled = busy || drawingDraft || !editingLayers.length;
+    const restoreLabel = creating ? "Torna al contorn inicial" : "Torna a la màscara original";
+    ui["restore-geometry"].setAttribute("aria-label", restoreLabel);
+    ui["restore-geometry"].title = `${restoreLabel} (Ctrl+Z)`;
     ui["split-geometry"].hidden = !singleGeometry || creating || managedReview();
     ui["split-geometry"].disabled = busy;
     ui["split-geometry"].setAttribute("aria-pressed", String(cut.drawing));
@@ -1784,7 +1799,7 @@ import {geometryPresets} from './geometry-presets.js';
       : cut.cuts.length ? "Revisa les peces abans de desar els talls."
       : geometryInput === "handles"
       ? `Mou amb les fletxes o arrossegant el centre. Arrossega les cantonades per ${handlesRotating ? "girar" : "canviar la mida"}. Doble clic al centre per alternar.`
-      : "Arrossega els vèrtexs al mapa. Els canvis s’apliquen quan els deses.";
+      : "Arrossega els vèrtexs per ajustar la captura.";
   }
 
   function pauseGeometryInput() {
@@ -1818,7 +1833,6 @@ import {geometryPresets} from './geometry-presets.js';
   }
 
   function openGeometryPanel(trigger) {
-    loadPresets(() => request(workspaceApi("/geometry-shapes")));
     const creating = mode === "create";
     ui["geometry-title"].textContent = creating ? "Crea una captura" : "Ajusta la captura";
     ui["geometry-subtitle"].textContent = creating ? "(màscara manual)" : "(edició de geometria)";
@@ -1930,6 +1944,10 @@ import {geometryPresets} from './geometry-presets.js';
   });
   ui["vertex-slider"].addEventListener("change", simplify);
   ui["vertex-limit"].addEventListener("change", simplify);
+  ui["magic-shape"].addEventListener("click", () => previewGeometry("auto_shape", {}, {preset: true}));
+  ui["reshape-tools"].querySelectorAll("[data-hull]").forEach(button => {
+    button.addEventListener("click", () => previewGeometry(button.dataset.hull));
+  });
   ui["transform-tools"].querySelectorAll("[data-transform]").forEach(button => {
     button.addEventListener("click", () => previewGeometry(button.dataset.transform));
   });
@@ -2477,6 +2495,13 @@ import {geometryPresets} from './geometry-presets.js';
     }
     const target = event.target;
     const typing = target.matches("input, textarea, select, [role=separator]") || target.isContentEditable;
+    const undoShortcut = (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey
+      && event.key.toLowerCase() === "z";
+    if (undoShortcut && mode !== null && !typing) {
+      event.preventDefault();
+      if (!ui["restore-geometry"].disabled) ui["restore-geometry"].click();
+      return;
+    }
     if (event.key === "Shift" && !typing && mode === null && !busy) {
       shiftPressed = true;
       updateButtons();
@@ -2484,7 +2509,7 @@ import {geometryPresets} from './geometry-presets.js';
     }
     if (typing || target.closest("#actions-panel") || mode !== null || busy) return;
     if (event.key === "Enter" && target.closest("a, button, summary")) return;
-    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z") {
+    if (undoShortcut) {
       event.preventDefault();
       if (!ui.undo.disabled) ui.undo.click();
     } else if (event.key === "Escape") {

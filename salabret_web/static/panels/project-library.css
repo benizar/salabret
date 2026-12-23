@@ -8,7 +8,7 @@
 .library-table [data-source] {border-inline-start:3px solid var(--source-colour);}
 .library-table [data-source] b,.library-table th[data-source] {color:var(--source-ink);}
 .library-table tbody tr {cursor:pointer;background:var(--panel);}
-.library-table tbody tr:is(:hover,:focus-within) {background:var(--desk-active);}
+.library-table tbody tr:is(:hover,:focus-within) {background:var(--desk-control);}
 .library-table tr.current-project td:first-child {border-inline-start:3px solid var(--ortho);}
 .library-table :is(b,small,code) {display:block;margin:.2rem 0;}
 .library-table small,.library-table code {color:var(--muted);font-size:.84rem;}

@@ -25,6 +25,7 @@
   <symbol id="rectangle" viewBox="0 0 24 24"><rect x="4" y="6" width="16" height="12" rx="1"/></symbol>
   <symbol id="vertices" viewBox="0 0 24 24"><path d="M7 5h10m3 3v8m-3 3H7m-3-3V8"/><circle cx="4" cy="5" r="2"/><circle cx="20" cy="5" r="2"/><circle cx="20" cy="19" r="2"/><circle cx="4" cy="19" r="2"/></symbol>
   <symbol id="magic-shape" viewBox="0 0 24 24"><path d="m5 19 10-10 3 3L8 22Zm10-10 3 3M5 3v6M2 6h6m12-5v6m-3-3h6"/></symbol>
+  <symbol id="robot" viewBox="0 0 24 24"><rect x="4" y="7" width="16" height="13" rx="2"/><path d="M12 7V3m-2 0h4M2 11v5m20-5v5M9 12h.01m5.99 0h.01M9 16h6"/></symbol>
   <symbol id="convex-hull" viewBox="0 0 24 24"><path d="m3 13 3-8 9-2 6 6-1 9-9 3Z"/></symbol>
   <symbol id="concave-hull" viewBox="0 0 24 24"><path d="m3 13 3-8 9-2 6 6-8 1 7 8-9 3Z"/></symbol>
   <symbol id="mirror" viewBox="0 0 24 24"><path d="M12 3v18M9 6l-5 5v6h5zM15 6l5 5v6h-5z"/></symbol>

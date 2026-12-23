@@ -319,6 +319,32 @@ def test_rectangle_preview_covers_both_ends_of_a_rotated_row(client: TestClient)
     assert client.get(collection + "/items").json()["features"] == []
 
 
+def test_magic_shape_catalog_uses_a_triangle_with_clipped_corners(client: TestClient) -> None:
+    """Magic and the pilot try the clipped triangle instead of sharp triangles or the trapezoid."""
+    from shapely.affinity import scale, translate
+
+    from salabret_review.geometry_tools import project_geometry
+    from salabret_review.shape_catalog import load_shape_catalog
+
+    templates = load_shape_catalog()
+    assert {key for key, template in templates.items() if template.automatic} == {
+        "rectangle", "l_shape", "hexagon", "clipped_triangle",
+    }
+    crs = "EPSG:25831"
+    collection = "/api/collections/clipped"
+    assert client.post("/api/collections", json={
+        "name": "Clipped corners", "collection_id": "clipped", "working_crs": crs,
+    }).status_code == 201
+    triangle = translate(scale(templates["clipped_triangle"].polygon, 20, 20), 350_000, 4_550_000)
+    for operation in ("auto_shape", "auto_edit"):
+        preview = client.post(collection + "/geometry-preview", json={
+            "geometry": mapping(project_geometry(triangle, crs, "EPSG:4326")),
+            "operation": operation,
+            "pixels": 0,
+        }).json()
+        assert preview["shape_id"] == "clipped_triangle" and preview["vertices"] == 6
+
+
 @pytest.mark.parametrize(
     ("operation", "angle", "xfact", "yfact"),
     [
@@ -329,13 +355,22 @@ def test_rectangle_preview_covers_both_ends_of_a_rotated_row(client: TestClient)
     ids=["rotated", "horizontal-reflection", "vertical-reflection"],
 )
 def test_magic_shape_fits_rotated_and_reflected_contours(
-    client: TestClient, operation: str, angle: float, xfact: int, yfact: int,
+    client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    operation: str, angle: float, xfact: int, yfact: int,
 ) -> None:
     """Keep the orientation and handedness of a slightly noisy asymmetric mask."""
     from shapely.affinity import rotate, scale, translate
 
+    from salabret_review import shape_catalog
     from salabret_review.geometry_tools import project_geometry
 
+    catalog = tmp_path / "asymmetric-shapes.yaml"
+    catalog.write_text(
+        "shapes:\n  - id: triangle_scalene\n    label: Triangle escalè\n"
+        "    vertices: [[0, 0], [1, 0], [0.28, 0.65]]\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(shape_catalog, "CATALOG", catalog)
     crs = "EPSG:25831"
     collection = "/api/collections/oriented-shapes"
     assert client.post("/api/collections", json={
@@ -759,7 +794,7 @@ def test_remove_manual_create_export_and_static_ui(client: TestClient) -> None:
     assert '<option value="8">8×</option>' in index.text
     assert 'id="undo"' in index.text
     assert "Control+Z" in index.text
-    assert 'id="restore-geometry"' in index.text and "Restaura el contorn inicial" in index.text
+    assert 'id="restore-geometry"' in index.text and "Torna a la màscara original (Ctrl+Z)" in index.text
     assert 'id="magic-shape"' in index.text
     assert 'id="busy"' in index.text
     assert 'id="doubt"' in index.text

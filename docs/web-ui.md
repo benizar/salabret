@@ -64,11 +64,11 @@ Canviar la selecció cancel·la el descart que estaves preparant.
 Amb una sola màscara en edició, el lliscador simplifica el contorn quan el mous,
 conservant les parts i els forats. Comença al nombre real de vèrtexs i, quan
 tries una forma, mostra el recompte de la plantilla sense perdre el contorn
-de referència que pots tornar a simplificar amb el lliscador. **Rectangle**
-usa el rectangle orientat més menut que cobreix tot el contorn, també quan
-el tria **Simplificat màgic**. **Forma en L**, **Hexàgon**, **Trapezi** i els
-triangles són plantilles d’àrea equivalent.
-**Simplificat màgic** ajusta girs i simetries horitzontals i verticals de les
+de referència que pots tornar a simplificar amb el lliscador.
+**Forma màgica** concentra les plantilles en un botó: **Rectangle** usa el
+rectangle orientat més menut que cobreix tot el contorn; **Forma en L**,
+**Hexàgon** i **Triangle amb les cantonades retallades** són plantilles d’àrea
+equivalent. L’eina ajusta girs i simetries horitzontals i verticals de les
 plantilles al contorn. Compara el solapament i la distància de Hausdorff
 normalitzada, i previsualitza la forma més pròxima en la seua orientació.
 El resultat es pot restaurar o desar com qualsevol altra edició.
@@ -76,8 +76,9 @@ A **Formes**, les envolupants es calculen a partir de la captura activa. La
 convexa ompli els entrants del contorn; la còncava en pot conservar. El
 resultat es pot simplificar amb el mateix lliscador.
 **Transformacions** conté les simetries, l’edició de vèrtexs i els botons que
-activen els tiradors de **Reescala** i **Gira**. La icona **Restaura el contorn
-inicial** desfà els canvis provisionals sense eixir de l’edició.
+activen els tiradors de **Reescala** i **Gira**. Dins de l’edició,
+**Torna a la màscara original** (`Ctrl+Z`, `⌘Z` al Mac) restaura el contorn
+que tenia la captura abans dels canvis provisionals.
 Es poden arrossegar els vèrtexs sense ajust automàtic a altres
 punts, línies o contorns. **Cancel·la** (Esc) recupera el contorn anterior.
 En revisió individual, quan edites una captura existent, **Desa i accepta**
@@ -90,8 +91,8 @@ prémer **Edita** per acabar. Les capes `masks` i `proposal_masks` de l’eixida
 conserven les geometries del model; `review_items` i `review_history` del
 GeoPackage guarden l’estat de Revisió i les versions anteriors.
 
-Amb **Pilot automàtic d’edició** actiu, les captures pendents seleccionades
-que encara no s’han editat reben una previsualització de **Simplificat màgic**
+Amb **Pilot automàtic d’edició** actiu (icona del robot), les captures pendents seleccionades
+que encara no s’han editat reben una previsualització de **Forma màgica**
 seguida d’un marge exterior d’**1 píxel** d’ortofoto per defecte. El marge es
 pot ajustar per a la pròxima previsualització; amb **0** només s’aplica la
 forma. Si l’eixida no té mida de píxel registrada, el pilot
@@ -99,7 +100,12 @@ només proposa la forma. La proposta es pot ajustar, restaurar, desar o
 acceptar com qualsevol altra edició.
 
 En posar el punter sobre un control d’edició o enfocar-lo amb el teclat,
-es mostra una ajuda breu.
+es mostra una ajuda breu. En mode fosc, el blau del logo marca la pestanya
+activa i els controls seleccionats; el verd de la xarxa destaca accions
+principals com **Forma màgica** i **Desa i accepta**.
+Al mapa, les icones de les captures seleccionades tenen una vora blava i
+conserven el símbol de revisió. La icona de la captura activa es dibuixa
+davant de les altres.
 
 L’auditoria del GeoPackage registra les eines aplicades i l’ordre en què
 s’han usat en cada edició desada. El **Quadern de pesca** conserva les accions
@@ -120,14 +126,14 @@ El catàleg és `res/catalogs/geometry-shapes.yaml`. Per afegir una forma,
 declara `id`, `label` i `vertices` (parells `[x, y]`, sense repetir el primer
 vèrtex). `fit: similarity` conserva les proporcions; `fit: bounds` adapta els
 dos eixos a l’extensió orientada; `fit: envelope` usa el rectangle envolvent
-orientat i requereix quatre cantonades alineades amb els eixos al catàleg.
-En tornar a obrir l’edició, el visor carrega
-el catàleg vigent i dibuixa les icones a partir dels mateixos vèrtexs.
+orientat i requereix un rectangle amb costats paral·lels als eixos del catàleg.
+El servei consulta el catàleg vigent quan calcula **Forma màgica**.
+`automatic: false` conserva l’operació explícita de l’API i exclou la
+plantilla de la selecció automàtica.
 
 **Crea nova** posa un hexàgon provisional al centre del mapa, d’un quart
 de l’altura visible quan hi ha prou amplada. El panell **Accions** utilitza
-les mateixes eines de geometria, inclosos l’hexàgon i els triangles equilàter,
-isòsceles, rectangle i escalè. Cada forma té un botó amb la seua icona.
+les mateixes eines de geometria, inclosa **Forma màgica**.
 Amb els tiradors pots arrossegar el centre o usar les
 fletxes per moure la captura un píxel de pantalla per pulsació. Arrossega una
 cantonada per canviar-ne la mida. Fes doble clic al

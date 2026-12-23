@@ -6,16 +6,16 @@
 .documented-workspace > main {min-width:0;}
 .pane-splitter {position:relative;align-self:stretch;cursor:col-resize;touch-action:none;user-select:none;background:linear-gradient(to right,transparent 45%,var(--desk-line) 45% 55%,transparent 55%);}
 .pane-splitter::after {content:"";position:absolute;inset:50% auto auto 50%;transform:translate(-50%,-50%);width:4px;height:2.7rem;border-radius:4px;background:var(--desk-muted);}
-.pane-splitter:hover,.pane-splitter:focus-visible {background:var(--desk-active);outline:1px solid var(--desk-muted);outline-offset:-1px;}
+.pane-splitter:hover,.pane-splitter:focus-visible {background:var(--desk-control);outline:1px solid var(--desk-muted);outline-offset:-1px;}
 .tool-ribbon {container:tools / inline-size;min-height:0;overflow:auto;display:flex;flex-direction:column;align-items:stretch;padding:.85rem .45rem;gap:.65rem;background:var(--desk-bg);}
 .tool-ribbon :is(.ribbon-group,.project-tools,#calada-actions,#analysis-panes) {display:flex;flex-direction:column;align-items:stretch;gap:.6rem;margin:0;padding:0;border:0;}
 .tool-ribbon .ribbon-foot {margin-top:auto;padding-top:.75rem;}
 .tool-ribbon button {box-sizing:border-box;display:flex;align-items:center;gap:.55rem;width:100%;min-height:2.8rem;padding:.45rem .6rem;border:1px solid var(--desk-line);border-radius:5px;text-align:start;color:var(--desk-fg);background:var(--desk-control);font:550 .94rem/1.25 system-ui,sans-serif;overflow-wrap:anywhere;}
-.tool-ribbon button[aria-pressed=true] {background:var(--desk-active);border-color:var(--muted);}
+.tool-ribbon button[aria-pressed=true] {background:var(--desk-active);border-color:var(--desk-active-line);}
 .tool-ribbon button.danger:not(:disabled) {color:var(--red);}
 .tool-ribbon button:disabled {color:GrayText;cursor:not-allowed;border:1px solid var(--desk-line);}
-.tool-ribbon button:hover:not(:disabled) {border-color:var(--muted);}
-.tool-ribbon button:focus-visible {outline:2px solid Highlight;outline-offset:-2px;}
+.tool-ribbon button:hover:not(:disabled,[aria-pressed=true]) {border-color:var(--muted);}
+.tool-ribbon button:focus-visible {outline:2px solid var(--desk-focus);outline-offset:-2px;}
 .tool-ribbon button svg {width:1.4rem;height:1.4rem;flex:none;}
 @media(max-width:68.75rem){
   .documented-workspace {--ribbon-width:4rem;}

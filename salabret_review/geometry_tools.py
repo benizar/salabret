@@ -169,7 +169,7 @@ def _fit_template(
 
 
 def _closest_template(
-    geometry: BaseGeometry, templates: dict[str, ShapeTemplate],
+    geometry: BaseGeometry, templates: Sequence[ShapeTemplate],
 ) -> tuple[ShapeTemplate, BaseGeometry]:
     rectangle = _rotated_rectangle(geometry)
     heading = _heading(rectangle)
@@ -215,7 +215,7 @@ def _closest_template(
         return error, candidate
 
     template, (_, fitted) = min(
-        ((template, best_fit(template)) for template in templates.values()),
+        ((template, best_fit(template)) for template in templates),
         key=lambda candidate: candidate[1][0],
     )
     return template, fitted
@@ -267,7 +267,10 @@ def geometry_preview(
         if result is working and isinstance(geometry, (Polygon, MultiPolygon)) and geometry.is_valid:
             return {"geometry": mapping(geometry), "vertices": _vertex_count(geometry)}
     elif automatic:
-        template, result = _closest_template(working, templates)
+        candidates = [template for template in templates.values() if template.automatic]
+        if not candidates:
+            raise ValueError("El catàleg no té cap plantilla activa per a Forma màgica.")
+        template, result = _closest_template(working, candidates)
         attributes = {"shape_id": template.shape_id, "shape_label": template.label}
         if operation == "auto_edit" and buffer_distance_m:
             result = _buffer_geometry(result, buffer_distance_m, crs)

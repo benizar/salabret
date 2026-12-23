@@ -322,8 +322,8 @@ def exercise(browser: webdriver.Chrome) -> None:
     by_id('fit-coverage').click()
     assert js("""
         const bg = id => getComputedStyle(document.getElementById(id)).backgroundColor;
-        return bg('accept') === getComputedStyle(document.querySelector('.decision.accepted')).backgroundColor
-            && bg('edit') === bg('draw') && bg('edit') !== bg('accept');
+        return bg('accept') === 'rgb(23, 78, 80)' && bg('edit') === bg('draw')
+            && bg('edit') !== bg('accept') && bg('edit') !== bg('review-link');
     """)
     by_id('split-view').click()
     wait.until(lambda _: js("return !!document.querySelector('#overview-map .leaflet-tile-loaded')"))
@@ -631,18 +631,24 @@ def exercise_mask_metadata(browser: webdriver.Chrome) -> None:
     limit.send_keys('5', Keys.TAB)
     wait.until(lambda _: 'previsualització sense desar' in by_id('geometry-feedback').text)
     assert int(by_id('geometry-feedback').text.split()[0]) <= 5
-    shape_button = lambda name: browser.find_element(By.CSS_SELECTOR, f'#shape-choices [data-shape="{name}"]')
-    wait.until(lambda _: shape_button('rectangle').is_enabled())
-    ActionChains(browser).move_to_element(shape_button('rectangle')).perform()
-    wait.until(lambda _: by_id('action-tooltip').text == 'Rectangle')
-    shape_button('rectangle').send_keys(Keys.TAB)
-    wait.until(lambda _: by_id('action-tooltip').text == 'Forma en L')
-    shape_button('rectangle').click()
-    wait.until(lambda _: by_id('geometry-feedback').text.startswith('4 vèrtexs'))
-    assert by_id('vertex-slider').get_property('value') == '4'
+    magic = by_id('magic-shape')
+    assert magic.text == 'Forma màgica'
+    assert len(by_id('reshape-tools').find_elements(By.TAG_NAME, 'button')) == 3
+    active_colour = by_id('actions-tab').value_of_css_property('background-color')
+    assert by_id('review-link').value_of_css_property('background-color') == active_colour
+    assert by_id('edit').value_of_css_property('background-color') == active_colour
+    assert by_id('geometry-vertices').value_of_css_property('background-color') == active_colour
+    assert by_id('geometry-handles').value_of_css_property('background-color') != active_colour
+    assert magic.value_of_css_property('background-color') == by_id('accept-geometry').value_of_css_property('background-color')
+    assert magic.value_of_css_property('background-color') != active_colour
+    ActionChains(browser).move_to_element(magic).perform()
+    wait.until(lambda _: 'girs i simetries' in by_id('action-tooltip').text)
+    magic.send_keys(Keys.TAB)
+    wait.until(lambda _: by_id('action-tooltip').text.startswith('Envolupant convexa'))
+    magic.click()
+    wait.until(lambda _: 'previsualització sense desar' in by_id('geometry-feedback').text)
+    assert by_id('vertex-slider').get_property('value') == by_id('geometry-feedback').text.split(' · ')[1].split()[0]
     assert by_id('vertex-slider').get_attribute('max') == '7'
-    shape_button('l_shape').click()
-    wait.until(lambda _: by_id('geometry-feedback').text.startswith('6 vèrtexs'))
     by_id('reshape-tools').find_element(By.CSS_SELECTOR, '[data-hull="concave_hull"]').click()
     wait.until(lambda _: by_id('geometry-feedback').text.startswith('Envolupant còncava'))
     by_id('reshape-tools').find_element(By.CSS_SELECTOR, '[data-hull="convex_hull"]').click()
@@ -650,7 +656,8 @@ def exercise_mask_metadata(browser: webdriver.Chrome) -> None:
     by_id('mirror-geometry').click()
     wait.until(lambda _: 'previsualització sense desar' in by_id('geometry-feedback').text)
     browser.execute_script("arguments[0].scrollIntoView({block: 'center'})", by_id('restore-geometry'))
-    by_id('restore-geometry').click()
+    assert by_id('restore-geometry').get_attribute('title') == 'Torna a la màscara original (Ctrl+Z)'
+    by_id('restore-geometry').send_keys(Keys.CONTROL, 'z')
     assert 'Contorn inicial restaurat' in by_id('geometry-feedback').text
     assert by_id('vertex-slider').get_property('value') == '7'
     by_id('cancel-geometry').click()
@@ -660,7 +667,12 @@ def exercise_mask_metadata(browser: webdriver.Chrome) -> None:
     by_id('edit').click()
     wait.until(lambda _: by_id('vertex-range').text)
     assert by_id('vertex-slider').get_property('value') == '7'
-    by_id('geometry-pilot').click()
+    robot = by_id('geometry-pilot')
+    assert not robot.text and robot.get_attribute('aria-label') == 'Pilot automàtic d’edició'
+    assert robot.find_element(By.CSS_SELECTOR, 'use').get_dom_attribute('href').endswith('#robot')
+    ActionChains(browser).move_to_element(robot).perform()
+    wait.until(lambda _: 'Previsualitza la Forma màgica i el marge' in by_id('action-tooltip').text)
+    robot.click()
     wait.until(lambda _: '+ 1 px ·' in by_id('geometry-feedback').text)
     with urlopen(f'{project_url}/api/workspaces/{workspace}/collections/masks/items/mask-with-evidence') as response:
         assert json.load(response)['properties']['_review_state'] == 'pending'
@@ -689,8 +701,14 @@ def exercise_mask_metadata(browser: webdriver.Chrome) -> None:
     by_id('goto-input').send_keys('accepted', Keys.ENTER)
     wait.until(lambda _: by_id('current-id').text == 'accepted')
     by_id('actions-tab').click()
-    shape_button('triangle_right').click()
-    wait.until(lambda _: by_id('geometry-feedback').text.startswith('3 vèrtexs'))
+    markers = browser.find_elements(By.CSS_SELECTOR, '#map .review-status-marker')
+    active_marker, = (marker for marker in markers if 'review-marker-active' in marker.get_attribute('class'))
+    assert int(active_marker.value_of_css_property('z-index')) == max(
+        int(marker.value_of_css_property('z-index')) for marker in markers
+    )
+    assert active_marker.find_element(By.CSS_SELECTOR, 'circle').value_of_css_property('stroke') == 'rgb(0, 197, 255)'
+    by_id('geometry-handles').click()
+    browser.find_element(By.CSS_SELECTOR, '.geometry-handle-center').send_keys(Keys.ARROW_RIGHT)
     by_id('accept-geometry').click()
     wait.until(lambda _: by_id('undo').is_enabled() and by_id('goto-input').is_enabled())
     assert by_id('edit').get_attribute('aria-pressed') == 'true'
@@ -778,6 +796,7 @@ def exercise_mask_metadata(browser: webdriver.Chrome) -> None:
     assert not by_id('accept').is_enabled() and not by_id('edit').is_enabled()
     assert not browser.find_elements(By.CSS_SELECTOR, '.leaflet-popup, .leaflet-tooltip')
     assert not browser.find_elements(By.CSS_SELECTOR, '#map path.review-mask-active')
+    assert not browser.find_elements(By.CSS_SELECTOR, '#map .review-marker-selected')
     browser.find_element(By.CSS_SELECTOR, '#map path.review-mask').click()
     wait.until(lambda _: by_id('mask-facts').is_displayed())
     assert 'mask-with-evidence' in by_id('mask-facts').text
@@ -842,24 +861,15 @@ def exercise_mask_metadata(browser: webdriver.Chrome) -> None:
         assert len(json.load(response)['features']) == len(masks)
     by_id('draw').click()
     wait.until(lambda _: by_id('magic-shape').is_enabled())
-    shape_buttons = by_id('shape-choices').find_elements(By.CSS_SELECTOR, '[data-shape]')
-    assert len(shape_buttons) == 8
-    assert all(not button.text and button.get_attribute('aria-label') for button in shape_buttons)
-    shape_button('triangle_right').click()
-    wait.until(lambda _: '3 vèrtexs · previsualització' in by_id('geometry-feedback').text)
-    shape_button('hexagon').click()
-    wait.until(lambda _: '6 vèrtexs · previsualització' in by_id('geometry-feedback').text)
-    shape_button('trapezoid').click()
-    wait.until(lambda _: '4 vèrtexs · previsualització' in by_id('geometry-feedback').text)
     by_id('magic-shape').click()
-    wait.until(lambda _: 'Trapezi (triangle truncat) · 4 vèrtexs' in by_id('geometry-feedback').text)
+    wait.until(lambda _: 'Hexàgon · 6 vèrtexs' in by_id('geometry-feedback').text)
     by_id('accept-geometry').click()
     wait.until(lambda _: not by_id('geometry-action').is_displayed())
     with urlopen(items_url) as response:
         manual, = (item for item in json.load(response)['features']
                    if item['properties']['_review_manually_created'])
     assert manual['properties']['_review_state'] == 'reviewed'
-    assert len(manual['geometry']['coordinates'][0]) == 5
+    assert len(manual['geometry']['coordinates'][0]) == 7
 
 
 def exercise_portable_calada(browser: webdriver.Chrome) -> None:

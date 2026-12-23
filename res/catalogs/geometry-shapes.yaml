@@ -14,18 +14,27 @@ shapes:
     label: Hexàgon
     vertices: [[1, 0.4330127018922193], [0.75, 0.8660254037844386], [0.25, 0.8660254037844386],
                [0, 0.4330127018922193], [0.25, 0], [0.75, 0]]
+  - id: clipped_triangle
+    label: Triangle amb les cantonades retallades
+    vertices: [[0.18, 0], [0.82, 0], [0.91, 0.1559], [0.59, 0.7101], [0.41, 0.7101], [0.09, 0.1559]]
+  # Retain these explicit API operations for older clients and saved tool traces.
   - id: trapezoid
     label: Trapezi (triangle truncat)
+    automatic: false
     vertices: [[0, 0], [1, 0], [0.72, 0.58], [0.28, 0.58]]
   - id: triangle_equilateral
     label: Triangle equilàter
+    automatic: false
     vertices: [[0, 0], [1, 0], [0.5, 0.8660254037844386]]
   - id: triangle_isosceles
     label: Triangle isòsceles
+    automatic: false
     vertices: [[0, 0], [1, 0], [0.5, 0.55]]
   - id: triangle_right
     label: Triangle rectangle
+    automatic: false
     vertices: [[0, 0], [1, 0], [0, 0.65]]
   - id: triangle_scalene
     label: Triangle escalè
+    automatic: false
     vertices: [[0, 0], [1, 0], [0.28, 0.65]]

@@ -396,7 +396,7 @@ dd { margin: 0; overflow-wrap: anywhere; }
 #omit-model:disabled { opacity: .5; cursor: not-allowed; }
 .geometry-settings {min-width:0;margin:0 0 .55rem;padding:.5rem;border:1px solid var(--line);}
 #geometry-hint + .action-buttons-inline {margin:0 0 .65rem;}
-#geometry-tools button[aria-pressed=true] {background:var(--desk-active);border-color:var(--accent);}
+#geometry-tools button[aria-pressed=true] {background:var(--desk-active);border-color:var(--desk-active-line);}
 .geometry-frame {stroke:#00c5ff;stroke-width:1.75;stroke-dasharray:4 4;filter:drop-shadow(0 0 1px #111);}
 .geometry-handle {display:grid;place-items:center;box-sizing:border-box;border:1px solid #00c5ff;
   border-radius:3px;background:#172832;color:#fff;box-shadow:0 1px 3px #000b;}
@@ -412,16 +412,16 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .geometry-cut-source {display:none;}
 #map.geometry-cutting, #map.geometry-cutting .leaflet-interactive {cursor:crosshair;}
 .geometry-range {display:grid;grid-template-columns:minmax(0,1fr) 4rem;gap:.45rem;align-items:center;}
-#geometry-pilot-pixels {width:4.5rem;}
+#geometry-pilot-tools:not([hidden]) {display:flex;align-items:center;gap:.35rem;flex-wrap:wrap;min-width:0;margin:0;padding:0;border:0;}
+#geometry-pilot-pixels {width:4rem;}
 .workspace-actions .geometry-range input[type=range] {width:100%;margin:0;padding:0;accent-color:var(--accent);}
 #geometry-tools button:not([hidden]) {display:inline-flex;align-items:center;gap:.3rem;}
 #reshape-tools button:not([hidden]) {justify-content:center;}
-#reshape-tools .geometry-magic {font-weight:750;border-color:var(--accent);box-shadow:inset 3px 0 var(--accent);}
-#shape-catalog-status:empty {display:none;}
+.workspace-actions .geometry-magic {font-weight:750;border-color:var(--accent);}
 #geometry-feedback:not(:empty) {display:block;margin:.45rem 0;color:var(--muted);}
 #geometry-tools .action-buttons-inline {margin-top:.65rem;}
-#geometry-tools .action-accept {background:#23724a;color:#fff;border-color:#23724a;}
-#edit[aria-expanded=true] {outline:2px solid var(--accent);outline-offset:-2px;}
+.workspace-actions .action-accept {background:var(--accepted);color:#fff;border-color:var(--accepted);}
+#edit[aria-expanded=true] {outline:2px solid var(--desk-active-line);outline-offset:-2px;}
 #omit-model:not([hidden]) { display: block; min-width: 0; white-space: normal; margin-bottom: .6rem; }
 .action-divider { width: 1px; margin: 5px 2px; background: var(--line); }
 .action-button {
@@ -587,6 +587,8 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .review-status-waiting circle { fill: #936200; stroke: white; stroke-width: 2; }
 .review-status-adjudication circle { fill: var(--doubt); stroke: white; stroke-width: 2; }
 .review-status-standby circle { fill: #687b72; stroke: white; stroke-width: 2; }
+.review-marker-selected .review-badge circle { stroke: var(--selection); stroke-width: 2.5; }
+.review-marker-active .review-badge circle { stroke-width: 3.5; }
 .review-badge:is(.review-origin-edited,.review-origin-manual) circle { fill: var(--review-edit); stroke: white; stroke-width: 2; }
 .review-badge path { fill: none; stroke: white; stroke-linecap: round; stroke-linejoin: round; stroke-width: 2.4; }
 .review-origin-edited path { fill: white; stroke: white; stroke-width: 1.2; }

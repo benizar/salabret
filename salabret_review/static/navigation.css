@@ -11,10 +11,10 @@ body .suite-header .project-tools :is(a,button),body .suite-header nav.tool-navi
 body .suite-header .project-tools :is(a,button) {background:var(--desk-control);border-color:var(--desk-line);}
 body .suite-header nav.tool-navigation {display:flex;flex-wrap:wrap;align-self:center;justify-content:flex-start;order:-1;gap:.2rem;margin:0;border:0;min-height:0;min-width:0;width:auto;}
 body .suite-header nav.tool-navigation a {flex:none;white-space:nowrap;border-color:var(--desk-line);}
-body .suite-header nav.tool-navigation a[aria-current=page] {background:var(--desk-active);color:var(--desk-fg);}
+body .suite-header nav.tool-navigation a[aria-current=page] {background:var(--desk-active);color:var(--desk-fg);border-color:var(--desk-active-line);}
 body .suite-header nav.tool-navigation a[aria-disabled=true] {color:var(--desk-muted);opacity:.78;cursor:not-allowed;border:1px dashed var(--desk-line);}
-body .suite-header :is(nav.tool-navigation,.project-tools) :is(a,button):hover:not([aria-disabled=true]):not(:disabled) {background:var(--desk-control);border-color:var(--desk-line);color:var(--desk-fg);box-shadow:none;}
-body .suite-header :is(a,button,select):focus-visible {outline:2px solid #6aa9dd;outline-offset:-2px;}
+body .suite-header :is(nav.tool-navigation,.project-tools) :is(a,button):hover:not([aria-disabled=true],[aria-current=page],:disabled) {background:var(--desk-control);border-color:var(--desk-line);color:var(--desk-fg);box-shadow:none;}
+body .suite-header :is(a,button,select):focus-visible {outline:2px solid var(--desk-focus);outline-offset:-2px;}
 .suite-header nav.tool-navigation[hidden],.suite-header .suite-project-selector[hidden] {display:none !important;}
 body .suite-header :is(.suite-project-selector,.topbar-field) :is(span,label),body .suite-header .suite-project-selector {color:var(--desk-muted);}
 body .suite-header :is(.suite-project-selector select,.compact-icon-button) {background:var(--desk-control);color:var(--desk-fg);border-color:var(--desk-line);}
@@ -31,7 +31,7 @@ body:has(.map-shell) {grid-template-rows:auto minmax(0,1fr) auto;}
 .window-tools button {font:550 .94rem/1.2 system-ui,sans-serif;padding:.37rem .65rem;color:var(--desk-fg);background:var(--desk-control);border:1px solid var(--desk-line);border-radius:5px;cursor:pointer;}
 .window-tools button {display:flex;align-items:center;gap:.4rem;min-height:2.7rem;}
 .window-tools button[hidden] {display:none;}
-.window-tools button[aria-expanded=true] {background:var(--desk-active);}
+.window-tools button[aria-expanded=true] {background:var(--desk-active);border-color:var(--desk-active-line);}
 .phase-number {font-variant-numeric:tabular-nums;}
 /* These labels remain in the accessibility tree in icon-only toolbars. */
 @media(max-width:79rem), (max-height:34rem) {
