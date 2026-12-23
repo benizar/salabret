@@ -1,5 +1,5 @@
 import {evidenceStyle} from './evidence-layers.js';
-import {coverageLayers, viewportLayers} from './map-layers.js';
+import {coverageLayers, markerClusters, markerDetailZoom, viewportLayers} from './map-layers.js';
 import {normalizeLegacyAutomaticGrade} from './review-status.mjs';
 
 /** Show recorded coverage and model evidence even with an empty review queue. */
@@ -12,6 +12,7 @@ export function mapCoverage(L, map, overview, groups, overviewGroups, originIcon
   const contextLine = palette.getPropertyValue('--context').trim();
   const roiLine = palette.getPropertyValue('--roi-line').trim();
   const haloLine = palette.getPropertyValue('--coverage-halo').trim();
+  const originDot = L.divIcon({className: 'overview-seed-dot', iconSize: [8, 8]});
   const detail = track(map, groups);
   const context = track(overview, overviewGroups);
 
@@ -27,10 +28,18 @@ export function mapCoverage(L, map, overview, groups, overviewGroups, originIcon
     const maskRenderer = L.canvas({pane: 'surveyMasks', padding: 0.1});
     const detectionRenderer = L.canvas({pane: 'surveyDetections', padding: 0.1});
     let timer, pending;
+    const zoomToGroup = target === overview ? bounds => map.setView(
+      bounds.getCenter(), Math.max(map.getZoom() + 1, map.getBoundsZoom(bounds.pad(0.15))),
+      {animate: false},
+    ) : undefined;
 
     function render(name, doc) {
       doc = {...doc, features: doc.features.filter(feature => matches(name, feature))};
       const zoom = target.getZoom();
+      const originClusters = name === 'origins' && zoom < markerDetailZoom ? markerClusters(L, {
+        kind: 'seeds', label: 'llavors de l’eixida', pane: 'originalSeeds', zoomToGroup,
+      }) : null;
+      const originSymbol = name === 'origins' && (zoom >= markerDetailZoom ? originIcon : originClusters && originDot);
       const isRoi = name === 'roi_bounds';
       const isChip = name === 'chip_bounds';
       const isOutline = isRoi || isChip;
@@ -47,8 +56,8 @@ export function mapCoverage(L, map, overview, groups, overviewGroups, originIcon
       const vectors = L.geoJSON(doc, {
         pane, renderer, interactive: isParcel, pmIgnore: true,
         style: feature => isOutline ? outline : evidenceStyle(name, feature, {maskFill, contextLine}),
-        pointToLayer: (_, latlng) => name === 'origins' && zoom >= 17
-          ? L.marker(latlng, {icon: originIcon, pane: 'originalSeeds', interactive: false, keyboard: false})
+        pointToLayer: (_, latlng) => originSymbol
+          ? L.marker(latlng, {icon: originSymbol, pane: 'originalSeeds', interactive: false, keyboard: false, pmIgnore: true})
           : L.circleMarker(latlng, {
             pane, renderer, interactive: false, radius: name === 'origins' ? 4 : 2.5,
             color: '#563d27', weight: 1, fillColor: '#daa364', fillOpacity: 0.9,
@@ -66,7 +75,12 @@ export function mapCoverage(L, map, overview, groups, overviewGroups, originIcon
           style: {...outline, color: haloLine, weight: isRoi ? 8 : 3.5},
         }));
       }
-      group.addLayer(vectors);
+      if (originClusters) {
+        originClusters.addLayers(vectors.getLayers());
+        group.addLayer(originClusters);
+      } else {
+        group.addLayer(vectors);
+      }
     }
 
     async function refresh() {

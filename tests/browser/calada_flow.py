@@ -94,7 +94,9 @@ def exercise(browser: webdriver.Chrome) -> None:
         for width, height in ((3840, 2160), (2560, 1440), (1920, 1080), (1366, 768),
                               (1024, 600), (820, 768), (390, 844), (320, 740)):
             browser.set_window_size(width, height)
-            problems = js('''
+            problems = browser.execute_async_script('''
+              const done = arguments[0];
+              requestAnimationFrame(() => requestAnimationFrame(() => {
                 const controls = [...document.querySelectorAll(
                   '.suite-header :is(nav a, select, button), .tool-ribbon button, .map-actions button'
                 )].filter(e => e.getClientRects().length);
@@ -113,7 +115,8 @@ def exercise(browser: webdriver.Chrome) -> None:
                         }
                     });
                 });
-                return problems;
+                done(problems);
+              }));
             ''')
             assert not problems, f'Controls overlap or overflow at {width}×{height}: {browser.current_url}: {problems}'
         browser.set_window_size(1366, 768)
@@ -601,6 +604,27 @@ def exercise_mask_metadata(browser: webdriver.Chrome) -> None:
     by_id = lambda name: browser.find_element(By.ID, name)
     current_capture = lambda: by_id('current-id').get_property('textContent')
     wait.until(lambda _: by_id('fit-roi').is_enabled())
+    by_id('fit-coverage').click()
+    zoom_out = browser.find_element(By.CSS_SELECTOR, '#map .leaflet-control-zoom-out')
+    for _ in range(4):
+        zoom_out.click()
+        wait.until(lambda _: not browser.find_elements(By.CSS_SELECTOR, '#map .leaflet-zoom-anim'))
+    capture_cluster = wait.until(lambda _: browser.find_element(By.CSS_SELECTOR, '#map .map-cluster-captures button'))
+    seed_cluster = wait.until(lambda _: browser.find_element(By.CSS_SELECTOR, '#map .map-cluster-seeds'))
+    assert capture_cluster.text == seed_cluster.text == '2'
+    assert browser.find_element(By.CSS_SELECTOR, '#map .review-marker-active').is_displayed()
+    selected_before_zoom = current_capture()
+    selected_url = f'{project_url}/api/workspaces/{workspace}/collections/masks/items/{selected_before_zoom}'
+    with urlopen(selected_url) as response:
+        version_before_zoom = json.load(response)['properties']['_review_version']
+    browser.execute_script("arguments[0].focus({preventScroll: true})", capture_cluster)
+    assert browser.switch_to.active_element == capture_cluster
+    ActionChains(browser).send_keys(Keys.ENTER).perform()
+    wait.until(lambda _: not browser.find_elements(By.CSS_SELECTOR, '#map .map-cluster-captures'))
+    assert current_capture() == selected_before_zoom
+    with urlopen(selected_url) as response:
+        assert json.load(response)['properties']['_review_version'] == version_before_zoom
+    assert len(browser.find_elements(By.CSS_SELECTOR, '#map .review-status-marker')) == 3
     Select(by_id('model-filter')).select_by_value('solarseg')
     by_id('fit-coverage').click()
     legend = browser.find_element(By.CSS_SELECTOR, '#map .leaflet-control-layers-toggle')

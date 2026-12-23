@@ -78,8 +78,9 @@ def fixture(root: Path) -> WebConfig:
     workspace = out / 'review.gpkg'
     with fiona.open(workspace, 'w', driver='GPKG', layer='origins', crs='EPSG:25831',
                     schema={'geometry': 'Point', 'properties': {'sample_id': 'str'}}) as dst:
-        dst.write({'geometry': {'type': 'Point', 'coordinates': (350000, 4550000)},
-                   'properties': {'sample_id': 'prepared'}})
+        for x in (350000, 350012):
+            dst.write({'geometry': {'type': 'Point', 'coordinates': (x, 4550000)},
+                       'properties': {'sample_id': 'prepared'}})
     with fiona.open(workspace, 'w', driver='GPKG', layer='chip_bounds', crs='EPSG:25831',
                      schema={'geometry': 'Polygon', 'properties': {'chip_id': 'str'}}) as dst:
         for x in (349950, 350050):

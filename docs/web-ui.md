@@ -167,7 +167,10 @@ activa i els controls seleccionats; el verd de la xarxa destaca accions
 principals com **Accepta**.
 Al mapa, les icones de les captures seleccionades tenen una vora blava i
 conserven el símbol de revisió. La icona de la captura activa es dibuixa
-davant de les altres.
+davant de les altres. En allunyar el mapa, les icones pròximes s’agrupen amb
+un recompte: les captures es mostren en verd fosc i les llavors de l’eixida,
+en marró. Les captures seleccionades queden visibles per separat. Fes clic
+en un grup per acostar-hi el mapa i tornar a veure les icones individuals.
 En **Tota la vista**, la capa **Caixes de detecció** mostra les caixes
 registrades a l’àrea visible, amb contorns discontinus sobre les màscares.
 

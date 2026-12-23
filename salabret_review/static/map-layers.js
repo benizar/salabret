@@ -2,6 +2,40 @@ import {humanReviewColors} from './review-status.mjs';
 
 export const coverageLayers = ["source_seeds", "origins", "roi_bounds", "chip_bounds"];
 export const viewportLayers = [...coverageLayers, "cadastral_parcels", "detections", "proposal_masks", "masks"];
+export const markerDetailZoom = 19;
+
+/** Group nearby map symbols at overview scales, keeping their layer and meaning separate. */
+export function markerClusters(L, {kind, label, pane, zoomToGroup}) {
+  const group = L.markerClusterGroup?.({
+    clusterPane: pane,
+    maxClusterRadius: 55,
+    disableClusteringAtZoom: markerDetailZoom,
+    animate: false,
+    showCoverageOnHover: false,
+    spiderfyOnMaxZoom: false,
+    zoomToBoundsOnClick: !zoomToGroup,
+    iconCreateFunction(cluster) {
+      const count = cluster.getChildCount();
+      const content = document.createElement('button');
+      content.type = 'button';
+      content.textContent = count.toLocaleString('ca');
+      cluster.options.title = `${content.textContent} ${label} · Acosta el mapa`;
+      content.setAttribute('aria-label', cluster.options.title);
+      cluster.options.keyboard = false;
+      cluster.options.pmIgnore = true;
+      const width = Math.max(34, 18 + content.textContent.length * 8);
+      return L.divIcon({
+        className: `map-cluster map-cluster-${kind}`,
+        html: content,
+        iconSize: [width, 34],
+        // Leave the cluster centre free for the selected capture or the other kind of group.
+        iconAnchor: [width / 2, kind === 'seeds' ? -13 : 47],
+      });
+    },
+  });
+  if (zoomToGroup) group?.on('clusterclick', event => zoomToGroup(event.layer.getBounds()));
+  return group;
+}
 
 function addLayerGroups(map, panel, sections) {
   const entries = new Map();
@@ -101,7 +135,12 @@ export function createReviewMap(L) {
     ].join(""),
   });
   const reviewStatusLayer = L.layerGroup();
-  const reviewDisplayGroup = L.layerGroup([reviewStatusLayer]).addTo(map);
+  const reviewStatusClusters = markerClusters(L, {
+    kind: "captures", label: "captures", pane: "reviewStatus",
+  });
+  const reviewDisplayGroup = L.layerGroup(
+    reviewStatusClusters ? [reviewStatusClusters, reviewStatusLayer] : [reviewStatusLayer],
+  ).addTo(map);
   const geometryProposalLayer = L.geoJSON([], {
     interactive: false,
     style: (feature) => ({
@@ -185,6 +224,6 @@ export function createReviewMap(L) {
   panel.prepend(backgrounds, scope);
   const layerControl = addLayerGroups(map, panel, sections);
 
-  return {map, overviewMap, originIcon, reviewStatusLayer, reviewDisplayGroup, geometryProposalLayer,
+  return {map, overviewMap, originIcon, reviewStatusLayer, reviewStatusClusters, reviewDisplayGroup, geometryProposalLayer,
     sampleScopedEvidence, evidenceGroups, overviewCoverage, layerControl};
 }

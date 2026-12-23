@@ -22,7 +22,7 @@ import {geometryPresets} from './geometry-presets.js';
     return;
   }
 
-  const {map, overviewMap, originIcon, reviewStatusLayer, reviewDisplayGroup, geometryProposalLayer,
+  const {map, overviewMap, originIcon, reviewStatusLayer, reviewStatusClusters, reviewDisplayGroup, geometryProposalLayer,
     sampleScopedEvidence, evidenceGroups, overviewCoverage, layerControl} = createReviewMap(L);
   const geometryOptions = { allowSelfIntersection: false, snappable: false };
   map.pm?.setLang("ca", { tooltips: {
@@ -88,6 +88,7 @@ import {geometryPresets} from './geometry-presets.js';
     style: {color: selectionColor, weight: 4, fill: false},
   });
   let collectionLayer = null;
+  const reviewStatusMarkers = [];
   let overviewCollectionLayer = null;
   let overviewOriginals = null;
   let originalsRequest = null;
@@ -571,6 +572,8 @@ import {geometryPresets} from './geometry-presets.js';
       },
     ).addTo(reviewDisplayGroup);
     reviewStatusLayer.clearLayers();
+    reviewStatusClusters?.clearLayers();
+    reviewStatusMarkers.length = 0;
     collectionLayer.eachLayer((layer) => {
       const properties = metadata(layer.feature);
       const reviewStatus = humanReviewStatus(properties);
@@ -584,16 +587,17 @@ import {geometryPresets} from './geometry-presets.js';
         iconAnchor: [12, 12],
         html: badge,
       });
-      L.marker(
+      reviewStatusMarkers.push(L.marker(
         layer.getCenter?.() || layer.getBounds().getCenter(),
         {
           icon,
           pane: "reviewStatus",
           interactive: false,
           keyboard: false,
+          pmIgnore: true,
           reviewItemId: itemId(layer.feature),
         },
-      ).addTo(reviewStatusLayer);
+      ));
     });
     rebuildOverviewCollectionLayer();
     if (mode === "edit") beginSelectedEdit();
@@ -635,23 +639,35 @@ import {geometryPresets} from './geometry-presets.js';
       if (active) activeReference = layer;
     });
     activeReference?.bringToFront();
-    reviewStatusLayer.eachLayer(marker => {
+    const addToClusters = [];
+    const removeFromClusters = [];
+    const showIndividually = [];
+    for (const marker of reviewStatusMarkers) {
       const id = marker.options.reviewItemId;
       const selected = selectedItemIds.has(id);
       const active = selected && id === activeId;
+      const visible = !outsideCaptureScope(id);
+      const clustered = Boolean(reviewStatusClusters) && visible && !selected;
+      if (reviewStatusClusters && reviewStatusClusters.hasLayer(marker) !== clustered) {
+        (clustered ? addToClusters : removeFromClusters).push(marker);
+      }
       const icon = marker.options.icon;
       const className = [
         "review-status-marker",
         selected && "review-marker-selected",
         active && "review-marker-active",
-        outsideCaptureScope(id) && "review-out-of-scope",
       ].filter(Boolean).join(" ");
       if (icon.options.className !== className) {
         icon.options.className = className;
         marker.setIcon(icon);
         marker.setZIndexOffset(active ? 20000 : selected ? 10000 : 0);
       }
-    });
+      if (clustered || !visible) reviewStatusLayer.removeLayer(marker);
+      else if (!reviewStatusLayer.hasLayer(marker)) showIndividually.push(marker);
+    }
+    if (removeFromClusters.length) reviewStatusClusters.removeLayers(removeFromClusters);
+    if (addToClusters.length) reviewStatusClusters.addLayers(addToClusters);
+    showIndividually.forEach(marker => reviewStatusLayer.addLayer(marker));
   }
 
   async function request(url, options = {}) {
