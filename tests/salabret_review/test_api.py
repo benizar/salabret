@@ -53,7 +53,7 @@ def test_legacy_roi_evidence_uses_recorded_context_bounds(tmp_path: Path) -> Non
 
 
 def test_geometry_preview_leaves_holes_and_does_not_save(client: TestClient) -> None:
-    """Preview simplification and an area-matched rectangle without editing."""
+    """Preview simplification without filling holes or editing the collection."""
     collection = "/api/collections/preview"
     assert client.post("/api/collections", json={
         "name": "Preview", "collection_id": "preview", "working_crs": "EPSG:4326",
@@ -71,9 +71,6 @@ def test_geometry_preview_leaves_holes_and_does_not_save(client: TestClient) -> 
     assert preview.status_code == 200
     assert preview.json()["vertices"] <= 8
     assert len(shape(preview.json()["geometry"]).interiors) == 1
-    preview = client.post(endpoint, json={**payload, "operation": "rectangle"}).json()
-    assert preview["vertices"] == 4
-    assert shape(preview["geometry"]).area == pytest.approx(polygon.area)
     assert client.get(collection + "/items").json()["features"] == []
 
 
@@ -285,6 +282,41 @@ def test_magic_shape_uses_the_editable_catalog(
     assert client.post(endpoint, json={**payload, "operation": "diamond"}).json()["vertices"] == 4
     path.write_text(path.read_text(encoding="utf-8").replace("Diamant", "Rombe"), encoding="utf-8")
     assert client.get("/api/geometry-shapes").json()[0]["label"] == "Rombe"
+
+
+def test_rectangle_preview_covers_both_ends_of_a_rotated_row(client: TestClient) -> None:
+    """Manual and automatic rectangles enclose the original before any pilot margin."""
+    from shapely.affinity import rotate, translate
+
+    from salabret_review.geometry_tools import project_geometry
+
+    crs = "EPSG:25831"
+    collection = "/api/collections/row"
+    assert client.post("/api/collections", json={
+        "name": "Row", "collection_id": "row", "working_crs": crs,
+    }).status_code == 201
+    row = Polygon([
+        (0, 1.5), (3, 0.6), (60, 0.6), (68, 0), (78, 0.7), (118, 0.7),
+        (120, 1.4), (120, 6), (117, 7), (73, 7), (60, 8), (52, 7), (4, 7), (0, 6),
+    ])
+    geometry = translate(rotate(row, 23), 350_000, 4_550_000)
+    expected = geometry.minimum_rotated_rectangle
+    preview_input = mapping(project_geometry(geometry, crs, "EPSG:4326"))
+    for operation in ("rectangle", "auto_shape", "auto_edit"):
+        response = client.post(collection + "/geometry-preview", json={
+            "geometry": preview_input,
+            "operation": operation,
+            "pixels": 0,
+        })
+        assert response.status_code == 200
+        preview = response.json()
+        assert preview["vertices"] == 4
+        if operation != "rectangle":
+            assert preview["shape_id"] == "rectangle"
+        fitted = project_geometry(shape(preview["geometry"]), "EPSG:4326", crs)
+        assert fitted.buffer(1e-7).covers(geometry)
+        assert fitted.area == pytest.approx(expected.area)
+    assert client.get(collection + "/items").json()["features"] == []
 
 
 @pytest.mark.parametrize(

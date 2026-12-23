@@ -64,8 +64,10 @@ Canviar la selecció cancel·la el descart que estaves preparant.
 Amb una sola màscara en edició, el lliscador simplifica el contorn quan el mous,
 conservant les parts i els forats. Comença al nombre real de vèrtexs i, quan
 tries una forma, mostra el recompte de la plantilla sense perdre el contorn
-de referència que pots tornar a simplificar amb el lliscador. **Rectangle**, **Forma en L**,
-**Hexàgon**, **Trapezi** i els triangles són plantilles d’àrea equivalent.
+de referència que pots tornar a simplificar amb el lliscador. **Rectangle**
+usa el rectangle orientat més menut que cobreix tot el contorn, també quan
+el tria **Simplificat màgic**. **Forma en L**, **Hexàgon**, **Trapezi** i els
+triangles són plantilles d’àrea equivalent.
 **Simplificat màgic** ajusta girs i simetries horitzontals i verticals de les
 plantilles al contorn. Compara el solapament i la distància de Hausdorff
 normalitzada, i previsualitza la forma més pròxima en la seua orientació.
@@ -117,7 +119,9 @@ peces no s’hagen revisat ni editat.
 El catàleg és `res/catalogs/geometry-shapes.yaml`. Per afegir una forma,
 declara `id`, `label` i `vertices` (parells `[x, y]`, sense repetir el primer
 vèrtex). `fit: similarity` conserva les proporcions; `fit: bounds` adapta els
-dos eixos a l’extensió orientada. En tornar a obrir l’edició, el visor carrega
+dos eixos a l’extensió orientada; `fit: envelope` usa el rectangle envolvent
+orientat i requereix quatre cantonades alineades amb els eixos al catàleg.
+En tornar a obrir l’edició, el visor carrega
 el catàleg vigent i dibuixa les icones a partir dels mateixos vèrtexs.
 
 **Crea nova** posa un hexàgon provisional al centre del mapa, d’un quart

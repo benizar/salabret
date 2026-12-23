@@ -133,6 +133,13 @@ def cut_parts(
     return parts
 
 
+def _rotated_rectangle(geometry: BaseGeometry) -> Polygon:
+    # GEOS can lose precision fitting straight edges at large projected eastings and northings.
+    x, y, _, _ = geometry.bounds
+    local = translate(geometry, -x, -y)
+    return translate(local.minimum_rotated_rectangle, x, y)
+
+
 def _heading(rectangle: Polygon) -> float:
     p0, p1, p2, _, _ = rectangle.exterior.coords
     start, end = (p0, p1) if math.dist(p0, p1) >= math.dist(p1, p2) else (p1, p2)
@@ -164,7 +171,7 @@ def _fit_template(
 def _closest_template(
     geometry: BaseGeometry, templates: dict[str, ShapeTemplate],
 ) -> tuple[ShapeTemplate, BaseGeometry]:
-    rectangle = geometry.minimum_rotated_rectangle
+    rectangle = _rotated_rectangle(geometry)
     heading = _heading(rectangle)
     corners = rectangle.exterior.coords
     diagonal = math.dist(corners[0], corners[2])
@@ -198,13 +205,17 @@ def _closest_template(
             best = min(best, fit(angle - step), fit(angle + step), key=itemgetter(0))
         return best
 
-    # A full turn of one reflection covers the other reflection too (180° apart).
-    template, (_, _, fitted) = min(
-        (
-            (template, best_orientation(template, reflected))
-            for template in templates.values()
-            for reflected in (False, True)
-        ),
+    def best_fit(template: ShapeTemplate) -> tuple[float, BaseGeometry]:
+        if template.fit_envelope:
+            return score(rectangle), rectangle
+        # A full turn of one reflection covers the other reflection too (180° apart).
+        error, _, candidate = min(
+            best_orientation(template, False), best_orientation(template, True), key=itemgetter(0),
+        )
+        return error, candidate
+
+    template, (_, fitted) = min(
+        ((template, best_fit(template)) for template in templates.values()),
         key=lambda candidate: candidate[1][0],
     )
     return template, fitted
@@ -236,7 +247,7 @@ def geometry_preview(
             raise ValueError("Tria una eina d’edició coneguda.")
     else:
         templates = {}
-    if operation not in {"limits", "simplify", "split", "rectangle"} and not parse_crs(crs).is_projected:
+    if operation not in {"limits", "simplify", "split"} and not parse_crs(crs).is_projected:
         center = polygonal_geometry(geometry).centroid
         crs = f"+proj=aeqd +lat_0={center.y} +lon_0={center.x} +datum=WGS84 +units=m +type=crs"
     working = project_geometry(geometry, "EPSG:4326", crs)
@@ -261,7 +272,9 @@ def geometry_preview(
         if operation == "auto_edit" and buffer_distance_m:
             result = _buffer_geometry(result, buffer_distance_m, crs)
     elif operation in templates:
-        result = _fit_template(templates[operation], working, _heading(working.minimum_rotated_rectangle))
+        template = templates[operation]
+        rectangle = _rotated_rectangle(working)
+        result = rectangle if template.fit_envelope else _fit_template(template, working, _heading(rectangle))
     elif operation == "convex_hull":
         result = working.convex_hull
         attributes = {"shape_label": "Envolupant convexa"}

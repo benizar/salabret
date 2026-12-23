@@ -1,10 +1,10 @@
 # Vertices in template coordinates (x right, y up). The ring closes automatically.
 # `bounds` adapts each axis to the oriented bounds; `similarity` preserves proportions.
+# `envelope` uses the minimum rotated rectangle covering the entire contour.
 shapes:
   - id: rectangle
     label: Rectangle
-    fit: bounds
-    center: bounds
+    fit: envelope
     vertices: [[0, 0], [1, 0], [1, 1], [0, 1]]
   - id: l_shape
     label: Forma en L

@@ -27,6 +27,7 @@ class ShapeTemplate:
     polygon: Polygon
     fit_bounds: bool
     center_on_bounds: bool
+    fit_envelope: bool = False
 
 
 def load_shape_catalog(path: Path | None = None) -> dict[str, ShapeTemplate]:
@@ -65,7 +66,12 @@ def _read_catalog(path: Path, _modified: int) -> dict[str, ShapeTemplate]:
             raise ValueError(f"{path}: el contorn de {shape_id} no és un polígon vàlid")
         fit = entry.get("fit", "similarity")
         center = entry.get("center", "centroid")
-        if fit not in ("similarity", "bounds") or center not in ("centroid", "bounds"):
+        if fit not in ("similarity", "bounds", "envelope") or center not in ("centroid", "bounds"):
             raise ValueError(f"{path}: ajust o centre no vàlids per a {shape_id}")
-        templates[shape_id] = ShapeTemplate(shape_id, label.strip(), polygon, fit == "bounds", center == "bounds")
+        if fit == "envelope" and (len(polygon.exterior.coords) != 5 or not polygon.equals(polygon.envelope)):
+            raise ValueError(f"{path}: {shape_id}: fit: envelope requereix un rectangle alineat amb els eixos")
+        templates[shape_id] = ShapeTemplate(
+            shape_id, label.strip(), polygon,
+            fit_bounds=fit == "bounds", center_on_bounds=center == "bounds", fit_envelope=fit == "envelope",
+        )
     return templates
