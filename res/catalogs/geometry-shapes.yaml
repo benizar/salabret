@@ -22,9 +22,13 @@ shapes:
     label: Triangle amb les cantonades retallades
     vertices: [[0.18, 0], [0.82, 0], [0.91, 0.1559], [0.59, 0.7101], [0.41, 0.7101], [0.09, 0.1559]]
   - id: clipped_trapezoid
-    label: Trapezi amb les cantonades retallades
+    label: Trapezi isòsceles amb les cantonades retallades
     vertices: [[0.15, 0], [0.85, 0], [0.958, 0.087], [0.762, 0.493],
                [0.654, 0.58], [0.346, 0.58], [0.238, 0.493], [0.042, 0.087]]
+  - id: clipped_right_trapezoid
+    label: Trapezi rectangle amb les cantonades retallades
+    vertices: [[0.15, 0], [0.85, 0], [0.943, 0.09], [0.677, 0.51],
+               [0.527, 0.6], [0.093, 0.6], [0, 0.51], [0, 0.09]]
   # Retain these explicit API operations for older clients and saved tool traces.
   - id: trapezoid
     label: Trapezi (triangle truncat)

@@ -633,7 +633,10 @@ def exercise_mask_metadata(browser: webdriver.Chrome) -> None:
     assert int(by_id('geometry-feedback').text.split()[0]) <= 5
     magic = by_id('magic-shape')
     assert magic.text == 'Forma màgica'
-    expected_shapes = {'rectangle', 'l_shape', 'l_angle', 'hexagon', 'clipped_triangle', 'clipped_trapezoid'}
+    expected_shapes = {
+        'rectangle', 'l_shape', 'l_angle', 'hexagon', 'clipped_triangle', 'clipped_trapezoid',
+        'clipped_right_trapezoid',
+    }
     shape_buttons = lambda: {
         button.get_attribute('data-shape'): button
         for button in by_id('shape-choices').find_elements(By.TAG_NAME, 'button')
@@ -653,12 +656,15 @@ def exercise_mask_metadata(browser: webdriver.Chrome) -> None:
     wait.until(lambda _: by_id('action-tooltip').text.startswith('Envolupant convexa'))
     magic.click()
     wait.until(lambda _: 'previsualització sense desar' in by_id('geometry-feedback').text)
-    assert by_id('vertex-slider').get_property('value') == by_id('geometry-feedback').text.split(' · ')[1].split()[0]
-    assert by_id('vertex-slider').get_attribute('max') == '7'
+    vertices = by_id('geometry-feedback').text.split(' · ')[1].split()[0]
+    assert by_id('vertex-slider').get_property('value') == vertices
+    assert int(by_id('vertex-slider').get_attribute('max')) == max(7, int(vertices))
     assert shape_buttons()['l_angle'].get_attribute('title') == 'Angle (braços iguals)'
     shape_buttons()['l_angle'].click()
     wait.until(lambda _: '6 vèrtexs · previsualització' in by_id('geometry-feedback').text)
-    shape_buttons()['clipped_trapezoid'].click()
+    right_trapezoid = shape_buttons()['clipped_right_trapezoid']
+    assert right_trapezoid.get_attribute('title') == 'Trapezi rectangle amb les cantonades retallades'
+    right_trapezoid.click()
     wait.until(lambda _: '8 vèrtexs · previsualització' in by_id('geometry-feedback').text)
     by_id('reshape-tools').find_element(By.CSS_SELECTOR, '[data-hull="concave_hull"]').click()
     wait.until(lambda _: by_id('geometry-feedback').text.startswith('Envolupant còncava'))

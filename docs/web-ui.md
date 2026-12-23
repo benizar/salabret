@@ -69,8 +69,9 @@ En **Formes**, cada icona de les **Formes predefinides** previsualitza la seua
 plantilla i **Forma màgica** tria la que millor encaixa. **Rectangle** usa el
 rectangle orientat més menut que cobreix tot el contorn. La **Forma en L**
 s’adapta als dos eixos del contorn; l’**Angle** manté els dos braços iguals.
-També hi ha un **Hexàgon** i un **Triangle** i un **Trapezi** amb les cantonades
-retallades. Fora del rectangle envolvent, les plantilles mantenen l’àrea.
+També hi ha un **Hexàgon**, un **Triangle** i dos **Trapezis** (isòsceles i
+rectangle), amb les cantonades dels triangles i trapezis retallades. Fora
+del rectangle envolvent, les plantilles mantenen l’àrea.
 **Forma màgica** ajusta girs i simetries horitzontals i verticals de les
 plantilles al contorn. Compara el solapament i la distància de Hausdorff
 normalitzada, i previsualitza la forma més pròxima en la seua orientació.
@@ -144,12 +145,13 @@ centre o prem **Gira** en **Transformacions** per girar-la des d’una cantonada
 a l’edició punt per punt; **Dibuixa a mà** permet triar un altre contorn inicial.
 La captura provisional només passa al GeoPackage si la deses.
 
-**Repesca a la vora del ROI.** Al final de l’eixida, Salabret revisa els fragments
-que arriben a la vora exterior del seu ROI. Si una captura interior del mateix
-model ja en cobreix almenys el 80%, no fa cap inferència extra. En la resta de
-casos posa una llavor derivada dins del fragment i prova un únic xip recentrat,
-amb la mateixa ortofoto i el mateix model. Un tall que només és a la vora
-interior d’un xip no activa esta repesca.
+**Repesca a la vora del ROI.** Al final de l’eixida, Salabret revisa les
+màscares segmentades que toquen la vora exterior del seu ROI o queden dins
+del marge configurat. Si una captura interior del mateix model ja en cobreix
+almenys el 80%, no fa cap inferència extra. En la resta de casos posa una
+llavor derivada dins del fragment i prova un únic xip recentrat, amb la
+mateixa ortofoto i el mateix model. Una caixa de detecció sense màscara o un
+tall només a la vora interior d’un xip no activen esta repesca.
 
 El contorn nou només passa a Revisió si cobreix almenys el 80% del fragment,
 continua més enllà de l’antic ROI i queda lluny de la vora del xip nou. Si no

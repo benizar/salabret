@@ -335,6 +335,7 @@ def test_magic_shape_catalog_uses_shapes_with_clipped_corners(client: TestClient
     shapes = client.get("/api/geometry-shapes", params={"automatic_only": True}).json()
     assert {entry["id"] for entry in shapes} == {
         "rectangle", "l_shape", "l_angle", "hexagon", "clipped_triangle", "clipped_trapezoid",
+        "clipped_right_trapezoid",
     }
     assert "trapezoid" in {entry["id"] for entry in client.get("/api/geometry-shapes").json()}
     crs = "EPSG:25831"
@@ -342,7 +343,8 @@ def test_magic_shape_catalog_uses_shapes_with_clipped_corners(client: TestClient
     assert client.post("/api/collections", json={
         "name": "Clipped corners", "collection_id": "clipped", "working_crs": crs,
     }).status_code == 201
-    for template_id, vertices in (("clipped_triangle", 6), ("clipped_trapezoid", 8)):
+    expected_vertices = {"clipped_triangle": 6, "clipped_trapezoid": 8, "clipped_right_trapezoid": 8}
+    for template_id, vertices in expected_vertices.items():
         template = templates[template_id]
         geometry = translate(scale(template.polygon, 20, 20), 350_000, 4_550_000)
         for operation in ("auto_shape", "auto_edit"):
