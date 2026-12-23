@@ -774,8 +774,17 @@ def exercise_mask_metadata(browser: webdriver.Chrome) -> None:
     by_id('actions-tab').click()
     by_id('vertex-slider').send_keys(Keys.HOME)
     wait.until(lambda _: by_id('undo-geometry').is_enabled())
+    def editing_layout() -> list[int]:
+        return browser.execute_script("""
+            const inspector = document.querySelector('.inspector');
+            const tools = document.getElementById('geometry-tools');
+            const map = document.getElementById('map');
+            return [tools.offsetTop, inspector.scrollHeight, map.clientWidth, map.clientHeight];
+        """)
+    before_warning = editing_layout()
     by_id('next').click()
     assert 'Desa els canvis o restaura' in by_id('message').text
+    assert editing_layout() == before_warning
     by_id('accept-geometry').click()
     wait.until(lambda _: by_id('geometry-tools').is_displayed() and by_id('undo').is_enabled())
     assert by_id('edit').get_attribute('aria-pressed') == 'true'

@@ -65,6 +65,9 @@
       <div class="map-notices">
         <span id="review-imagery-status" role="status"></span>
         <span id="coverage-status" role="status"></span>
+        <span id="message" role="status"></span>
+        <span id="geometry-feedback" role="status"></span>
+        <span id="shape-preview" role="status"></span>
         <div id="busy" class="busy-indicator" role="status" aria-live="assertive" hidden>
           <i aria-hidden="true"></i><span id="busy-label">Desant al GeoPackage…</span>
         </div>
@@ -154,7 +157,6 @@
         <button id="metadata-tab" role="tab" aria-selected="false" aria-controls="metadata-panel" type="button" tabindex="-1">Metadades</button>
         <button id="actions-tab" role="tab" aria-selected="false" aria-controls="actions-panel" type="button" tabindex="-1">Accions</button>
       </div>
-      <div id="message" role="status"></div>
       <section id="work-panel" class="tab-panel" role="tabpanel" aria-labelledby="work-tab">
         <section class="inspector-section navigation-section" aria-label="Accés a màscares">
           <p id="coverage-counts" class="coverage-counts"></p>
@@ -315,7 +317,6 @@
                 <button class="icon-control" type="button" data-hull="concave_hull" title="Envolupant còncava · Cobreix la captura i pot conservar entrants" aria-label="Envolupant còncava"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#concave-hull"></use></svg></button>
               </div>
               <div id="shape-choices" class="action-buttons-inline" role="group" aria-label="Formes predefinides"></div>
-              <output id="shape-preview" class="action-hint" aria-live="polite"></output>
               <p id="shape-catalog-status" class="action-hint" role="status"></p>
             </fieldset>
             <fieldset id="manual-tools" class="geometry-settings">
@@ -343,7 +344,6 @@
                 <button class="icon-control" type="button" data-transform="mirror_vertical" title="Simetria vertical" aria-label="Simetria vertical"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#mirror-vertical"></use></svg></button>
               </div>
             </fieldset>
-            <output id="geometry-feedback" aria-live="polite"></output>
             <div class="action-buttons-inline">
               <button id="cancel-geometry" type="button" title="Ix de l’edició sense desar (Esc)"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#stop"></use></svg>Cancel·la</button>
               <button id="save-geometry" type="button" title="Desa el contorn i deixa la captura pendent de revisió"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#save"></use></svg><span>Desa el contorn</span></button>

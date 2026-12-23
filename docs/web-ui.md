@@ -98,6 +98,7 @@ Desa o restaura el contorn provisional abans de canviar de captura. Torna a
 prémer **Edita** per acabar. Les capes `masks` i `proposal_masks` de l’eixida
 conserven les geometries del model; `review_items` i `review_history` del
 GeoPackage guarden l’estat de Revisió i les versions anteriors.
+Els avisos apareixen sobre el mapa, sense moure el panell ni bloquejar els clics.
 
 El robot a la primera fila d’**Autoformes** activa el **Pilot automàtic d’edició**.
 Mentre **Edita** està actiu, el pilot recorda l’última forma triada, siga

@@ -178,12 +178,14 @@ main { display: contents; }
 .map-notices > span {
   min-width: 0;
   max-width: 100%;
+  overflow-wrap: anywhere;
   padding: .38rem .5rem;
   background: var(--panel);
   color: var(--ink);
   border: 1px solid var(--line);
 }
-.map-notices > span:empty { display: none; }
+.map-notices > span:empty { position: absolute; padding: 0; border: 0; }
+#message { color: var(--danger); }
 .inspector { grid-column: 2; grid-row: 2; min-height: 0; overflow-y: auto; scroll-padding-block-start: 52px; border-left: 1px solid var(--line); background: var(--panel); }
 .tabs { position: sticky; top: 0; z-index: 2; display: grid; grid-template-columns: repeat(3, 1fr); background: var(--panel); }
 .tabs button {
@@ -420,7 +422,6 @@ dd { margin: 0; overflow-wrap: anywhere; }
 #reshape-tools button:not([hidden]) {justify-content:center;}
 .workspace-actions .geometry-magic {font-weight:750;border-color:var(--accent);}
 #shape-catalog-status:empty {display:none;}
-#geometry-feedback:not(:empty) {display:block;margin:.45rem 0;color:var(--muted);}
 #geometry-tools .action-buttons-inline {margin-top:.65rem;}
 #geometry-tools #geometry-pilot-controls {align-items:center;margin-top:0;}
 #geometry-tools #geometry-pilot-controls[hidden] {display:none;}
@@ -505,8 +506,6 @@ dd { margin: 0; overflow-wrap: anywhere; }
   .map-inspection-controls {max-height:calc(100% - 195px);}
   .active-mask-summary {width:min(15rem, 65cqw);}
 }
-#message { display: none; color: var(--danger); font-size: 12px; line-height: 1.45; }
-#message:not(:empty) { display: block; padding: 14px 22px; border-bottom: 1px solid var(--line); }
 .leaflet-control-layers { border: 1px solid rgba(21, 34, 29, .25); border-radius: 2px; box-shadow: 0 4px 18px rgba(21, 34, 29, .14); }
 .leaflet-control-layers-expanded { color: var(--ink); font: 12px/1.5 "IBM Plex Sans", "Segoe UI", sans-serif; }
 .review-out-of-scope {display:none;}
