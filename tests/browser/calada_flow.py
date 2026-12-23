@@ -381,7 +381,8 @@ def exercise(browser: webdriver.Chrome) -> None:
     ActionChains(browser).double_click(divider).perform()
     assert overview.rect['width'] == start_width
     responsive_actions()
-    ActionChains(browser).move_to_element(legend).perform()
+    if not by_id('review-basemap').is_displayed():
+        legend.send_keys(Keys.ENTER)
     wait.until(lambda _: by_id('review-basemap').is_displayed())
     Select(by_id('review-basemap')).select_by_visible_text('WMS de prova')
     comparison = Select(by_id('comparison-mode'))
