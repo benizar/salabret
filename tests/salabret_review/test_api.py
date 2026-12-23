@@ -115,6 +115,69 @@ def test_save_and_accept_geometry_as_one_audited_edit(client: TestClient) -> Non
     assert restored["properties"]["_review_state"] == "pending" and shape(restored["geometry"]).equals(before)
 
 
+def test_undo_latest_review_decision_with_edited_geometry(client: TestClient) -> None:
+    """Undo a review batch before returning to the older decision on another item."""
+    collection = "/api/collections/decisions"
+    assert client.post("/api/collections", json={
+        "name": "Decisions", "collection_id": "decisions", "working_crs": "EPSG:4326",
+    }).status_code == 201
+    before = Polygon([(1, 41), (1.01, 41), (1.01, 41.01), (1, 41.01)])
+    after = Polygon([(1, 41), (1.01, 41), (1.01, 41.01)])
+    assert client.post(collection + "/items/import", json={
+        "source_crs": "EPSG:4326",
+        "geojson": {"type": "FeatureCollection", "features": [
+            {"type": "Feature", "id": item, "geometry": mapping(before)} for item in ("a", "b", "c")
+        ]},
+    }).status_code == 201
+    endpoint = collection + "/items/batch/geometry"
+    follow_up = client.put(endpoint, json={
+        "crs": "EPSG:4326", "review_action": "follow-up", "category": "fieldwork", "note": "Comprova la coberta",
+        "items": [{"item_id": "a", "version": 1, "geometry": mapping(after)}],
+    }).json()["features"][0]
+    assert follow_up["properties"]["_review_geometry_edited"] is True
+    assert follow_up["properties"]["review_follow_up"] == "fieldwork"
+    assert follow_up["properties"]["_review_state"] == "pending"
+    assert shape(follow_up["geometry"]).equals(after)
+    undo_endpoint = collection + "/items/batch/undo"
+    stale_target = client.get(collection + "/undo-target").json()
+    removed = client.put(endpoint, json={
+        "crs": "EPSG:4326", "review_action": "remove", "reason": "incorrect_segmentation",
+        "items": [{"item_id": "b", "version": 1, "geometry": mapping(after)}, {"item_id": "c", "version": 1}],
+    }).json()["features"]
+    assert all(feature["properties"]["_review_decision"] == "remove" for feature in removed)
+    assert shape(removed[0]["geometry"]).equals(after)
+
+    assert client.post(undo_endpoint, json={**stale_target, "latest_only": True}).status_code == 409
+    target = client.get(collection + "/undo-target").json()
+    assert target["items"] == [{"item_id": "b", "version": 2}, {"item_id": "c", "version": 2}]
+    restored = client.post(undo_endpoint, json={**target, "latest_only": True}).json()["features"]
+    assert all(feature["properties"]["_review_state"] == "pending" for feature in restored)
+    assert all(shape(feature["geometry"]).equals(before) for feature in restored)
+    target = client.get(collection + "/undo-target").json()
+    assert target["items"] == [{"item_id": "a", "version": 2}]
+    restored = client.post(undo_endpoint, json=target).json()["features"][0]
+    assert "review_follow_up" not in restored["properties"]
+    assert shape(restored["geometry"]).equals(before)
+    assert client.get(collection + "/undo-target").json()["items"] == []
+
+    split = client.put(collection + "/items/a/split", json={
+        "version": restored["properties"]["_review_version"],
+        "crs": "EPSG:4326",
+        "geometry": mapping(before),
+        "line": {"type": "LineString", "coordinates": [[1.004, 40.999], [1.004, 41.012]]},
+        "review_action": "remove",
+        "reason": "incorrect_segmentation",
+    })
+    assert split.status_code == 200
+    parts = split.json()["features"]
+    assert len(parts) == 2
+    assert all(part["properties"]["_review_removal_reason"] == "incorrect_segmentation" for part in parts)
+    target = client.get(collection + "/undo-target").json()
+    assert target["items"] == [{"item_id": "a", "version": 4}]
+    restored = client.post(undo_endpoint, json=target).json()["features"]
+    assert any(item["id"] == "a" and shape(item["geometry"]).equals(before) for item in restored)
+
+
 def test_shape_rotation_symmetry_and_pixel_buffer_are_previews(client: TestClient) -> None:
     """Keep the geometry area for templates and measure a signed buffer in native pixels."""
     from pyproj import Transformer
@@ -928,7 +991,7 @@ def test_remove_manual_create_export_and_static_ui(client: TestClient) -> None:
     assert 'properties.automatic_acceptance_rule !== "owlv2_rejected"' in status
     assert "viewHistory" in script.text
     assert "Desant la geometria al GeoPackage" in script.text
-    assert 'mutate("follow-up"' in script.text
+    assert 'decide("follow-up"' in script.text
     assert "/items/batch/" in script.text
     assert "selectedItemIds" in script.text
     assert '${position + 1} / ${items.length} · ${pending} pendents' in script.text

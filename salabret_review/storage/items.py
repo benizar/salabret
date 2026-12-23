@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import uuid
 from typing import Any, Sequence
 import fiona
 from shapely.geometry import mapping
@@ -133,14 +134,14 @@ class ItemStore(ReviewDatabase):
         identity = (collection_id, row["item_id"])
         snapshot = (
             row["geometry_wkb"], json.dumps(row["properties"], sort_keys=True),
-            row.get("source_id"), row["decision"], row["review_state"],
+            row.get("source_id"), row["decision"], row["review_state"], row.get("removal_reason"),
         )
         connection.execute(
             """
             INSERT INTO gr_items (
                 collection_id, item_id, geometry_wkb, properties_json, source_id,
                 decision, review_state, removal_reason, version, sort_key, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, 1, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)
             """,
             (*identity, *snapshot, row["sort_key"], timestamp, timestamp),
         )
@@ -149,7 +150,7 @@ class ItemStore(ReviewDatabase):
             INSERT INTO gr_item_versions (
                 collection_id, item_id, version, action, geometry_wkb, properties_json,
                 source_id, decision, review_state, removal_reason, created_at
-            ) VALUES (?, ?, 1, ?, ?, ?, ?, ?, ?, NULL, ?)
+            ) VALUES (?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (*identity, action, *snapshot, timestamp),
         )
@@ -158,7 +159,7 @@ class ItemStore(ReviewDatabase):
             "source_id": row.get("source_id"),
             "after": {
                 "decision": row["decision"], "review_state": row["review_state"],
-                "removal_reason": None, "version": 1,
+                "removal_reason": row.get("removal_reason"), "version": 1,
             },
         }
         connection.execute(
@@ -300,6 +301,7 @@ class ItemStore(ReviewDatabase):
         updates: Sequence[dict[str, Any]],
         *,
         split_parts: Sequence[dict[str, Any]] = (),
+        expected_undo_target: Sequence[tuple[str, int]] | None = None,
     ) -> list[ReviewItem]:
         """Apply audited updates and any new split parts in one transaction."""
         if not updates:
@@ -311,7 +313,13 @@ class ItemStore(ReviewDatabase):
             raise ValueError("Item identifiers in one update must be unique")
 
         timestamp = _now()
+        change_id = uuid.uuid4().hex
         with self._connection(write=True) as connection:
+            if expected_undo_target is not None and (
+                set(self._latest_undo_target(connection, collection_id))
+                != set(expected_undo_target)
+            ):
+                raise ReviewRepositoryError("L’última decisió ha canviat. Torna a prémer Desfés.")
             for update in updates:
                 self._update_item(
                     connection,
@@ -320,7 +328,7 @@ class ItemStore(ReviewDatabase):
                     expected_version=int(update["expected_version"]),
                     action=str(update["action"]),
                     changes=dict(update["changes"]),
-                    payload=update.get("payload"),
+                    payload={**(update.get("payload") or {}), "review_change_id": change_id},
                     timestamp=timestamp,
                 )
             for part in split_parts:
@@ -331,6 +339,49 @@ class ItemStore(ReviewDatabase):
             item.item_id: item for item in self.list_items(collection_id)
         }
         return [updated_by_id[item_id] for item_id in item_ids]
+
+    def latest_undo_target(self, collection_id: str) -> list[tuple[str, int]]:
+        """Find the latest effective decision or edit and its current item versions."""
+        with self._connection() as connection:
+            return self._latest_undo_target(connection, collection_id)
+
+    @staticmethod
+    def _latest_undo_target(
+        connection: sqlite3.Connection, collection_id: str,
+    ) -> list[tuple[str, int]]:
+        # Older batches share a timestamp; new batches carry an explicit audit ID.
+        rows = connection.execute(
+            """
+            WITH RECURSIVE versions(item_id, current_version, effective_version) AS (
+                SELECT item_id, version, version
+                FROM gr_items WHERE collection_id = :collection AND version > 1
+                UNION ALL
+                SELECT v.item_id, v.current_version, json_extract(e.payload_json, '$.target_version')
+                FROM versions AS v JOIN gr_audit_events AS e
+                  ON e.collection_id = :collection AND e.item_id = v.item_id
+                 AND e.version = v.effective_version AND e.action = 'undone'
+                WHERE json_type(e.payload_json, '$.target_version') = 'integer'
+                  AND json_extract(e.payload_json, '$.target_version') BETWEEN 2 AND v.effective_version - 1
+            ), decisions AS (
+                SELECT v.item_id, v.current_version, e.event_id, e.created_at,
+                       json_extract(e.payload_json, '$.review_change_id') AS change_id
+                FROM versions AS v JOIN gr_audit_events AS e
+                  ON e.collection_id = :collection AND e.item_id = v.item_id
+                 AND e.version = v.effective_version
+                WHERE e.action IN ('accepted', 'removed', 'restored', 'flagged_for_follow_up',
+                                   'geometry_edited', 'geometry_split')
+            ), latest AS (
+                SELECT * FROM decisions ORDER BY event_id DESC LIMIT 1
+            )
+            SELECT d.item_id, d.current_version
+            FROM decisions AS d JOIN latest AS l
+              ON d.change_id = l.change_id
+              OR (d.change_id IS NULL AND l.change_id IS NULL AND d.created_at = l.created_at)
+            ORDER BY d.event_id
+            """,
+            {"collection": collection_id},
+        ).fetchall()
+        return [(row["item_id"], row["current_version"]) for row in rows]
 
     @staticmethod
     def _update_item(

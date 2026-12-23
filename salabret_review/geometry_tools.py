@@ -241,12 +241,12 @@ def geometry_preview(
     cuts: Sequence[GeometryCut] = (),
 ) -> dict[str, Any]:
     """Compute an editing preview from WGS84 and return results in WGS84."""
-    pilot = operation == "auto_edit"
-    if pilot:
+    shape_with_margin = operation == "auto_edit"
+    if shape_with_margin:
         if shape_operation in EDIT_OPERATIONS and shape_operation not in {
             "auto_shape", "convex_hull", "concave_hull",
         }:
-            raise ValueError("Tria una forma coneguda per al pilot automàtic.")
+            raise ValueError("Tria una autoforma coneguda.")
         operation = shape_operation
     automatic = operation == "auto_shape"
     if automatic or operation not in EDIT_OPERATIONS:
@@ -291,7 +291,7 @@ def geometry_preview(
                 # Choose the direction along the main axis with the template's base facing down.
                 heading = (heading + math.pi / 2) % math.pi - math.pi / 2
             result = _fit_template(template, working, heading)
-        if pilot:
+        if shape_with_margin:
             attributes = {"shape_label": template.label}
     elif operation == "convex_hull":
         result = working.convex_hull
@@ -315,7 +315,7 @@ def geometry_preview(
     else:
         vertical = operation == "mirror_vertical"
         result = scale(working, xfact=1 if vertical else -1, yfact=-1 if vertical else 1, origin=working.centroid)
-    if pilot:
+    if shape_with_margin:
         attributes.setdefault("shape_id", operation)
         if buffer_distance_m:
             result = _buffer_geometry(result, buffer_distance_m, crs)

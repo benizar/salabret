@@ -91,34 +91,42 @@ la previsualització anterior. **Forma original** (`Ctrl+Maj+Z`,
 `Ctrl+Z` desfà l’última acció desada.
 Es poden arrossegar els vèrtexs sense ajust automàtic a altres
 punts, línies o contorns. **Cancel·la** (Esc) tanca l’edició sense desar.
-En revisió individual, quan edites una captura existent, **Desa i accepta**
-registra la geometria i l’acceptació en un sol canvi, que també es pot desfer
-en un pas.
-**Desa i accepta** passa directament a editar la captura següent del filtre
-actiu, també després de crear una captura o d’acceptar les peces d’un tall.
-Si el filtre queda buit, pots canviar-lo sense eixir d’**Edita**. Amb **Desa**, **Edita**
-continua actiu en la mateixa captura i pots usar **Anterior/Següent** o anar a un ID.
-Desa o restaura el contorn provisional abans de canviar de captura. Torna a
-prémer **Edita** per acabar. Les capes `masks` i `proposal_masks` de l’eixida
+En revisió individual la barra del mapa continua activa mentre edites.
+**Accepta** (Retorn), **Descarta** (Supr) i **Dubte** (D) desen el contorn i la
+decisió en un sol canvi i passen a la captura següent del filtre. **Dubte**
+conserva el contorn editat i manté la captura pendent de seguiment. En un
+tall, la decisió s’aplica a totes les peces. Si el filtre queda buit, pots
+canviar-lo sense eixir d’**Edita**.
+
+El botó **Desfés** de la barra recupera l’últim canvi desat de la col·lecció
+i torna a la captura afectada encara que quede fora del filtre actual. En
+edició, `Ctrl+Z` desfà els canvis provisionals del contorn, igual que
+**Desfer** dins del panell.
+
+Decidix o restaura el contorn provisional abans de canviar de captura.
+Torna a prémer **Edita** per acabar. Les capes `masks` i `proposal_masks` de l’eixida
 conserven les geometries del model; `review_items` i `review_history` del
 GeoPackage guarden l’estat de Revisió i les versions anteriors.
 Els avisos apareixen sobre el mapa i desapareixen al cap de sis segons,
 sense moure el panell ni bloquejar els clics.
 
-El robot a la primera fila d’**Autoformes** activa el **Pilot automàtic d’edició**.
+El **Marge (px)** d’**Autoformes** s’aplica a **Forma màgica**, a les
+plantilles i a les envolupants quan les tries, i també quan actua el robot.
+El valor per defecte és **+1 píxel** d’ortofoto. Un marge positiu amplia
+el contorn i un marge negatiu el redueix; amb **0** o si l’eixida no registra
+la mida del píxel, s’aplica només la forma.
+
+El robot a la primera fila activa el **Pilot automàtic d’edició**.
 Mentre **Edita** està actiu, el pilot recorda l’última forma triada, siga
 **Forma màgica**, una plantilla o una envolupant. Si encara no n’has triat
-cap, usa **Forma màgica**. Quan selecciones una captura pendent sense editar,
-el pilot previsualitza eixa forma amb el marge que hi ha al costat del robot
-(per defecte **+1 píxel** d’ortofoto). Un marge positiu amplia el contorn; un
-marge negatiu el redueix. Amb **0** o si l’eixida no registra la mida del
-píxel, aplica només la forma. Pots ajustar, restaurar, desar o acceptar cada
-proposta.
+cap, usa **Forma màgica**. Només amb el pilot actiu es ressalta la forma
+que té preparada. Quan selecciones una captura pendent sense editar,
+el pilot previsualitza eixa forma amb el marge configurat.
 
 En posar el punter sobre un control d’edició o enfocar-lo amb el teclat,
 es mostra una ajuda breu. En mode fosc, el blau del logo marca la pestanya
 activa i els controls seleccionats; el verd de la xarxa destaca accions
-principals com **Forma màgica** i **Desa i accepta**.
+principals com **Accepta**.
 Al mapa, les icones de les captures seleccionades tenen una vora blava i
 conserven el símbol de revisió. La icona de la captura activa es dibuixa
 davant de les altres.

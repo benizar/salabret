@@ -54,10 +54,10 @@ import {geometryPresets} from './geometry-presets.js';
     "geometry-action", "geometry-tools", "manual-tools", "simplify-target", "vertex-limit", "vertex-slider",
     "vertex-minimum", "save-geometry", "accept-geometry", "undo-geometry", "restore-geometry",
     "shape-preview",
-    "cancel-geometry", "geometry-feedback", "reshape-tools", "magic-shape", "transform-tools", "split-geometry",
+    "cancel-geometry", "geometry-save-actions", "geometry-feedback", "reshape-tools", "magic-shape", "transform-tools", "split-geometry",
     "geometry-title", "geometry-hint", "geometry-vertices", "geometry-handles",
     "geometry-handle-rotate", "geometry-freehand",
-    "geometry-pilot-controls", "geometry-pilot", "geometry-pilot-pixels",
+    "geometry-pilot", "geometry-pilot-pixels",
     "proposal-section", "proposal-mode", "proposal-list",
     "toggle-mask-summary", "active-mask-summary", "active-mask-data",
     "mask-evidence", "selected-geometry-title", "parcel-metadata", "parcel-facts",
@@ -166,6 +166,7 @@ import {geometryPresets} from './geometry-presets.js';
   });
   let simplifyBase;
   let removeTargets = [];
+  let undoTarget = [];
   let layerScope = "all";
   let scopedItem;
   let inEvidenceScope = () => true;
@@ -173,9 +174,9 @@ import {geometryPresets} from './geometry-presets.js';
   const geometryToolsByLayer = new Map();
   let pixelSizeM;
   const pilot = geometryPilot({
-    controls: ui["geometry-pilot-controls"],
     toggle: ui["geometry-pilot"],
     pixels: ui["geometry-pilot-pixels"],
+    shapes: ui["reshape-tools"],
   }, {
     preview: (shapeOperation, pixels) => previewGeometry("auto_edit", {shape_operation: shapeOperation, pixels}),
     update: updateButtons,
@@ -334,14 +335,13 @@ import {geometryPresets} from './geometry-presets.js';
     ui["automatic-state"].className = `state${grade ? ` is-${grade}` : ""}`;
   }
 
-  function matchesFilters(item) {
+  function matchesFilters(item, {
+    status = ui["status-filter"].value, model = ui["model-filter"].value, grade = ui["grade-filter"].value,
+  } = {}) {
     const properties = metadata(item);
     if (properties._review_decision === "remove" && properties._review_removal_reason === "split_undone") {
       return false;
     }
-    const status = ui["status-filter"].value;
-    const model = ui["model-filter"].value;
-    const grade = ui["grade-filter"].value;
     const ownDecision = properties._review_own_decision;
     const ownContribution = properties.review_contribution_reviewer_id
       === activeReviewer?.reviewer_id;
@@ -386,7 +386,7 @@ import {geometryPresets} from './geometry-presets.js';
   } = {}) {
     const previousId = itemId(current());
     if (selectedParcel) resetSelection();
-    items = allItems.filter(matchesFilters);
+    items = allItems.filter(item => matchesFilters(item));
     const preferredPosition = items.findIndex(
       (item) => metadata(item)._review_item_id === preferredItemId,
     );
@@ -627,7 +627,7 @@ import {geometryPresets} from './geometry-presets.js';
     });
     if (!response.ok) {
       const error = await response.json().catch(() => ({ detail: response.statusText }));
-      throw new Error(error.detail || response.statusText);
+      throw Object.assign(new Error(error.detail || response.statusText), {status: response.status});
     }
     return response.json();
   }
@@ -1178,7 +1178,8 @@ import {geometryPresets} from './geometry-presets.js';
   function updateButtons() {
     const item = current();
     const selectedCount = selectionSize();
-    const disabled = !item || selectedCount === 0 || mode !== null || busy;
+    const disabled = !item || selectedCount === 0 || busy || mode === "create"
+      || (mode === "edit" && (managedReview() || cut.pending || transformHandles.dragging));
     const editing = mode === "edit";
     const draftChanged = editing && !busy && geometryDraftChanged();
     const proposalTriage = currentCollection()?.purpose === "proposal_triage";
@@ -1192,18 +1193,16 @@ import {geometryPresets} from './geometry-presets.js';
     [ui.accept, ui.remove].forEach((button) => {
       button.disabled = assignmentDisabled;
     });
-    if (removeTargets.length && (assignmentDisabled || !sameRemovalSelection())) {
+    if (!busy && removeTargets.length && (assignmentDisabled || !sameRemovalSelection())) {
       if (ui["remove-action"].contains(document.activeElement)) ui["actions-tab"].focus();
-      actions.close(false);
+      if (editing) openGeometryPanel(ui.edit);
+      else actions.close(false);
     }
     ui.doubt.disabled = assignmentDisabled || (managedReview() && selectedItems().some(
       (selected) => metadata(selected)._review_assignment_role === "adjudicator",
     ));
-    ui.undo.disabled = managedReview() || !item || !selectedCount || busy || mode === "create"
-      || draftChanged || selectedItems().some(
-      (selected) => metadata(selected)._review_can_undo !== true,
-    );
-    ui.undo.title = editing ? "Desfés l’últim canvi desat" : "Desfés (Ctrl+Z)";
+    ui.undo.disabled = !undoTarget.length || busy || mode === "create" || transformHandles.dragging;
+    ui.undo.title = editing ? "Desfés l’últim canvi desat" : "Desfés l’últim canvi desat (Ctrl+Z)";
     ui.undo.querySelector("kbd").hidden = editing;
     if (editing) ui.undo.removeAttribute("aria-keyshortcuts");
     else ui.undo.setAttribute("aria-keyshortcuts", "Control+Z Meta+Z");
@@ -1253,6 +1252,7 @@ import {geometryPresets} from './geometry-presets.js';
     ui["geometry-freehand"].title = drawingDraft ? "Torna al contorn provisional sense acabar el dibuix"
       : "Dibuixa un contorn propi al mapa";
     ui["accept-geometry"].hidden = managedReview();
+    ui["geometry-save-actions"].hidden = editing && !managedReview();
     const changingGeometry = busy || transformHandles.dragging || !editingLayers.length;
     ui["undo-geometry"].disabled = changingGeometry
       || !(drawingDraft || cut.pending || geometryHistory.length > 1);
@@ -1274,7 +1274,8 @@ import {geometryPresets} from './geometry-presets.js';
     ui["save-geometry"].disabled = ui["accept-geometry"].disabled =
       busy || !editingLayers.length || drawingDraft || cut.pending;
     ui["actions-dismiss"].disabled = busy;
-    ui["actions-dismiss"].title = mode === null ? "Tanca l’acció" : "Ix de l’edició sense desar";
+    ui["actions-dismiss"].title = actions.isActive(ui["geometry-action"])
+      ? "Ix de l’edició sense desar" : "Tanca l’acció";
     ui["cancel-geometry"].disabled = busy;
     ui["multi-select"].disabled = busy || mode !== null;
     ui["box-select"].disabled = busy || mode !== null;
@@ -1325,6 +1326,7 @@ import {geometryPresets} from './geometry-presets.js';
     if (selectedParcel) resetSelection();
     const loadingCollectionId = collectionId();
     loadedCollectionId = undefined;
+    undoTarget = [];
     updateButtons();
     setMessage();
     if (managedReview() && !activeReviewer) {
@@ -1347,9 +1349,9 @@ import {geometryPresets} from './geometry-presets.js';
     );
     allItems = document.features || [];
     allItems.forEach(normalizeLegacyAutomaticGrade);
-    await deriveMissingGrades(allItems);
+    await Promise.all([deriveMissingGrades(allItems), refreshUndoTarget()]);
     populateModelFilter();
-    items = allItems.filter(matchesFilters);
+    items = allItems.filter(item => matchesFilters(item));
     const preferredPosition = items.findIndex(
       (item) => metadata(item)._review_item_id === preferredItemId,
     );
@@ -1373,6 +1375,60 @@ import {geometryPresets} from './geometry-presets.js';
   function nextUnselectedItemId() {
     const unselected = item => !selectedItemIds.has(itemId(item));
     return itemId(items.slice(position + 1).find(unselected) ?? items.slice(0, position).find(unselected));
+  }
+
+  async function refreshUndoTarget() {
+    if (managedReview()) {
+      undoTarget = [];
+      return;
+    }
+    try {
+      const {items: targets} = await request(workspaceApi(
+        `/collections/${encodeURIComponent(collectionId())}/undo-target`,
+      ));
+      undoTarget = targets;
+    } catch (error) {
+      undoTarget = [];
+      setMessage(error.message);
+    }
+  }
+
+  function undoReview() {
+    if (!undoTarget.length) return;
+    const manualDraft = editingLayers.some(layer => {
+      if (!geometryChanged(layer)) return false;
+      const [first, ...otherTools] = geometryToolsByLayer.get(layer) || [];
+      return !first?.startsWith("auto_edit:") || otherTools.some(tool => tool !== "buffer");
+    });
+    if (mode === "edit" && (manualDraft || cut.pending || cut.cuts.length) && geometryChangesPending()) return;
+    guarded(async () => {
+      const targetId = undoTarget[0].item_id;
+      let document;
+      try {
+        document = await request(workspaceApi(
+          `/collections/${encodeURIComponent(collectionId())}/items/batch/undo`,
+        ), {method: "POST", body: JSON.stringify({items: undoTarget, latest_only: true})});
+      } catch (error) {
+        if (error.status === 409) await refreshUndoTarget();
+        throw error;
+      }
+      document.features.forEach(replaceItem);
+      const restored = document.features.find(item => itemId(item) === targetId);
+      if (restored) {
+        for (const key of ["status", "model", "grade"]) {
+          const filter = ui[`${key}-filter`];
+          if (!matchesFilters(restored, {status: "all", model: "all", grade: "all", [key]: filter.value})) {
+            filter.value = "all";
+          }
+        }
+      }
+      await refreshUndoTarget();
+      pilot.skip(targetId);
+      selectedItemIds.clear();
+      applyFilters({preferredItemId: targetId, moveMap: true});
+      if (mode === "edit" && actions.isActive(ui["remove-action"])) openGeometryPanel(ui.edit);
+      if (location.pathname === "/review") window.SalabretFlow.refresh();
+    }, "Desfent l’últim canvi…");
   }
 
   function goToItem(value) {
@@ -1475,6 +1531,7 @@ import {geometryPresets} from './geometry-presets.js';
       },
     );
     (document.features || []).forEach(replaceItem);
+    await refreshUndoTarget();
     const updatedActive = allItems.find((item) => itemId(item) === activeId);
     const remainsVisible = updatedActive
       ? matchesFilters(updatedActive)
@@ -1722,14 +1779,17 @@ import {geometryPresets} from './geometry-presets.js';
 
   ui.previous.addEventListener("click", () => move(-1));
   ui.next.addEventListener("click", () => move(1));
-  ui.accept.addEventListener("click", () => guarded(
-    () => mutate("accept"),
-    "Desant l’acceptació al GeoPackage…",
-  ));
-  ui.undo.addEventListener("click", () => guarded(
-    () => mutate("undo"),
-    "Desfent l’últim canvi…",
-  ));
+  const decisionMessages = {
+    accept: "Desant l’acceptació al GeoPackage…",
+    remove: "Desant el descart al GeoPackage…",
+    "follow-up": "Desant el seguiment pendent…",
+  };
+  function decide(action, details = {}, targets = selectedItems()) {
+    if (mode === "edit" && !managedReview()) saveGeometry(action, details);
+    else guarded(() => mutate(action, details, targets), decisionMessages[action]);
+  }
+  ui.accept.addEventListener("click", () => decide("accept"));
+  ui.undo.addEventListener("click", undoReview);
   ui.remove.addEventListener("click", () => {
     if (ui.remove.disabled || !selectionSize()) return;
     if (actions.isActive(ui["remove-action"]) && !ui["actions-panel"].hidden) {
@@ -1745,7 +1805,10 @@ import {geometryPresets} from './geometry-presets.js';
       : `${targets.length} captures seleccionades`;
     actions.open(ui["remove-action"], ui.remove, {
       focus: ui["remove-form"].querySelector('input[name="removal-reason"]:checked'),
-      onClose: () => { removeTargets = []; },
+      onClose(explicit) {
+        removeTargets = [];
+        if (explicit && mode === "edit") openGeometryPanel(ui.edit);
+      },
     });
     removeTargets = targets;
   });
@@ -1772,11 +1835,8 @@ import {geometryPresets} from './geometry-presets.js';
       return;
     }
     const targets = removeTargets;
-    actions.close();
-    guarded(
-      () => mutate("remove", { reason: reason === "other" ? `other: ${otherReason}` : reason }, targets),
-      "Desant el descart al GeoPackage…",
-    );
+    if (mode !== "edit") actions.close();
+    decide("remove", {reason: reason === "other" ? `other: ${otherReason}` : reason}, targets);
   });
   ui["omit-model"].addEventListener("click", () => {
     const count = pendingForModel().length;
@@ -1804,13 +1864,7 @@ import {geometryPresets} from './geometry-presets.js';
   ui["doubt-dialog"].addEventListener("close", () => {
     const category = ui["doubt-dialog"].returnValue;
     if (!category) return;
-    guarded(
-      () => mutate("follow-up", {
-        category,
-        note: ui["doubt-note"].value,
-      }),
-      "Desant el seguiment pendent…",
-    );
+    decide("follow-up", {category, note: ui["doubt-note"].value});
   });
 
   function clearGeometryDraft() {
@@ -1880,7 +1934,7 @@ import {geometryPresets} from './geometry-presets.js';
   }
 
   function openGeometryPanel(trigger) {
-    loadPresets(() => request(workspaceApi("/geometry-shapes?automatic_only=true")));
+    loadPresets(() => request(workspaceApi("/geometry-shapes?automatic_only=true"))).then(updateButtons);
     const creating = mode === "create";
     ui["geometry-title"].textContent = creating ? "Crea una captura" : "Ajusta la captura";
     actions.open(ui["geometry-action"], trigger, {
@@ -1977,7 +2031,7 @@ import {geometryPresets} from './geometry-presets.js';
     updateButtons();
   }
 
-  async function previewGeometry(operation, options = {}, {preset = false} = {}) {
+  async function previewGeometry(operation, options = {}, {preset = false, tool = operation} = {}) {
     if (busy || drawingDraft || cut.drawing || cut.cuts.length || transformHandles.dragging || editingLayers.length !== 1) return;
     const [layer] = editingLayers;
     const before = layer.toGeoJSON(false).geometry;
@@ -1991,7 +2045,8 @@ import {geometryPresets} from './geometry-presets.js';
       const changed = JSON.stringify(geometry) !== JSON.stringify(before);
       if (changed) {
         setLayerGeometry(layer, geometry);
-        recordGeometryTool(layer, shape_id ? `${operation}:${shape_id}` : operation);
+        const matchedShape = shape_id && (tool === "auto_edit" || tool === "auto_shape");
+        recordGeometryTool(layer, matchedShape ? `${tool}:${shape_id}` : tool);
         if (operation === "auto_edit" && options.pixels) recordGeometryTool(layer, "buffer");
       }
       const pixels = operation === "auto_edit" ? options.pixels : 0;
@@ -2033,8 +2088,13 @@ import {geometryPresets} from './geometry-presets.js';
   ui["vertex-slider"].addEventListener("change", simplify);
   ui["vertex-limit"].addEventListener("change", simplify);
   function chooseGeometryShape(operation, label, {preset = false} = {}) {
+    const margin = ui["geometry-pilot-pixels"];
+    if (!margin.disabled && !margin.reportValidity()) return;
     if (mode === "edit") pilot.remember(operation, label);
-    return previewGeometry(operation, {}, {preset});
+    return previewGeometry("auto_edit", {
+      shape_operation: operation,
+      pixels: margin.disabled ? 0 : margin.valueAsNumber,
+    }, {preset, tool: operation});
   }
   ui["magic-shape"].addEventListener("click", () => {
     chooseGeometryShape("auto_shape", ui["magic-shape"].textContent.trim(), {preset: true});
@@ -2176,21 +2236,23 @@ import {geometryPresets} from './geometry-presets.js';
   ui.edit.addEventListener("click", () => {
     if (ui.edit.disabled) return;
     if (mode === "edit") {
-      if (!geometryChangesPending()) cancelGeometry();
+      if (actions.isActive(ui["remove-action"])) openGeometryPanel(ui.edit);
+      else if (!geometryChangesPending()) cancelGeometry();
     } else {
       startGeometryEdit();
     }
   });
 
-  function saveGeometry(accept) {
-    if (busy || drawingDraft || cut.pending || transformHandles.dragging || !editingLayers.length || accept && managedReview()) return;
-    const nextId = accept ? nextUnselectedItemId() : undefined;
+  function saveGeometry(reviewAction = null, details = {}) {
+    if (busy || drawingDraft || cut.pending || transformHandles.dragging || !editingLayers.length
+        || reviewAction && managedReview()) return;
+    const nextId = reviewAction ? nextUnselectedItemId() : undefined;
     if (mode === "create") {
-      saveDraft(accept, nextId);
+      saveDraft(reviewAction === "accept", nextId);
       return;
     }
     if (cut.cuts.length) {
-      saveCut(accept, nextId);
+      saveCut(reviewAction, nextId, details);
       return;
     }
     const edits = editingLayers.flatMap((layer) => {
@@ -2200,7 +2262,7 @@ import {geometryPresets} from './geometry-presets.js';
       const properties = metadata(layer.feature);
       const alreadyAccepted = properties._review_state === "reviewed"
         && properties._review_decision === "include" && !properties.review_follow_up;
-      if (!changed && (!accept || alreadyAccepted)) return [];
+      if (!changed && (!reviewAction || (reviewAction === "accept" && alreadyAccepted))) return [];
       return [{
         item_id: layerItemId,
         version: properties._review_version,
@@ -2223,7 +2285,7 @@ import {geometryPresets} from './geometry-presets.js';
           ),
           {
             method: "PUT",
-            body: JSON.stringify({ items: edits, crs: "EPSG:4326", accept }),
+            body: JSON.stringify({items: edits, crs: "EPSG:4326", review_action: reviewAction, ...details}),
           },
         );
       } catch (error) {
@@ -2237,20 +2299,22 @@ import {geometryPresets} from './geometry-presets.js';
         setMessage("Proposta d’edició desada sense modificar la geometria compartida.");
       } else {
         (document.features || []).forEach(replaceItem);
+        await refreshUndoTarget();
         if (nextId) selectedItemIds.clear();
         applyFilters({ preferredItemId: nextId ?? activeId, moveMap: true });
-        if (accept && location.pathname === "/review") window.SalabretFlow.refresh();
+        if (actions.isActive(ui["remove-action"])) openGeometryPanel(ui.edit);
+        if (reviewAction && location.pathname === "/review") window.SalabretFlow.refresh();
       }
-    }, accept ? "Desant i acceptant la captura…"
+    }, reviewAction ? decisionMessages[reviewAction]
       : managedReview()
       ? "Desant la proposta geomètrica al GeoPackage…"
       : "Desant la geometria al GeoPackage…");
   }
 
-  ui["save-geometry"].addEventListener("click", () => saveGeometry(false));
-  ui["accept-geometry"].addEventListener("click", () => saveGeometry(true));
+  ui["save-geometry"].addEventListener("click", () => saveGeometry());
+  ui["accept-geometry"].addEventListener("click", () => saveGeometry("accept"));
 
-  function saveCut(accept, nextId) {
+  function saveCut(reviewAction, nextId, details) {
     const [layer] = editingLayers;
     const id = itemId(layer.feature);
     guarded(async () => {
@@ -2261,11 +2325,12 @@ import {geometryPresets} from './geometry-presets.js';
         body: JSON.stringify({
           version: metadata(layer.feature)._review_version,
           geometry: layer.toGeoJSON(false).geometry,
-          cuts: cut.cuts, accept, crs: "EPSG:4326",
+          cuts: cut.cuts, review_action: reviewAction, crs: "EPSG:4326", ...details,
           geometry_tools: geometryToolsByLayer.get(layer) || [],
         }),
       });
       await loadItems(nextId ?? id, {fitRoi: false, resetHistory: false, moveMap: Boolean(nextId)});
+      if (actions.isActive(ui["remove-action"])) openGeometryPanel(ui.edit);
       if (location.pathname === "/review") window.SalabretFlow.refresh();
     }, "Desant les captures del tall…");
   }
@@ -2618,8 +2683,24 @@ import {geometryPresets} from './geometry-presets.js';
       updateButtons();
       return;
     }
-    if (typing || target.closest("#actions-panel") || mode !== null || busy) return;
-    if (event.key === "Enter" && target.closest("a, button, summary")) return;
+    if (typing || busy) return;
+    if (!removeTargets.length && event.key === "Enter" && !target.closest("a, button, summary")
+        && !ui.accept.disabled) {
+      event.preventDefault();
+      ui.accept.click();
+      return;
+    }
+    if (event.key === "Delete" && !ui.remove.disabled) {
+      event.preventDefault();
+      ui.remove.click();
+      return;
+    }
+    if (!event.ctrlKey && !event.metaKey && !event.altKey && event.key.toLowerCase() === "d" && !ui.doubt.disabled) {
+      event.preventDefault();
+      ui.doubt.click();
+      return;
+    }
+    if (target.closest("#actions-panel") || mode !== null) return;
     if (zShortcut && !event.shiftKey) {
       event.preventDefault();
       if (!ui.undo.disabled) ui.undo.click();
@@ -2631,14 +2712,6 @@ import {geometryPresets} from './geometry-presets.js';
       clearBoxSelectionLayer();
       resetSelection();
       render();
-    } else if (event.key === "Enter") {
-      event.preventDefault();
-      if (!ui.accept.disabled) {
-        guarded(() => mutate("accept"), "Desant l’acceptació al GeoPackage…");
-      }
-    } else if (event.key === "Delete") {
-      event.preventDefault();
-      ui.remove.click();
     } else if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
       event.preventDefault();
       move(-1);

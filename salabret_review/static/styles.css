@@ -422,14 +422,13 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .workspace-actions .geometry-range input[type=range] {width:100%;margin:0;padding:0;accent-color:var(--accent);}
 #geometry-tools button:not([hidden]) {display:inline-flex;align-items:center;gap:.3rem;}
 #reshape-tools button:not([hidden]) {justify-content:center;}
-.workspace-actions .geometry-magic {font-weight:750;border-color:var(--accent);}
 #shape-catalog-status:empty {display:none;}
 #geometry-tools .action-buttons-inline {margin-top:.65rem;}
 #geometry-tools > .action-buttons-inline:first-child {margin:0 0 .65rem;}
 #transform-tools .action-buttons-inline > .action-buttons-inline {margin-top:0;}
 #transform-tools .geometry-symmetries {margin-inline-start:auto;}
 #geometry-tools #geometry-pilot-controls {align-items:center;margin-top:0;}
-#geometry-tools #geometry-pilot-controls[hidden] {display:none;}
+#geometry-tools #geometry-save-actions[hidden] {display:none;}
 .workspace-actions .action-accept {background:var(--accepted);color:#fff;border-color:var(--accepted);}
 #edit[aria-expanded=true] {outline:2px solid var(--desk-active-line);outline-offset:-2px;}
 #omit-model:not([hidden]) { display: block; min-width: 0; white-space: normal; margin-bottom: .6rem; }

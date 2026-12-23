@@ -34,6 +34,7 @@ from .repository import (
     MANAGED_REVIEW_POLICY,
     GeoPackageReviewRepository,
     ItemNotFoundError,
+    VersionConflictError,
 )
 
 
@@ -59,6 +60,39 @@ def _properties_without_follow_up(item: ReviewItem) -> dict[str, Any]:
     properties = dict(item.properties)
     properties.pop("review_follow_up", None)
     properties.pop("review_follow_up_note", None)
+    return properties
+
+
+def _review_fields(
+    action: str,
+    reason: str | None,
+    category: str | None,
+    note: str | None,
+) -> tuple[str, dict[str, Any], dict[str, Any]]:
+    changes = {"decision": "include", "review_state": "pending", "removal_reason": None}
+    if action == "accept":
+        return "accepted", {**changes, "review_state": "reviewed"}, {}
+    if action == "remove":
+        reason = (reason or "").strip()
+        if not reason:
+            raise ValueError("A removal reason is required")
+        return "removed", {"decision": "remove", "review_state": "reviewed", "removal_reason": reason}, {
+            "reason": reason,
+        }
+    if action == "restore":
+        return "restored", changes, {}
+    if action == "follow-up":
+        category = (category or "").strip().lower()
+        if category not in {"documentation", "fieldwork", "general"}:
+            raise ValueError("Follow-up category must be documentation, fieldwork, or general")
+        return "flagged_for_follow_up", changes, {"category": category, "note": (note or "").strip() or None}
+    raise ValueError(f"Unsupported batch review action: {action}")
+
+
+def _decision_properties(item: ReviewItem, payload: dict[str, Any]) -> dict[str, Any]:
+    properties = _properties_without_follow_up(item)
+    if "category" in payload:
+        properties.update(review_follow_up=payload["category"], review_follow_up_note=payload["note"])
     return properties
 
 
@@ -408,20 +442,7 @@ class ReviewService:
             raise ValueError("Review item identifiers cannot be blank")
         if len(set(item_ids)) != len(item_ids):
             raise ValueError("Review item identifiers must be unique")
-        if action not in {"accept", "remove", "restore", "follow-up"}:
-            raise ValueError(f"Unsupported batch review action: {action}")
-
-        normalized_reason = (reason or "").strip()
-        if action == "remove" and not normalized_reason:
-            raise ValueError("A removal reason is required")
-        normalized_category = (category or "").strip().lower()
-        allowed_categories = {"documentation", "fieldwork", "general"}
-        if action == "follow-up" and normalized_category not in allowed_categories:
-            raise ValueError(
-                "Follow-up category must be documentation, fieldwork, or general"
-            )
-        normalized_note = note.strip() if note is not None else ""
-
+        update_action, changes, payload = _review_fields(action, reason, category, note)
         current_by_id = {
             item.item_id: item
             for item in self.repository.list_items(collection_id)
@@ -431,56 +452,15 @@ class ReviewService:
             current = current_by_id.get(item_id)
             if current is None:
                 current = self.repository.get_item(collection_id, item_id)
-            if action == "accept":
-                update_action = "accepted"
-                changes = {
-                    "decision": "include",
-                    "review_state": "reviewed",
-                    "removal_reason": None,
-                    "properties_json": _resolved_properties(current),
-                }
-                payload = None
-            elif action == "remove":
-                update_action = "removed"
-                changes = {
-                    "decision": "remove",
-                    "review_state": "reviewed",
-                    "removal_reason": normalized_reason,
-                    "properties_json": _resolved_properties(current),
-                }
-                payload = {"reason": normalized_reason}
-            elif action == "restore":
-                update_action = "restored"
-                changes = {
-                    "decision": "include",
-                    "review_state": "pending",
-                    "removal_reason": None,
-                    "properties_json": _resolved_properties(current),
-                }
-                payload = None
-            else:
-                update_action = "flagged_for_follow_up"
-                properties = {
-                    **current.properties,
-                    "review_follow_up": normalized_category,
-                    "review_follow_up_note": normalized_note or None,
-                }
-                changes = {
-                    "decision": "include",
-                    "review_state": "pending",
-                    "removal_reason": None,
-                    "properties_json": json.dumps(properties, sort_keys=True),
-                }
-                payload = {
-                    "category": normalized_category,
-                    "note": normalized_note or None,
-                }
             updates.append(
                 {
                     "item_id": item_id,
                     "expected_version": expected_version,
                     "action": update_action,
-                    "changes": changes,
+                    "changes": {
+                        **changes,
+                        "properties_json": json.dumps(_decision_properties(current, payload), sort_keys=True),
+                    },
                     "payload": payload,
                 }
             )
@@ -490,6 +470,8 @@ class ReviewService:
         self,
         collection_id: str,
         item_versions: Sequence[tuple[str, int]],
+        *,
+        latest_only: bool = False,
     ) -> list[ReviewItem]:
         """Restore previous snapshots as new audited item versions."""
         self._require_single_review(collection_id)
@@ -543,6 +525,8 @@ class ReviewService:
             current = current_by_id.get(item_id)
             if current is None:
                 current = self.repository.get_item(collection_id, item_id)
+            if current.version != expected_version:
+                raise VersionConflictError(expected_version, current.version)
             target_version = predecessor(item_id, current.version)
             if target_version is None:
                 raise ValueError(f"No earlier version to undo for item: {item_id}")
@@ -593,7 +577,10 @@ class ReviewService:
                     },
                 }
             )
-        return self.repository.update_items(collection_id, updates)
+        return self.repository.update_items(
+            collection_id, updates,
+            expected_undo_target=item_versions if latest_only else None,
+        )
 
     def edit_geometry(
         self,
@@ -618,10 +605,14 @@ class ReviewService:
         *,
         geometry_crs: str,
         accept: bool = False,
+        review_action: str | None = None,
+        reason: str | None = None,
+        category: str | None = None,
+        note: str | None = None,
         tools_by_item: dict[str, tuple[str, ...]] | None = None,
         operator: str | None = None,
     ) -> list[ReviewItem]:
-        """Replace geometries and optionally accept the whole selection in one transaction."""
+        """Replace geometries and optionally record a decision in one transaction."""
         if not edits:
             raise ValueError("At least one geometry edit is required")
         item_ids = [item_id for item_id, _, _ in edits]
@@ -632,6 +623,10 @@ class ReviewService:
         collection = self._require_single_review(collection_id)
         if collection.purpose == "proposal_triage":
             raise ValueError("Proposal triage geometries are immutable")
+        review_action = review_action or ("accept" if accept else None)
+        event, decision, details = _review_fields(
+            review_action or "restore", reason, category, note,
+        )
         current_by_id = {
             item.item_id: item
             for item in self.repository.list_items(collection_id)
@@ -641,14 +636,10 @@ class ReviewService:
             current = current_by_id.get(item_id)
             if current is None:
                 current = self.repository.get_item(collection_id, item_id)
-            changes: dict[str, Any] = {
-                "decision": "include",
-                "review_state": "reviewed" if accept else "pending",
-                "removal_reason": None,
-            }
-            properties = _properties_without_follow_up(current) if accept else dict(current.properties)
-            payload = geometry_audit_payload((tools_by_item or {}).get(item_id, ()), operator)
-            action = "accepted"
+            changes = dict(decision)
+            properties = _decision_properties(current, details) if review_action else dict(current.properties)
+            payload = {**geometry_audit_payload((tools_by_item or {}).get(item_id, ()), operator), **details}
+            action = event
             if geometry is not None:
                 normalized = _transform_geometry(geometry, geometry_crs, collection.working_crs)
                 action = "geometry_edited"
@@ -661,10 +652,12 @@ class ReviewService:
                     "new_geometry_wkb_hex": to_wkb(normalized).hex(),
                     "input_crs": _crs(geometry_crs).to_string(),
                 })
-                if accept:
+                if review_action:
+                    payload["review_action"] = review_action
+                if review_action == "accept":
                     payload["accepted"] = True
-            elif not accept:
-                raise ValueError("Geometry is required unless accepting the unchanged item.")
+            elif not review_action:
+                raise ValueError("Geometry is required unless recording a review decision.")
             changes["properties_json"] = json.dumps(properties, sort_keys=True)
             updates.append({
                 "item_id": item_id, "expected_version": expected_version,
@@ -682,6 +675,10 @@ class ReviewService:
         *,
         geometry_crs: str,
         accept: bool = False,
+        review_action: str | None = None,
+        reason: str | None = None,
+        category: str | None = None,
+        note: str | None = None,
         tools: Sequence[str] = (),
         operator: str | None = None,
     ) -> list[ReviewItem]:
@@ -695,8 +692,9 @@ class ReviewService:
         main, *pieces = sorted(
             cut_parts(working, cuts, geometry_crs, crs), key=lambda part: (-part.area, part.bounds),
         )
-        review_state = "reviewed" if accept else "pending"
-        properties = _properties_without_follow_up(current)
+        review_action = review_action or ("accept" if accept else "restore")
+        _, decision, details = _review_fields(review_action, reason, category, note)
+        properties = _decision_properties(current, details)
         provenance = {"split_from_item_id": item_id, "split_from_item_version": expected_version}
         additional = []
         for index, piece in enumerate(pieces, start=2):
@@ -704,14 +702,13 @@ class ReviewService:
             additional.append({
                 "item_id": identifier,
                 "source_id": current.source_id,
-                "decision": "include",
-                "review_state": review_state,
+                **decision,
                 "geometry_wkb": to_wkb(piece),
                 "sort_key": _sort_key(piece, identifier),
                 "properties": {
                     **properties, **provenance, "split_part": index, "area_m2": _area_m2(piece, crs),
                 },
-                "payload": provenance,
+                "payload": {**provenance, **details},
             })
         return self.repository.update_items(
             collection_id,
@@ -722,15 +719,15 @@ class ReviewService:
                 "changes": {
                     "geometry_wkb": to_wkb(main),
                     "sort_key": _sort_key(main, item_id),
-                    "decision": "include",
-                    "review_state": review_state,
-                    "removal_reason": None,
+                    **decision,
                     "properties_json": json.dumps({
                         **properties, **provenance, "split_part": 1, "area_m2": _area_m2(main, crs),
                     }, sort_keys=True),
                 },
                 "payload": {
                     **geometry_audit_payload(tools, operator),
+                    **details,
+                    "review_action": review_action,
                     "split_part_ids": [part["item_id"] for part in additional],
                     "cuts": [{"part": part, "line": mapping(line)} for part, line in cuts],
                     **({"line": mapping(cuts[0][1])} if len(cuts) == 1 else {}),

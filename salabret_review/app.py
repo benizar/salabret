@@ -83,6 +83,17 @@ def _version(payload: dict[str, Any]) -> int:
     return version
 
 
+def _edit_decision(payload: dict[str, Any], accept: bool) -> dict[str, str | None]:
+    action = payload.get("review_action")
+    if action is not None and (not isinstance(action, str) or not action or accept and action != "accept"):
+        raise ValueError("Invalid review decision for the geometry edit")
+    return {
+        "review_action": action,
+        **{key: str(payload[key]) if payload.get(key) is not None else None
+           for key in ("reason", "category", "note")},
+    }
+
+
 def _item_versions(payload: dict[str, Any]) -> list[tuple[str, int]]:
     items = payload.get("items")
     if not isinstance(items, list) or not items:
@@ -505,7 +516,7 @@ def _create_application(
         if operation in {"buffer", "auto_edit"}:
             pixels = payload.get("pixels", 1) if operation == "auto_edit" else payload.get("pixels")
             if operation == "auto_edit" and (type(pixels) is not int or not -1000 <= pixels <= 1000):
-                raise ValueError("Indica un marge entre −1.000 i 1.000 píxels per al pilot automàtic.")
+                raise ValueError("Indica un marge entre −1.000 i 1.000 píxels per a l’autoforma.")
             if operation == "buffer" and (type(pixels) is not int or not 1 <= abs(pixels) <= 1000):
                 raise ValueError("Indica entre 1 i 1.000 píxels per ampliar o reduir el contorn.")
             if pixels:
@@ -536,6 +547,7 @@ def _create_application(
             _geometry_cuts(payload), geometry_crs=str(payload["crs"]), accept=accept,
             tools=parse_geometry_tools(payload.get("geometry_tools")),
             operator=getattr(request.state, "session_actor", None),
+            **_edit_decision(payload, accept),
         )
         return service.feature_collection(collection_id, items)
 
@@ -550,6 +562,7 @@ def _create_application(
         accept = payload.get("accept", False)
         if type(accept) is not bool:
             raise ValueError("accept must be a boolean")
+        decision = _edit_decision(payload, accept)
         selected = _item_versions(payload)
         raw_items = payload["items"]
         audit = {
@@ -560,7 +573,7 @@ def _create_application(
             "operator": getattr(request.state, "session_actor", None),
         }
         if repository.get_collection(collection_id).review_policy != "single":
-            if accept:
+            if accept or decision["review_action"]:
                 raise ValueError("En una ronda independent, cal presentar la proposta geomètrica i votar per separat.")
             proposals = service.propose_geometry_edits(
                 collection_id,
@@ -583,7 +596,7 @@ def _create_application(
         edited = service.edit_geometries(
             collection_id,
             [
-                (item_id, version, None if accept and "geometry" not in raw_item else _geometry(raw_item))
+                (item_id, version, _geometry(raw_item) if "geometry" in raw_item else None)
                 for (item_id, version), raw_item in zip(
                     selected,
                     raw_items,
@@ -592,6 +605,7 @@ def _create_application(
             ],
             geometry_crs=str(payload["crs"]),
             accept=accept,
+            **decision,
             **audit,
         )
         return service.feature_collection(collection_id, edited)
@@ -657,8 +671,18 @@ def _create_application(
         collection_id: str,
         payload: dict[str, Any] = Body(...),
     ) -> dict[str, Any]:
-        items = service.undo_many(collection_id, _item_versions(payload))
+        latest_only = payload.get("latest_only", False)
+        if type(latest_only) is not bool:
+            raise ValueError("latest_only must be a boolean")
+        items = service.undo_many(collection_id, _item_versions(payload), latest_only=latest_only)
         return service.feature_collection(collection_id, items)
+
+    @app.get("/api/collections/{collection_id}/undo-target")
+    def undo_target(collection_id: str) -> dict[str, Any]:
+        """Return the versioned items affected by the latest undoable review change."""
+        collection = repository.get_collection(collection_id)
+        targets = repository.latest_undo_target(collection_id) if collection.review_policy == "single" else []
+        return {"items": [{"item_id": item_id, "version": version} for item_id, version in targets]}
 
     @app.post("/api/collections/{collection_id}/items/batch/{action}")
     def review_items(

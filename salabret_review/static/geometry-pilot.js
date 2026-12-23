@@ -1,5 +1,5 @@
 /** Suggest one provisional shape per pending capture while the pilot is on. */
-export function geometryPilot({controls, toggle, pixels}, {preview, update}) {
+export function geometryPilot({toggle, pixels, shapes}, {preview, update}) {
   const defaultShape = {operation: "auto_shape", label: "Forma màgica"};
   let shape = defaultShape;
   let enabled = false;
@@ -14,6 +14,9 @@ export function geometryPilot({controls, toggle, pixels}, {preview, update}) {
   pixels.addEventListener("change", update);
 
   return {
+    skip(id) {
+      attemptedId = id;
+    },
     remember(operation, label) {
       shape = {operation, label};
       attemptedId = state.id;
@@ -25,10 +28,18 @@ export function geometryPilot({controls, toggle, pixels}, {preview, update}) {
         shape = defaultShape;
         attemptedId = undefined;
       }
-      controls.hidden = !state.editing;
+      toggle.hidden = !state.editing;
       toggle.disabled = state.busy;
       toggle.setAttribute("aria-pressed", String(enabled));
+      for (const button of shapes.querySelectorAll("[data-shape], [data-hull]")) {
+        const selected = (button.dataset.shape || button.dataset.hull) === shape.operation;
+        if (enabled) button.setAttribute("aria-pressed", String(selected));
+        else button.removeAttribute("aria-pressed");
+      }
       pixels.disabled = state.busy || !state.pixelSize;
+      pixels.title = state.pixelSize
+        ? "Marge d’ortofoto de les autoformes: negatiu per reduir, positiu per ampliar i zero per aplicar només la forma"
+        : "La calada no té una mida de píxel registrada. S’aplica la forma sense marge.";
       const action = enabled ? "Desactiva" : "Activa";
       const proposal = state.pixelSize
         ? "Aplica la forma i el marge a les captures pendents sense editar."

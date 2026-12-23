@@ -57,7 +57,7 @@ export const humanReviewLabel = (properties) => {
   }
   return ({
     removed: "descartada",
-    doubt: `pendent · ${{
+    doubt: `${properties._review_geometry_edited ? "dubte editat" : "pendent"} · ${{
       documentation: "documentació",
       fieldwork: "treball de camp",
       general: "revisió general",

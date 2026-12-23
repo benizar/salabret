@@ -694,23 +694,55 @@ def exercise_mask_metadata(browser: webdriver.Chrome) -> None:
     assert not vertex_markers()
     assert not browser.find_elements(By.CSS_SELECTOR, '.geometry-handle-center')
     assert by_id('geometry-handles').value_of_css_property('background-color') != active_colour
-    assert magic.value_of_css_property('background-color') == by_id('accept-geometry').value_of_css_property('background-color')
+    assert magic.value_of_css_property('background-color') != by_id('accept').value_of_css_property('background-color')
     assert magic.value_of_css_property('background-color') != active_colour
+    assert magic.get_dom_attribute('aria-pressed') is None
+    assert not by_id('geometry-save-actions').is_displayed()
+    assert browser.execute_script("return !!(arguments[0].compareDocumentPosition(arguments[1]) & 4)",
+                                  by_id('transform-tools'), by_id('manual-tools'))
     browser.execute_script("arguments[0].scrollIntoView({block: 'center'})", magic)
     ActionChains(browser).move_to_element(magic).perform()
     wait.until(lambda _: 'girs i simetries' in by_id('action-tooltip').text)
     magic.send_keys(Keys.TAB)
     wait.until(lambda _: by_id('action-tooltip').text.startswith('Envolupant convexa'))
+    def set_margin(pixels: int) -> None:
+        margin = by_id('geometry-pilot-pixels')
+        margin.send_keys(Keys.CONTROL, 'a')
+        margin.send_keys(str(pixels), Keys.TAB)
+
+    active_mask = lambda: browser.find_element(By.CSS_SELECTOR, '#map path.review-mask-active')
+    set_margin(0)
     magic.click()
     wait.until(lambda _: by_id('shape-preview').text)
+    magic_width = active_mask().size['width']
+    by_id('restore-geometry').click()
+    set_margin(8)
+    magic.click()
+    wait.until(lambda _: by_id('shape-preview').text.endswith('+ 8 px') and slider.is_enabled())
+    assert active_mask().size['width'] > magic_width
+    by_id('restore-geometry').click()
+    set_margin(0)
+    magic.click()
+    wait.until(lambda _: by_id('shape-preview').text and slider.is_enabled())
     vertices = limit.get_property('value')
     assert slider.get_property('value') == vertices
     assert int(slider.get_attribute('max')) == max(7, int(vertices))
     assert not by_id('geometry-feedback').text
-    assert shape_buttons()['l_angle'].get_attribute('title') == 'Angle (braços iguals)'
-    shape_buttons()['l_angle'].click()
+    angle = shape_buttons()['l_angle']
+    assert angle.get_attribute('title') == 'Angle (braços iguals)'
+    angle.click()
     wait.until(lambda _: limit.get_property('value') == '6' and slider.is_enabled())
-    active_path = lambda: browser.find_element(By.CSS_SELECTOR, '#map path.review-mask-active').get_dom_attribute('d')
+    angle_width = active_mask().size['width']
+    by_id('undo-geometry').click()
+    set_margin(-1)
+    angle.click()
+    wait.until(lambda _: by_id('shape-preview').text.endswith('− 1 px') and slider.is_enabled())
+    assert active_mask().size['width'] < angle_width
+    by_id('undo-geometry').click()
+    set_margin(0)
+    angle.click()
+    wait.until(lambda _: limit.get_property('value') == '6' and slider.is_enabled())
+    active_path = lambda: active_mask().get_dom_attribute('d')
     angle_path = active_path()
     trapezoid = shape_buttons()['trapezoid_on_rectangle']
     assert trapezoid.get_attribute('title') == 'Trapezi sobre rectangle'
@@ -739,7 +771,7 @@ def exercise_mask_metadata(browser: webdriver.Chrome) -> None:
     slider.send_keys(Keys.CONTROL, Keys.SHIFT, 'z')
     assert 'Contorn inicial restaurat' in by_id('geometry-feedback').text
     assert by_id('vertex-slider').get_property('value') == '7'
-    by_id('cancel-geometry').click()
+    by_id('edit').click()
     assert not by_id('geometry-tools').is_displayed()
     by_id('work-tab').click()
     Select(by_id('model-filter')).select_by_value('all')
@@ -751,11 +783,13 @@ def exercise_mask_metadata(browser: webdriver.Chrome) -> None:
     assert by_id('reshape-tools').find_element(By.TAG_NAME, 'legend').text == 'Autoformes'
     assert not robot.text and robot.get_attribute('aria-label') == 'Pilot automàtic d’edició'
     assert robot.find_element(By.CSS_SELECTOR, 'use').get_dom_attribute('href').endswith('#robot')
+    set_margin(1)
     browser.execute_script("arguments[0].scrollIntoView({block: 'center'})", robot)
     ActionChains(browser).move_to_element(robot).perform()
     wait.until(lambda _: 'Forma màgica. Aplica la forma i el marge' in by_id('action-tooltip').text)
     robot.click()
     wait.until(lambda _: by_id('shape-preview').text.endswith('+ 1 px'))
+    assert magic.get_attribute('aria-pressed') == 'true'
     with urlopen(f'{project_url}/api/workspaces/{workspace}/collections/masks/items/mask-with-evidence') as response:
         assert json.load(response)['properties']['_review_state'] == 'pending'
     angle = shape_buttons()['l_angle']
@@ -763,10 +797,9 @@ def exercise_mask_metadata(browser: webdriver.Chrome) -> None:
     angle.click()
     wait.until(lambda _: by_id('vertex-limit').get_property('value') == '6' and slider.is_enabled())
     by_id('undo-geometry').send_keys(Keys.CONTROL, 'z')
-    margin = by_id('geometry-pilot-pixels')
-    margin.send_keys(Keys.CONTROL, 'a')
-    margin.send_keys('-2', Keys.TAB)
-    by_id('accept-geometry').click()
+    set_margin(-2)
+    assert angle.get_attribute('aria-pressed') == 'true'
+    by_id('accept').click()
     wait.until(lambda _: current_capture() == 'pilot-target')
     assert by_id('edit').get_attribute('aria-pressed') == robot.get_attribute('aria-pressed') == 'true'
     assert by_id('actions-tab').get_attribute('aria-selected') == 'true'
@@ -776,18 +809,19 @@ def exercise_mask_metadata(browser: webdriver.Chrome) -> None:
     assert any(step['tools'][0].startswith('auto_edit:') and step['tools'][1:] == ['buffer'] for step in steps)
     with urlopen(f'{project_url}/api/workspaces/{workspace}/collections/masks/items/pilot-target') as response:
         assert json.load(response)['properties']['_review_state'] == 'pending'
-    by_id('accept-geometry').click()
+    by_id('accept').click()
     wait.until(lambda _: by_id('counter').get_property('textContent') == 'Sense elements'
                and by_id('work-tab').is_enabled())
-    by_id('work-tab').click()
-    Select(by_id('status-filter')).select_by_value('all')
-    wait.until(lambda _: by_id('current-id').text == 'mask-with-evidence')
-    by_id('actions-tab').click()
+    by_id('undo').click()
+    wait.until(lambda _: current_capture() == 'pilot-target' and by_id('work-tab').is_enabled())
     browser.execute_script("arguments[0].scrollIntoView({block: 'center'})", robot)
     robot.click()
     by_id('undo').click()
-    wait.until(lambda _: not by_id('undo').is_enabled() and by_id('edit').is_enabled())
-    by_id('actions-tab').click()
+    wait.until(lambda _: current_capture() == 'mask-with-evidence' and by_id('edit').is_enabled())
+    by_id('edit').click()
+    by_id('work-tab').click()
+    Select(by_id('status-filter')).select_by_value('all')
+    by_id('edit').click()
     by_id('vertex-slider').send_keys(Keys.HOME)
     wait.until(lambda _: by_id('undo-geometry').is_enabled())
     def editing_layout() -> list[int]:
@@ -803,7 +837,35 @@ def exercise_mask_metadata(browser: webdriver.Chrome) -> None:
     assert editing_layout() == before_warning
     wait.until(lambda _: not by_id('message').text)
     assert by_id('undo-geometry').is_enabled()
-    by_id('accept-geometry').click()
+    by_id('geometry-title').send_keys('d')
+    by_id('doubt-dialog').find_element(By.CSS_SELECTOR, '[value=documentation]').click()
+    wait.until(lambda _: current_capture() == 'accepted' and by_id('undo').is_enabled())
+    item_url = f'{project_url}/api/workspaces/{workspace}/collections/masks/items/mask-with-evidence'
+    with urlopen(item_url) as response:
+        properties = json.load(response)['properties']
+    assert properties['_review_geometry_edited'] and properties['review_follow_up'] == 'documentation'
+    by_id('undo').click()
+    wait.until(lambda _: current_capture() == 'mask-with-evidence' and by_id('edit').is_enabled())
+    by_id('vertex-slider').send_keys(Keys.HOME)
+    wait.until(lambda _: by_id('undo-geometry').is_enabled())
+    edited_path = active_path()
+    by_id('geometry-title').send_keys(Keys.DELETE)
+    wait.until(lambda _: by_id('remove-action').is_displayed())
+    by_id('remove-cancel').click()
+    assert by_id('geometry-tools').is_displayed() and active_path() == edited_path
+    by_id('remove').click()
+    wait.until(lambda _: by_id('remove-action').is_displayed())
+    by_id('remove-confirm').click()
+    wait.until(lambda _: current_capture() == 'accepted' and by_id('undo').is_enabled())
+    with urlopen(item_url) as response:
+        properties = json.load(response)['properties']
+    assert properties['_review_geometry_edited'] and properties['_review_decision'] == 'remove'
+    assert by_id('geometry-tools').is_displayed()
+    by_id('undo').click()
+    wait.until(lambda _: current_capture() == 'mask-with-evidence' and by_id('edit').is_enabled())
+    by_id('vertex-slider').send_keys(Keys.HOME)
+    wait.until(lambda _: by_id('undo-geometry').is_enabled())
+    by_id('geometry-title').send_keys(Keys.ENTER)
     wait.until(lambda _: current_capture() == 'accepted' and by_id('geometry-tools').is_displayed())
     assert by_id('edit').get_attribute('aria-pressed') == 'true'
     with urlopen(f'{project_url}/api/workspaces/{workspace}/collections/masks/items/mask-with-evidence') as response:
@@ -817,22 +879,14 @@ def exercise_mask_metadata(browser: webdriver.Chrome) -> None:
     assert active_marker.find_element(By.CSS_SELECTOR, 'circle').value_of_css_property('stroke') == 'rgb(0, 197, 255)'
     by_id('geometry-vertices').click()
     browser.find_element(By.CSS_SELECTOR, '.geometry-handle-center').send_keys(Keys.ARROW_RIGHT)
-    by_id('accept-geometry').click()
+    by_id('accept').click()
     wait.until(lambda _: current_capture() == 'pilot-target' and by_id('work-tab').is_enabled())
     assert by_id('edit').get_attribute('aria-pressed') == 'true'
     assert by_id('geometry-vertices').get_attribute('aria-pressed') == 'true' and vertex_markers()
-    by_id('work-tab').click()
-    by_id('goto-input').clear()
-    by_id('goto-input').send_keys('accepted', Keys.ENTER)
-    wait.until(lambda _: by_id('current-id').text == 'accepted' and by_id('undo').is_enabled())
     by_id('undo').click()
-    wait.until(lambda _: by_id('work-tab').is_enabled())
-    by_id('work-tab').click()
-    by_id('goto-input').clear()
-    by_id('goto-input').send_keys('mask-with-evidence', Keys.ENTER)
-    wait.until(lambda _: by_id('current-id').text == 'mask-with-evidence')
+    wait.until(lambda _: current_capture() == 'accepted' and by_id('undo').is_enabled())
     by_id('undo').click()
-    wait.until(lambda _: not by_id('undo').is_enabled() and by_id('edit').is_enabled())
+    wait.until(lambda _: current_capture() == 'mask-with-evidence' and by_id('edit').is_enabled())
     by_id('actions-tab').click()
     by_id('fit-current').click()
     wait.until(lambda _: by_id('split-geometry').is_displayed())
@@ -862,15 +916,11 @@ def exercise_mask_metadata(browser: webdriver.Chrome) -> None:
         assert len(browser.find_elements(By.CSS_SELECTOR, '#map path.geometry-cut-part')) == parts
         assert len(browser.find_elements(By.CSS_SELECTOR, '#map path.geometry-cut-selected')) == 1
         assert by_id('split-geometry').get_attribute('aria-pressed') == 'true'
-    by_id('accept-geometry').click()
+    by_id('accept').click()
     wait.until(lambda _: current_capture() == 'accepted' and by_id('work-tab').is_enabled())
     assert by_id('geometry-tools').is_displayed()
-    by_id('work-tab').click()
-    by_id('goto-input').clear()
-    by_id('goto-input').send_keys('mask-with-evidence', Keys.ENTER)
-    wait.until(lambda _: by_id('current-id').text == 'mask-with-evidence' and by_id('undo').is_enabled())
     by_id('undo').click()
-    wait.until(lambda _: not by_id('undo').is_enabled() and by_id('edit').is_enabled())
+    wait.until(lambda _: current_capture() == 'mask-with-evidence' and by_id('edit').is_enabled())
     by_id('edit').click()
     by_id('work-tab').click()
     Select(by_id('model-filter')).select_by_value('solarseg')
@@ -927,6 +977,13 @@ def exercise_mask_metadata(browser: webdriver.Chrome) -> None:
     assert not browser.find_elements(By.CSS_SELECTOR, '.leaflet-popup')
 
     by_id('work-tab').click()
+    Select(by_id('model-filter')).select_by_value('all')
+    by_id('goto-input').clear()
+    by_id('goto-input').send_keys('pilot-target', Keys.ENTER)
+    wait.until(lambda _: current_capture() == 'pilot-target' and by_id('accept').is_enabled())
+    by_id('accept').click()
+    wait.until(lambda _: current_capture() == 'mask-with-evidence' and by_id('model-filter').is_enabled())
+    Select(by_id('model-filter')).select_by_value('solarseg')
     Select(by_id('status-filter')).select_by_value('accepted')
     wait.until(lambda _: 'Sense elements' in by_id('counter').text)
     by_id('omit-model').click()
@@ -944,7 +1001,8 @@ def exercise_mask_metadata(browser: webdriver.Chrome) -> None:
     draft = lambda: browser.find_element(By.CSS_SELECTOR, '#map path.review-draft')
     assert by_id('geometry-title').text == 'Crea una captura'
     assert not by_id('magic-shape').is_displayed()
-    assert not by_id('geometry-pilot-controls').is_displayed()
+    assert not by_id('geometry-pilot').is_displayed()
+    assert by_id('geometry-pilot-pixels').is_displayed()
     map_size = by_id('map').size
     assert abs(draft().size['width'] - map_size['width'] / 4) <= 3
     assert abs(draft().size['height'] - min(map_size['height'], map_size['width']) / 10) <= 3
@@ -1038,11 +1096,11 @@ def exercise_mask_metadata(browser: webdriver.Chrome) -> None:
                    if item['properties']['_review_manually_created'])
     assert manual['properties']['_review_state'] == 'reviewed'
     assert len(manual['geometry']['coordinates'][0]) == 5
-    by_id('accept-geometry').click()
+    by_id('accept').click()
     wait.until(lambda _: current_capture() == 'pilot-target')
     assert by_id('geometry-vertices').get_attribute('aria-pressed') == 'true'
     by_id('geometry-handle-rotate').click()
-    by_id('cancel-geometry').click()
+    by_id('edit').click()
     browser.refresh()
     wait.until(lambda _: by_id('edit').is_enabled())
     by_id('edit').click()
@@ -1050,7 +1108,7 @@ def exercise_mask_metadata(browser: webdriver.Chrome) -> None:
     assert browser.find_element(By.CSS_SELECTOR, '.geometry-handle-ne').is_displayed()
     browser.find_element(By.CSS_SELECTOR, '.geometry-handle-center').send_keys(Keys.ENTER)
     assert by_id('geometry-handles').get_attribute('aria-pressed') == 'true'
-    by_id('cancel-geometry').click()
+    by_id('edit').click()
     by_id('edit').click()
     assert by_id('geometry-handles').get_attribute('aria-pressed') == 'true'
 

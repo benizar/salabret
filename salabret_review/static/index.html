@@ -131,9 +131,9 @@
           <svg class="validation-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8.5 8.5 7 7M15.5 8.5l-7 7"/></svg>
           <span>Descarta</span><kbd>Supr</kbd>
         </button>
-        <button id="doubt" class="action-button doubt" type="button" title="Marca com a dubte">
+        <button id="doubt" class="action-button doubt" type="button" title="Marca com a dubte (D)" aria-keyshortcuts="D">
           <svg class="validation-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.8 9a2.4 2.4 0 0 1 4.6.9c0 1.8-2.4 2.1-2.4 3.8M12 17.5h.01"/></svg>
-          <span>Dubte</span>
+          <span>Dubte</span><kbd>D</kbd>
         </button>
         <button id="undo" class="action-button" type="button" title="Desfés (Ctrl+Z)" aria-keyshortcuts="Control+Z">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 8H4V3M4.5 7.5A8.5 8.5 0 1 1 4 15"/></svg>
@@ -305,18 +305,32 @@
             </div>
             <fieldset id="reshape-tools" class="geometry-settings">
               <legend>Autoformes</legend>
-              <div id="geometry-pilot-controls" class="action-buttons-inline" hidden>
-                <button id="geometry-pilot" class="icon-control" type="button" title="Aplica l’última forma triada a la pròxima captura pendent" aria-label="Pilot automàtic d’edició" aria-pressed="false"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#robot"></use></svg></button>
+              <div id="geometry-pilot-controls" class="action-buttons-inline">
+                <button id="geometry-pilot" class="icon-control" type="button" title="Aplica l’última forma triada a la pròxima captura pendent" aria-label="Pilot automàtic d’edició" aria-pressed="false" hidden><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#robot"></use></svg></button>
                 <label for="geometry-pilot-pixels">Marge (px)</label>
-                <input id="geometry-pilot-pixels" type="number" min="-1000" max="1000" step="1" value="1" title="Marge per al pilot: negatiu per reduir, positiu per ampliar i zero per mantindre el contorn" required>
+                <input id="geometry-pilot-pixels" type="number" min="-1000" max="1000" step="1" value="1" required>
               </div>
               <div class="action-buttons-inline">
-                <button id="magic-shape" class="geometry-magic" type="button" title="Previsualitza la forma més semblant al contorn, tenint en compte girs i simetries"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#magic-shape"></use></svg>Forma màgica</button>
+                <button id="magic-shape" type="button" data-shape="auto_shape" title="Previsualitza la forma més semblant al contorn, tenint en compte girs i simetries"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#magic-shape"></use></svg>Forma màgica</button>
                 <button class="icon-control" type="button" data-hull="convex_hull" title="Envolupant convexa · Cobreix la captura i ompli els entrants" aria-label="Envolupant convexa"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#convex-hull"></use></svg></button>
                 <button class="icon-control" type="button" data-hull="concave_hull" title="Envolupant còncava · Cobreix la captura i pot conservar entrants" aria-label="Envolupant còncava"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#concave-hull"></use></svg></button>
               </div>
               <div id="shape-choices" class="action-buttons-inline" role="group" aria-label="Formes predefinides"></div>
               <p id="shape-catalog-status" class="action-hint" role="status"></p>
+            </fieldset>
+            <fieldset id="transform-tools" class="geometry-settings">
+              <legend>Transformacions</legend>
+              <div class="action-buttons-inline">
+                <div class="action-buttons-inline" role="group" aria-label="Mode de transformació">
+                  <button id="geometry-vertices" class="icon-control" type="button" aria-pressed="false" title="Mostra o oculta els vèrtexs editables" aria-label="Edita els vèrtexs"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#vertices"></use></svg></button>
+                  <button id="geometry-handles" class="icon-control" type="button" aria-pressed="false" title="Reescala amb tiradors" aria-label="Reescala amb tiradors"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#scale-corner"></use></svg></button>
+                  <button id="geometry-handle-rotate" class="icon-control" type="button" aria-pressed="false" title="Gira amb tiradors" aria-label="Gira amb tiradors"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#rotate"></use></svg></button>
+                </div>
+                <div class="action-buttons-inline geometry-symmetries" role="group" aria-label="Simetries">
+                  <button id="mirror-geometry" class="icon-control" type="button" data-transform="mirror_horizontal" title="Simetria horitzontal" aria-label="Simetria horitzontal"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#mirror"></use></svg></button>
+                  <button class="icon-control" type="button" data-transform="mirror_vertical" title="Simetria vertical" aria-label="Simetria vertical"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#mirror-vertical"></use></svg></button>
+                </div>
+              </div>
             </fieldset>
             <fieldset id="manual-tools" class="geometry-settings">
               <legend>Edició manual</legend>
@@ -334,21 +348,7 @@
               </div>
               <p id="geometry-hint" class="action-hint"></p>
             </fieldset>
-            <fieldset id="transform-tools" class="geometry-settings">
-              <legend>Transformacions</legend>
-              <div class="action-buttons-inline">
-                <div class="action-buttons-inline" role="group" aria-label="Mode de transformació">
-                  <button id="geometry-vertices" class="icon-control" type="button" aria-pressed="false" title="Mostra o oculta els vèrtexs editables" aria-label="Edita els vèrtexs"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#vertices"></use></svg></button>
-                  <button id="geometry-handles" class="icon-control" type="button" aria-pressed="false" title="Reescala amb tiradors" aria-label="Reescala amb tiradors"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#scale-corner"></use></svg></button>
-                  <button id="geometry-handle-rotate" class="icon-control" type="button" aria-pressed="false" title="Gira amb tiradors" aria-label="Gira amb tiradors"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#rotate"></use></svg></button>
-                </div>
-                <div class="action-buttons-inline geometry-symmetries" role="group" aria-label="Simetries">
-                  <button id="mirror-geometry" class="icon-control" type="button" data-transform="mirror_horizontal" title="Simetria horitzontal" aria-label="Simetria horitzontal"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#mirror"></use></svg></button>
-                  <button class="icon-control" type="button" data-transform="mirror_vertical" title="Simetria vertical" aria-label="Simetria vertical"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#mirror-vertical"></use></svg></button>
-                </div>
-              </div>
-            </fieldset>
-            <div class="action-buttons-inline">
+            <div id="geometry-save-actions" class="action-buttons-inline">
               <button id="cancel-geometry" type="button" title="Ix de l’edició sense desar (Esc)"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#stop"></use></svg>Cancel·la</button>
               <button id="save-geometry" type="button" title="Desa el contorn i deixa la captura pendent de revisió"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#save"></use></svg><span>Desa el contorn</span></button>
               <button id="accept-geometry" type="button" class="action-accept" title="Desa, accepta i passa a editar la captura següent del filtre actiu"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#validate"></use></svg>Desa i accepta</button>
