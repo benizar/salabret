@@ -126,13 +126,17 @@ main { display: contents; }
   overflow: hidden;
   pointer-events: none;
   fill: none;
-  stroke: #f36960;
-  stroke-width: 1.4px;
+  stroke: #ff7469;
+  stroke-width: 1.7px;
   stroke-linecap: round;
   filter: drop-shadow(0 0 1px #351511);
 }
-.comparison-frame[hidden] { display: none; }
-.comparison-corners { opacity: .8; }
+.comparison-frame[hidden], .overview-view-controls[hidden] { display: none; }
+.overview-view-controls {
+  position: absolute;
+  z-index: 805;
+  inset: auto auto .9rem .65rem;
+}
 .review-date-tag, .comparison-controls {
   position: absolute;
   z-index: 805;

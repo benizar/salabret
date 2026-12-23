@@ -1081,7 +1081,7 @@ def test_remove_manual_create_export_and_static_ui(client: TestClient) -> None:
     assert 'entry.purpose === "mask_output"' in script.text
     assert "Totes les màscares de proposta" in layers
     assert "tile.openstreetmap.org" not in script.text
-    assert 'id="review-basemap"' in layers and 'id="overview-basemap"' in layers
+    assert 'id="review-basemap"' in layers and 'id="overview-basemap"' not in layers
     imagery = client.get("/static/review-imagery.js").text
     assert "source.transparent === true" in imagery
     assert "L.imageOverlay" in imagery and "L.tileLayer.wms" in imagery

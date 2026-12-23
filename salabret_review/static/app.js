@@ -45,7 +45,7 @@ import {geometryPresets} from './geometry-presets.js';
     "work-panel", "metadata-panel", "actions-panel", "actions-dismiss", "status-filter", "model-filter", "grade-filter",
     "current-id", "fit-current", "fit-roi", "fit-coverage", "coverage-counts", "coverage-status", "box-zoom",
     "split-view", "comparison-mode", "overview-scale", "overview-scale-field", "temporal-basemap-field",
-    "overview-comparison-frame", "detail-comparison-frame",
+    "overview-view-tools", "toggle-comparison-frame", "overview-comparison-frame",
     "previous-view", "busy", "goto-form", "goto-input", "goto-submit",
     "busy-label", "doubt", "doubt-dialog", "doubt-note", "doubt-description",
     "multi-select", "box-select", "selection-count",
@@ -974,42 +974,40 @@ import {geometryPresets} from './geometry-presets.js';
   }
 
   let comparisonFramePending = false;
-  function drawComparisonMarks(frame, start, end, center) {
-    const {x: left, y: top} = start;
-    const {x: right, y: bottom} = end;
-    const length = Math.min(13, (right - left) / 4, (bottom - top) / 4);
-    frame.querySelector(".comparison-corners").setAttribute("d", [
-      `M${left} ${top + length}V${top}h${length}`,
-      `M${right - length} ${top}H${right}v${length}`,
-      `M${right} ${bottom - length}V${bottom}h${-length}`,
-      `M${left + length} ${bottom}H${left}v${-length}`,
-    ].join(" "));
-    frame.querySelector(".comparison-crosshair").setAttribute(
-      "d", `M${center.x - 6} ${center.y}h12 M${center.x} ${center.y - 6}v12`,
-    );
-  }
-
+  let showComparisonMarks = true;
   function scheduleComparisonFrame() {
     if (comparisonFramePending) return;
     comparisonFramePending = true;
     window.requestAnimationFrame(() => {
       comparisonFramePending = false;
       const active = splitViewEnabled && ui["comparison-mode"].value === "split";
-      const detail = ui["detail-comparison-frame"];
-      const overview = ui["overview-comparison-frame"];
-      detail.toggleAttribute("hidden", !active);
-      overview.toggleAttribute("hidden", !active);
-      if (!active) return;
+      const frame = ui["overview-comparison-frame"];
+      ui["overview-view-tools"].hidden = !active;
+      frame.toggleAttribute("hidden", !active || !showComparisonMarks);
+      if (!active || !showComparisonMarks) return;
 
-      const origin = L.point(0, 0);
       const size = map.getSize();
-      const center = size.divideBy(2);
       const project = point => overviewMap.latLngToContainerPoint(map.containerPointToLatLng(point));
-      drawComparisonMarks(overview, project(origin), project(size), project(center));
-      const inset = L.point(4, 4);
-      drawComparisonMarks(detail, inset, size.subtract(inset), center);
+      const start = project(L.point(0, 0));
+      const end = project(size);
+      const center = project(size.divideBy(2));
+      const extent = frame.querySelector(".comparison-extent");
+      extent.setAttribute("x", start.x);
+      extent.setAttribute("y", start.y);
+      extent.setAttribute("width", end.x - start.x);
+      extent.setAttribute("height", end.y - start.y);
+      frame.querySelector(".comparison-crosshair").setAttribute(
+        "d", `M${center.x - 6} ${center.y}h12 M${center.x} ${center.y - 6}v12`,
+      );
     });
   }
+
+  ui["toggle-comparison-frame"].addEventListener("click", event => {
+    showComparisonMarks = !showComparisonMarks;
+    event.currentTarget.setAttribute("aria-pressed", String(showComparisonMarks));
+    event.currentTarget.title = showComparisonMarks ? "Amaga les marques de calibratge" : "Mostra les marques de calibratge";
+    scheduleComparisonFrame();
+  });
 
   map.on("moveend", syncComparisonFromDetail);
   map.on("move zoom resize", scheduleComparisonFrame);
@@ -1109,7 +1107,7 @@ import {geometryPresets} from './geometry-presets.js';
       ? request(`/api/control/review-imagery/${encodeURIComponent(workspaceId())}`).catch(() => ({}))
       : {};
     const {
-      local, reference_maps: referenceMaps = [], matching_reference: matchingReference,
+      local, reference_maps: referenceMaps = [],
       reference_map_warning: warning,
     } = await availableImagery;
     const descriptor = currentCollection()?.wms;
@@ -1124,7 +1122,7 @@ import {geometryPresets} from './geometry-presets.js';
       label: reference?.label || [descriptor.provider, descriptor.year || descriptor.edition || descriptor.date,
         "WMS", descriptor.product || layers].filter(Boolean).join(" · "),
     };
-    imagery.setSources(local, configured, referenceMaps, matchingReference, warning);
+    imagery.setSources(local, configured, referenceMaps, warning);
   }
 
   window.addEventListener(referenceCatalogChanged, () => {

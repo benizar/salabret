@@ -37,7 +37,7 @@
       <div id="review-context" hidden>
         <div id="overview-map" aria-label="Mapa de comparació amb les màscares originals"></div>
         <svg id="overview-comparison-frame" class="comparison-frame" aria-hidden="true" focusable="false" hidden>
-          <path class="comparison-corners"/><path class="comparison-crosshair"/>
+          <rect class="comparison-extent"/><path class="comparison-crosshair"/>
         </svg>
         <div class="comparison-controls">
           <span>Màscares originals</span>
@@ -62,12 +62,14 @@
             <select id="temporal-basemap"><option value="">Cap edició disponible</option></select>
           </label>
         </div>
+        <nav id="overview-view-tools" class="overview-view-controls map-view-controls leaflet-bar" aria-label="Controls del mapa de context" hidden>
+          <button id="toggle-comparison-frame" class="map-view-button" type="button" aria-label="Marques de calibratge" aria-controls="overview-comparison-frame" aria-pressed="true" title="Amaga les marques de calibratge">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="1"/><path d="M12 9v6m-3-3h6"/></svg>
+          </button>
+        </nav>
       </div>
       <div class="review-detail">
       <div id="map" aria-label="Mapa de revisió de captures"></div>
-      <svg id="detail-comparison-frame" class="comparison-frame" aria-hidden="true" focusable="false" hidden>
-        <path class="comparison-corners"/><path class="comparison-crosshair"/>
-      </svg>
       <span id="detail-date-tag" class="review-date-tag" hidden></span>
       <div class="map-notices">
         <span id="review-imagery-status" role="status"></span>

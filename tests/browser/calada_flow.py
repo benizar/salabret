@@ -65,7 +65,7 @@ def exercise(browser: webdriver.Chrome) -> None:
     entries = table.find_elements(By.CSS_SELECTOR, 'tbody tr')
     assert any('WMS d’un any anterior' in row.text and 'Campanya' in row.text for row in entries)
     assert any('WMS de prova' in row.text and 'Servidor' in row.text for row in entries)
-    assert len(Select(by_id('resource-context-map')).options) == len(entries) + 2
+    assert not browser.find_elements(By.ID, 'resource-context-map')
     search = by_id('map-resource-search')
     search.send_keys('2023')
     assert 'WMS d’un any anterior' in table.text and 'WMS de prova' not in table.text
@@ -326,8 +326,10 @@ def exercise(browser: webdriver.Chrome) -> None:
             && bg('edit') !== bg('accept') && bg('edit') !== bg('review-link');
     """)
     by_id('split-view').click()
-    wait.until(lambda _: js("return !!document.querySelector('#overview-map .leaflet-tile-loaded')"))
-    wait.until(lambda _: js("return document.querySelector('#map img.leaflet-image-layer')?.naturalWidth > 0"))
+    wait.until(lambda _: js("""
+        return ['#map', '#overview-map'].every(
+            id => document.querySelector(`${id} img.leaflet-image-layer`)?.naturalWidth > 0);
+    """))
     assert by_id('map').rect['x'] >= by_id('overview-map').rect['x'] + by_id('overview-map').rect['width']
     assert Select(by_id('overview-scale')).first_selected_option.text == '4×'
     Select(by_id('overview-scale')).select_by_value('6')
@@ -337,30 +339,29 @@ def exercise(browser: webdriver.Chrome) -> None:
         return js("""
             const map = document.getElementById('map'), overview = document.getElementById('overview-map');
             const left = document.getElementById('overview-comparison-frame');
-            const right = document.getElementById('detail-comparison-frame');
-            if (left.hasAttribute('hidden') || right.hasAttribute('hidden')) return false;
-            const frame = left.querySelector('.comparison-corners').getBBox();
+            if (left.hasAttribute('hidden')) return false;
+            const frame = left.querySelector('.comparison-extent').getBBox();
             const leftCross = left.querySelector('.comparison-crosshair').getBBox();
-            const rightCross = right.querySelector('.comparison-crosshair').getBBox();
             const expected = [
                 map.clientWidth / 6, map.clientHeight / 6,
                 overview.clientWidth / 2, overview.clientHeight / 2,
-                map.clientWidth / 2, map.clientHeight / 2,
             ];
             return [frame.width, frame.height,
                     leftCross.x + leftCross.width / 2, leftCross.y + leftCross.height / 2,
-                    rightCross.x + rightCross.width / 2, rightCross.y + rightCross.height / 2,
             ].every((value, i) => Math.abs(value - expected[i]) <= 2);
         """)
 
     wait.until(lambda _: comparison_marks_fit())
+    assert not browser.find_elements(By.CSS_SELECTOR, '.review-detail .comparison-frame')
+    marks = by_id('toggle-comparison-frame')
+    assert marks.get_attribute('aria-pressed') == 'true'
+    marks.click()
+    wait.until(lambda _: not by_id('overview-comparison-frame').is_displayed())
+    assert marks.get_attribute('aria-pressed') == 'false'
+    marks.click()
+    wait.until(lambda _: comparison_marks_fit())
     legend = browser.find_element(By.CLASS_NAME, 'leaflet-control-layers-toggle')
-    ActionChains(browser).move_to_element(legend).perform()
-    wait.until(lambda _: by_id('overview-basemap').is_displayed())
-    context = Select(by_id('overview-basemap'))
-    assert context.first_selected_option.text == 'Automàtic · WMS de prova'
-    context.select_by_visible_text('WMS de prova')
-    assert Select(by_id('review-basemap')).first_selected_option.get_attribute('value') == 'local'
+    assert not browser.find_elements(By.ID, 'overview-basemap')
     divider = by_id('review-map-splitter')
     overview = by_id('overview-map')
     start_width = overview.rect['width']
@@ -385,12 +386,17 @@ def exercise(browser: webdriver.Chrome) -> None:
         legend.send_keys(Keys.ENTER)
     wait.until(lambda _: by_id('review-basemap').is_displayed())
     Select(by_id('review-basemap')).select_by_visible_text('WMS de prova')
+    wait.until(lambda _: js("""
+        return ['#map', '#overview-map'].every(id =>
+            [...document.querySelectorAll(`${id} .leaflet-tile-loaded`)].some(tile =>
+                new URL(tile.src).searchParams.get('layers') === 'ok'));
+    """))
     comparison = Select(by_id('comparison-mode'))
     comparison.select_by_visible_text('Temps')
     assert by_id('split-view').get_attribute('aria-pressed') == 'true'
     assert not by_id('overview-scale').is_displayed()
     wait.until(lambda _: not by_id('overview-comparison-frame').is_displayed()
-               and not by_id('detail-comparison-frame').is_displayed())
+               and not by_id('overview-view-tools').is_displayed())
     dates = Select(by_id('temporal-basemap'))
     assert dates.first_selected_option.text == 'WMS d’un any anterior'
     assert len(dates.options) == 2  # Neither the base year nor the undated WMS.

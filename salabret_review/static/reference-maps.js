@@ -1,32 +1,10 @@
-const storageKey = 'salabret:context-wms';
-export const contextMapChanged = 'salabret:context-map-changed';
 export const referenceCatalogChanged = 'salabret:reference-catalog-changed';
-export const automaticContext = 'auto';
 export const referenceMapKey = ({url, layer, layers}) => JSON.stringify([url, layer || layers]);
-let current;
 const searchText = value => String(value ?? '').toLowerCase().normalize('NFD')
   .replace(/\p{Diacritic}/gu, '').replace(/\b(?:irc|infrared|infraroja?)\b/g, 'infraroig');
 
-window.addEventListener('storage', event => {
-  if (event.key !== storageKey) return;
-  current = event.newValue ?? automaticContext;
-  window.dispatchEvent(new Event(contextMapChanged));
-});
-
-export function preferredContextMap() {
-  if (current !== undefined) return current;
-  try { return localStorage.getItem(storageKey) ?? automaticContext; } catch { return automaticContext; }
-}
-
-export function setPreferredContextMap(value) {
-  current = value;
-  try { localStorage.setItem(storageKey, current); } catch { /* The tab still keeps the choice. */ }
-  window.dispatchEvent(new Event(contextMapChanged));
-}
-
-/** Show a project's web catalog alongside its display preference. */
+/** Show and edit a project's reference map catalog. */
 export function mountReferenceMaps(button, dialog, projectSlug) {
-  const choices = dialog.querySelector('select');
   const table = dialog.querySelector('.map-resource-table');
   const rows = table.querySelector('tbody');
   const search = dialog.querySelector('#map-resource-search');
@@ -62,15 +40,6 @@ export function mountReferenceMaps(button, dialog, projectSlug) {
         map.attribution, mapScope(map)].join(' '));
       return terms.every(term => text.includes(term));
     });
-    const preference = preferredContextMap();
-    const selected = maps.find(map => referenceMapKey(map) === preference);
-    const options = selected && !filtered.includes(selected) ? [selected, ...filtered] : filtered;
-    choices.replaceChildren(
-      new Option('Automàtic segons l’ortofoto de l’eixida', automaticContext),
-      new Option('Igual que el mapa de detall', ''),
-      ...options.map(map => new Option(map.label, referenceMapKey(map))),
-    );
-    choices.value = preference === '' || selected ? preference : automaticContext;
     rows.replaceChildren(...filtered.map(resourceRow));
     table.hidden = !filtered.length;
     status.textContent = [
@@ -102,8 +71,6 @@ export function mountReferenceMaps(button, dialog, projectSlug) {
     pending = new AbortController();
     const {signal} = pending;
     maps = undefined;
-    choices.disabled = true;
-    choices.replaceChildren();
     rows.replaceChildren();
     table.hidden = true;
     status.textContent = 'Carregant els WMS…';
@@ -114,7 +81,6 @@ export function mountReferenceMaps(button, dialog, projectSlug) {
       if (signal.aborted) return;
       maps = data.reference_maps || [];
       warning = data.reference_map_warning;
-      choices.disabled = false;
       filterCatalog();
     } catch {
       if (!signal.aborted) status.textContent = 'No s’ha pogut consultar el catàleg WMS de la campanya.';
@@ -168,9 +134,5 @@ export function mountReferenceMaps(button, dialog, projectSlug) {
       form.removeAttribute('aria-busy');
       submit.disabled = false;
     }
-  };
-  choices.onchange = event => {
-    setPreferredContextMap(event.target.value);
-    status.textContent = 'Fons de context actualitzat.';
   };
 }

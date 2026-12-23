@@ -168,9 +168,8 @@ export function createReviewMap(L) {
   const backgrounds = document.createElement('fieldset');
   backgrounds.className = 'legend-backgrounds';
   backgrounds.innerHTML = `
-    <legend>Fons dels mapes</legend>
-    <label>Detall <select id="review-basemap"><option value="">Sense ortofoto</option></select></label>
-    <label>Context <select id="overview-basemap"><option value="auto">Automàtic</option></select></label>
+    <legend>Fons del mapa</legend>
+    <select id="review-basemap" aria-label="Ortofoto de revisió"><option value="">Sense ortofoto</option></select>
   `;
   const scope = document.createElement('fieldset');
   scope.id = 'review-layer-scope';

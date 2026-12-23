@@ -1,7 +1,5 @@
 import {rasterPreviewUrl} from './raster-preview.js';
-import {
-  automaticContext, contextMapChanged, preferredContextMap, referenceMapKey, setPreferredContextMap,
-} from './reference-maps.js';
+import {referenceMapKey} from './reference-maps.js';
 
 function imageryYear(source) {
   const knownDate = String(source?.year || source?.date || source?.edition || '');
@@ -12,13 +10,10 @@ function imageryYear(source) {
 /** Select imagery for regular review, spatial context and temporal comparison. */
 export function reviewImagery(L, map, overviewMap, describe) {
   const select = document.getElementById('review-basemap');
-  const contextSelect = document.getElementById('overview-basemap');
   const temporalSelect = document.getElementById('temporal-basemap');
   const dateTag = document.getElementById('detail-date-tag');
   const status = document.getElementById('review-imagery-status');
   let sources = [];
-  let references = [];
-  let automatic;
   let catalogWarning;
   let layout = 'detail';
   const messages = {detail: '', context: ''};
@@ -147,15 +142,8 @@ export function reviewImagery(L, map, overviewMap, describe) {
     const selected = selectedSource();
     const temporal = layout === 'temporal';
     detail(selected);
-    const preference = preferredContextMap();
-    const preferred = references.find(source => referenceMapKey(source) === preference);
-    contextSelect.value = preferred || preference === '' ? preference : automaticContext;
     select.title = select.selectedOptions[0]?.textContent || '';
-    contextSelect.disabled = temporal;
-    contextSelect.title = temporal ? 'Tria l’edició de comparació en Altra data.'
-      : contextSelect.selectedOptions[0]?.textContent || '';
-    const contextSource = contextSelect.value === automaticContext ? automatic || selected : preferred || selected;
-    const comparison = temporal ? sources.find(source => source.id === temporalSelect.value) : contextSource;
+    const comparison = temporal ? sources.find(source => source.id === temporalSelect.value) : selected;
     context(layout === 'detail' ? undefined : comparison);
     temporalSelect.title = temporalSelect.selectedOptions[0]?.textContent || '';
     const year = imageryYear(selected);
@@ -172,30 +160,21 @@ export function reviewImagery(L, map, overviewMap, describe) {
     update();
   });
   temporalSelect.addEventListener('change', update);
-  contextSelect.addEventListener('change', () => setPreferredContextMap(contextSelect.value));
-  window.addEventListener(contextMapChanged, update);
   return {
-    setSources(local, configured, referenceMaps, matchingReference, warning) {
+    setSources(local, configured, referenceMaps, warning) {
       const previous = select.value;
       const configuredWms = configured?.url && configured.layers ? configured : undefined;
       catalogWarning = warning;
-      references = referenceMaps;
-      automatic = configuredWms || matchingReference;
       sources = [
         ...(local ? [{...local, id: 'local'}] : []),
         ...(configuredWms ? [{...configuredWms, id: 'configured'}] : []),
         ...referenceMaps.filter(({url, layer}) => url !== configured?.url || layer !== configured?.layers)
-          .map((source, i) => ({...source, id: `reference-${i}`})),
+          .map(source => ({...source, id: referenceMapKey(source)})),
       ];
       select.replaceChildren(new Option('Sense ortofoto', ''),
         ...sources.map(source => new Option(source.label, source.id)));
       select.value = sources.some(source => source.id === previous) ? previous
         : local ? 'local' : sources.some(source => source.id === 'configured') ? 'configured' : '';
-      contextSelect.replaceChildren(
-        new Option(automatic ? `Automàtic · ${automatic.label}` : 'Automàtic · igual que el detall', automaticContext),
-        new Option('Igual que el mapa de detall', ''),
-        ...references.map(source => new Option(source.label, referenceMapKey(source))),
-      );
       populateDates();
       update();
     },

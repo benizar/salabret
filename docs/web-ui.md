@@ -40,9 +40,10 @@ tots dos mostren el mateix centre. El selector **Context** fixa l’escala
 relativa: a 4× es mostra quatre vegades més terreny per píxel.
 
 En la vista partida, tria **Escala** o **Temps** al mapa auxiliar. Amb **Escala**,
-el mapa auxiliar mostra més context amb el factor seleccionat. Les marques
-roges de les cantonades delimiten al mapa esquerre la zona que es veu a la
-dreta; la creu assenyala el mateix punt als dos mapes. Amb **Temps**,
+el mapa auxiliar mostra més context amb el factor seleccionat. El rectangle
+roig de l’esquerra delimita la zona que es veu a la dreta i la creu marca el
+seu centre. Usa **Marques de calibratge** a la barra del mapa esquerre per
+mostrar-les o amagar-les. Amb **Temps**,
 mostra una altra edició amb el mateix centre i zoom que el mapa principal.
 Tria-la en **Altra data** per consultar una edició del catàleg WMS. La comparació es tanca quan ixes de la
 vista partida. La fletxa de **Vista anterior** continua recuperant
@@ -299,10 +300,10 @@ d’evidència no obrin finestres emergents.
 Per a les màscares, **Metadades** mostra els xips d’origen i els apartats
 plegables amb els models, el consens i els camps tècnics.
 
-**Capes i llegenda → Fons dels mapes** permet triar l’ortofoto del detall i el WMS del
-context de manera independent. El detall obri el raster local si està disponible; el
-context en mode **Automàtic** usa `review.wms` si estava configurat, o el primer WMS
-del catàleg amb el mateix `provider`, `product` i `year` que l’ortofoto de l’eixida.
+**Capes i llegenda → Fons del mapa** tria una ortofoto compartida pels dos
+mapes en mode **Escala**. El visor obri el raster local si està disponible.
+Si tarda a carregar, pots triar el WMS del mateix any. En mode **Temps**,
+**Altra data** selecciona l’edició del mapa esquerre.
 Els WMS propis del projecte es declaren a `projects/<slug>/resources/reference-maps.yaml`
 amb la mateixa llista `reference_maps` que al fitxer de servidor `salabret-web.yaml`.
 Cada entrada declara `label`, `url`, `layer` i `attribution`; indica també `provider`,
@@ -311,10 +312,9 @@ el del servidor i preval quan coincideixen `url` i `layer`. El servidor pot carr
 catàlegs compartits amb `reference_map_catalogs`, com `res/maps/icgc-orto-wms.yaml`:
 edicions RGB i infraroig territorials i locals, vols de costa i imatges de temporals
 i riuades. Les capes locals i temàtiques només cobreixen els àmbits publicats.
-Si no hi ha coincidència, usa el fons del detall. Amb un projecte desat,
-**Recursos del mapa** mostra una taula dels serveis web amb l’edició, la capa, l’enllaç i
-si cada entrada ve del projecte o del servidor. També permet canviar el fons de context
-i afegir un WMS sense modificar les calades executades.
+Amb un projecte desat, **Recursos del mapa** mostra una taula dels serveis
+web amb l’edició, la capa, l’enllaç i si cada entrada ve del projecte o del
+servidor. També permet afegir un WMS sense modificar les calades executades.
 La cerca de dalt filtra les capes per any, nom o tipus, per exemple `2024 IRC`.
 Per substituir el catàleg compartit o combinar-lo amb un de propi, posa els
 fitxers YAML que vols carregar a `reference_map_catalogs`. Si només vols afegir
