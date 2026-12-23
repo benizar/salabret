@@ -19,41 +19,48 @@ export function geometryHandles(L, map, changed, modeChanged) {
   const group = L.layerGroup();
   map.createPane('geometryHandles').style.zIndex = '735';
   const frame = L.polyline([], {className: 'geometry-frame', interactive: false, pmIgnore: true}).addTo(group);
-  const positions = ['nw', 'ne', 'se', 'sw'];
+  const corners = ['nw', 'ne', 'se', 'sw'];
+  const edgeAxes = {n: 'y', e: 'x', s: 'y', w: 'x'};
+  const opposite = {nw: 'se', ne: 'sw', se: 'nw', sw: 'ne', n: 's', e: 'w', s: 'n', w: 'e'};
   let layer, gesture;
   let rotating = false;
 
-  function boundsPoints() {
+  function boundsPoints(zoom = map.getZoom()) {
     const bounds = layer.getBounds();
-    const nw = bounds.getNorthWest(), se = bounds.getSouthEast();
-    const center = map.unproject(map.project(nw).add(map.project(se)).divideBy(2));
-    return [nw, bounds.getNorthEast(), se, bounds.getSouthWest(), center];
-  }
-
-  function drawFrame(points, grabbed = -1) {
-    frame.setLatLngs([...points.slice(0, 4), points[0]]);
-    handles.forEach((marker, index) => {
-      if (index !== grabbed) marker.setLatLng(points[index]);
-    });
-  }
-
-  function begin(index) {
-    const zoom = map.getZoom();
-    const framePoints = boundsPoints().map(point => map.project(point, zoom));
-    gesture = {
-      zoom, framePoints,
-      vertices: mapVertices(layer.getLatLngs(), point => map.project(point, zoom)),
-      origin: index === 4 || rotating ? framePoints[4] : framePoints[(index + 2) % 4],
-      start: framePoints[index],
+    const nw = map.project(bounds.getNorthWest(), zoom);
+    const se = map.project(bounds.getSouthEast(), zoom);
+    const center = nw.add(se).divideBy(2);
+    return {
+      nw, ne: L.point(se.x, nw.y), se, sw: L.point(nw.x, se.y), center,
+      n: L.point(center.x, nw.y), e: L.point(se.x, center.y),
+      s: L.point(center.x, se.y), w: L.point(nw.x, center.y),
     };
   }
 
-  function drag(index, position) {
+  function drawFrame(points, toLatLng = point => map.unproject(point), grabbed) {
+    frame.setLatLngs([...corners, corners[0]].map(position => toLatLng(points[position])));
+    for (const [position, marker] of handles) {
+      if (position !== grabbed) marker.setLatLng(toLatLng(points[position]));
+    }
+  }
+
+  function begin(handle) {
+    const zoom = map.getZoom();
+    const framePoints = boundsPoints(zoom);
+    gesture = {
+      zoom, framePoints,
+      vertices: mapVertices(layer.getLatLngs(), point => map.project(point, zoom)),
+      origin: handle === 'center' || rotating ? framePoints.center : framePoints[opposite[handle]],
+      start: framePoints[handle],
+    };
+  }
+
+  function drag(handle, position) {
     const {zoom, vertices, framePoints, origin, start} = gesture;
     const cursor = map.project(position, zoom);
     const from = start.subtract(origin), to = cursor.subtract(origin);
     let transform;
-    if (index === 4) {
+    if (handle === 'center') {
       transform = point => point.add(to);
     } else if (rotating) {
       const angle = Math.atan2(to.y, to.x) - Math.atan2(from.y, from.x);
@@ -63,54 +70,72 @@ export function geometryHandles(L, map, changed, modeChanged) {
         return origin.add(L.point(x * cos - y * sin, x * sin + y * cos));
       };
     } else {
-      const factor = Math.max(.02, (from.x * to.x + from.y * to.y) / (from.x ** 2 + from.y ** 2));
-      transform = point => origin.add(point.subtract(origin).multiplyBy(factor));
+      const axis = edgeAxes[handle];
+      const factor = Math.max(.02, axis
+        ? to[axis] / from[axis]
+        : (from.x * to.x + from.y * to.y) / (from.x ** 2 + from.y ** 2));
+      const scaleX = axis === 'y' ? 1 : factor;
+      const scaleY = axis === 'x' ? 1 : factor;
+      transform = point => L.point(
+        origin.x + (point.x - origin.x) * scaleX,
+        origin.y + (point.y - origin.y) * scaleY,
+      );
     }
     const move = point => map.unproject(transform(point), zoom);
     layer.setLatLngs(mapVertices(vertices, move));
-    drawFrame(framePoints.map(move), index);
+    drawFrame(framePoints, move, handle);
   }
 
-  const handles = [...positions, 'center'].map((position, index) => {
+  function iconPath(position) {
+    const icon = position === 'center' ? 'move'
+      : edgeAxes[position] ? 'scale-edge' : rotating ? 'rotate' : 'scale-corner';
+    return `/static/workbench.svg#${icon}`;
+  }
+
+  const handles = new Map([...corners, ...Object.keys(edgeAxes), 'center'].map(position => {
+    const center = position === 'center';
+    const size = edgeAxes[position] ? 18 : 21;
     const marker = L.marker([0, 0], {
-      draggable: true, keyboard: index === 4, pmIgnore: true, pane: 'geometryHandles',
-      zIndexOffset: index === 4 ? 150 : 0,
+      draggable: true, keyboard: center, pmIgnore: true, pane: 'geometryHandles',
+      zIndexOffset: center ? 150 : 0,
       icon: L.divIcon({
-        className: `geometry-handle geometry-handle-${position}`, iconSize: [21, 21],
-        html: `<svg aria-hidden="true"><use href="/static/workbench.svg#${index === 4 ? 'move' : 'scale-corner'}"></use></svg>`,
+        className: `geometry-handle geometry-handle-${position}`, iconSize: [size, size],
+        html: `<svg aria-hidden="true"><use href="${iconPath(position)}"></use></svg>`,
       }),
     }).addTo(group);
-    marker.on('dragstart', () => begin(index));
-    marker.on('drag', () => { if (gesture) drag(index, marker.getLatLng()); });
+    marker.on('dragstart', () => begin(position));
+    marker.on('drag', () => { if (gesture) drag(position, marker.getLatLng()); });
     marker.on('dragend', () => {
       gesture = undefined;
       if (layer) {
         drawFrame(boundsPoints());
-        changed(layer, index === 4 ? 'move' : rotating ? 'rotate' : 'scale');
+        changed(layer, center ? 'move' : rotating ? 'rotate' : 'scale');
       }
     });
-    return marker;
-  });
+    return [position, marker];
+  }));
 
   function setRotationMode(value) {
     if (gesture) return;
     rotating = value;
-    handles.forEach((marker, index) => {
+    for (const [position, marker] of handles) {
       const element = marker.getElement();
-      if (!element) return;
-      const label = index === 4
+      if (!element) continue;
+      const axis = edgeAxes[position];
+      const label = position === 'center'
         ? 'Arrossega o usa les fletxes per moure. Doble clic o Retorn per alternar escala i rotació.'
-        : rotating ? 'Gira des de la cantonada' : 'Canvia la mida des de la cantonada';
+        : axis ? `Canvia ${axis === 'x' ? 'l’amplada' : 'l’alçada'} des de la vora`
+          : rotating ? 'Gira des de la cantonada' : 'Canvia la mida des de la cantonada';
       element.title = label;
       element.setAttribute('aria-label', label);
+      element.hidden = Boolean(rotating && axis);
       element.classList.toggle('is-rotating', rotating);
-      if (index !== 4) element.querySelector('use').setAttribute('href',
-        `/static/workbench.svg#${rotating ? 'rotate' : 'scale-corner'}`);
-    });
+      element.querySelector('use').setAttribute('href', iconPath(position));
+    }
     modeChanged(rotating);
   }
 
-  const center = handles[4];
+  const center = handles.get('center');
   center.on('dblclick', event => {
     L.DomEvent.stop(event.originalEvent);
     setRotationMode(!rotating);

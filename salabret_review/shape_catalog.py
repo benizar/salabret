@@ -29,6 +29,7 @@ class ShapeTemplate:
     center_on_bounds: bool
     fit_envelope: bool = False
     automatic: bool = True
+    upright: bool = False
 
 
 def load_shape_catalog(path: Path | None = None) -> dict[str, ShapeTemplate]:
@@ -68,15 +69,18 @@ def _read_catalog(path: Path, _modified: int) -> dict[str, ShapeTemplate]:
         fit = entry.get("fit", "similarity")
         center = entry.get("center", "centroid")
         automatic = entry.get("automatic", True)
+        upright = entry.get("upright", False)
         if fit not in ("similarity", "bounds", "envelope") or center not in ("centroid", "bounds"):
             raise ValueError(f"{path}: ajust o centre no vàlids per a {shape_id}")
         if type(automatic) is not bool:
             raise ValueError(f"{path}: automatic ha de ser un booleà per a {shape_id}")
+        if type(upright) is not bool:
+            raise ValueError(f"{path}: upright ha de ser un booleà per a {shape_id}")
         if fit == "envelope" and (len(polygon.exterior.coords) != 5 or not polygon.equals(polygon.envelope)):
             raise ValueError(f"{path}: {shape_id}: fit: envelope requereix un rectangle alineat amb els eixos")
         templates[shape_id] = ShapeTemplate(
             shape_id, label.strip(), polygon,
             fit_bounds=fit == "bounds", center_on_bounds=center == "bounds", fit_envelope=fit == "envelope",
-            automatic=automatic,
+            automatic=automatic, upright=upright,
         )
     return templates

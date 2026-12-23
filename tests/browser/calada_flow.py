@@ -661,7 +661,7 @@ def exercise_mask_metadata(browser: webdriver.Chrome) -> None:
     magic = by_id('magic-shape')
     assert magic.text == 'Forma màgica'
     expected_shapes = {
-        'rectangle', 'l_shape', 'l_angle', 'hexagon', 'clipped_triangle', 'clipped_trapezoid',
+        'rectangle', 'l_shape', 'l_angle', 'hexagon', 'clipped_triangle', 'trapezoid_on_rectangle',
         'clipped_right_trapezoid',
     }
     shape_buttons = lambda: {
@@ -697,6 +697,13 @@ def exercise_mask_metadata(browser: webdriver.Chrome) -> None:
     assert shape_buttons()['l_angle'].get_attribute('title') == 'Angle (braços iguals)'
     shape_buttons()['l_angle'].click()
     wait.until(lambda _: limit.get_property('value') == '6' and slider.is_enabled())
+    active_path = lambda: browser.find_element(By.CSS_SELECTOR, '#map path.review-mask-active').get_dom_attribute('d')
+    angle_path = active_path()
+    trapezoid = shape_buttons()['trapezoid_on_rectangle']
+    assert trapezoid.get_attribute('title') == 'Trapezi sobre rectangle'
+    trapezoid.click()
+    wait.until(lambda _: active_path() != angle_path and slider.is_enabled())
+    assert limit.get_property('value') == '6'
     right_trapezoid = shape_buttons()['clipped_right_trapezoid']
     assert right_trapezoid.get_attribute('title') == 'Trapezi rectangle amb les cantonades retallades'
     right_trapezoid.click()
@@ -705,7 +712,6 @@ def exercise_mask_metadata(browser: webdriver.Chrome) -> None:
     wait.until(lambda _: by_id('shape-preview').text == 'Envolupant còncava')
     by_id('reshape-tools').find_element(By.CSS_SELECTOR, '[data-hull="convex_hull"]').click()
     wait.until(lambda _: by_id('shape-preview').text == 'Envolupant convexa')
-    active_path = lambda: browser.find_element(By.CSS_SELECTOR, '#map path.review-mask-active').get_dom_attribute('d')
     before_mirror = active_path()
     by_id('mirror-geometry').click()
     wait.until(lambda _: active_path() != before_mirror and slider.is_enabled())
@@ -785,6 +791,8 @@ def exercise_mask_metadata(browser: webdriver.Chrome) -> None:
     by_id('next').click()
     assert 'Desa els canvis o restaura' in by_id('message').text
     assert editing_layout() == before_warning
+    wait.until(lambda _: not by_id('message').text)
+    assert by_id('undo-geometry').is_enabled()
     by_id('accept-geometry').click()
     wait.until(lambda _: by_id('geometry-tools').is_displayed() and by_id('undo').is_enabled())
     assert by_id('edit').get_attribute('aria-pressed') == 'true'
@@ -930,6 +938,22 @@ def exercise_mask_metadata(browser: webdriver.Chrome) -> None:
     original_height = draft().size['height']
     ActionChains(browser).drag_and_drop_by_offset(corner(), 25, -25).perform()
     assert draft().size['height'] > original_height
+    before_edge = draft().rect
+    east = browser.find_element(By.CSS_SELECTOR, '.geometry-handle-e')
+    ActionChains(browser).drag_and_drop_by_offset(east, -20, 10).perform()
+    narrower = draft().rect
+    assert abs(narrower['width'] - before_edge['width'] + 20) <= 2
+    assert narrower['height'] == before_edge['height']
+    assert narrower['x'] == before_edge['x']
+    before_north = draft().get_dom_attribute('d')
+    north = browser.find_element(By.CSS_SELECTOR, '.geometry-handle-n')
+    ActionChains(browser).drag_and_drop_by_offset(north, 10, 12).perform()
+    shorter = draft().rect
+    assert abs(shorter['height'] - narrower['height'] + 12) <= 2
+    assert shorter['width'] == narrower['width']
+    assert shorter['y'] + shorter['height'] == narrower['y'] + narrower['height']
+    by_id('undo-geometry').send_keys(Keys.CONTROL, 'z')
+    assert draft().get_dom_attribute('d') == before_north
     center = browser.find_element(By.CSS_SELECTOR, '.geometry-handle-center')
     original_left = draft().rect['x']
     ActionChains(browser).drag_and_drop_by_offset(center, 20, 0).perform()
@@ -943,11 +967,13 @@ def exercise_mask_metadata(browser: webdriver.Chrome) -> None:
     assert map_pane.value_of_css_property('transform') == map_position
     by_id('geometry-handle-rotate').click()
     assert by_id('geometry-handle-rotate').get_attribute('aria-pressed') == 'true'
+    assert not browser.find_element(By.CSS_SELECTOR, '.geometry-handle-e').is_displayed()
     before_rotate = draft().get_dom_attribute('d')
     ActionChains(browser).drag_and_drop_by_offset(corner(), 20, 35).perform()
     assert draft().get_dom_attribute('d') != before_rotate
     by_id('geometry-handles').click()
     assert by_id('geometry-handles').get_attribute('aria-pressed') == 'true'
+    assert browser.find_element(By.CSS_SELECTOR, '.geometry-handle-e').is_displayed()
     browser.execute_script("arguments[0].scrollIntoView({block: 'center'})", by_id('geometry-freehand'))
     by_id('geometry-freehand').click()
     assert 'Marca els vèrtexs' in by_id('geometry-hint').text

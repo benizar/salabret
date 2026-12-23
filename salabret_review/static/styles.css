@@ -403,10 +403,13 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .geometry-frame {stroke:#00c5ff;stroke-width:1.75;stroke-dasharray:4 4;filter:drop-shadow(0 0 1px #111);}
 .geometry-handle {display:grid;place-items:center;box-sizing:border-box;border:1px solid #00c5ff;
   border-radius:3px;background:#172832;color:#fff;box-shadow:0 1px 3px #000b;}
+.geometry-handle[hidden] {display:none;}
 .geometry-handle svg {width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.7;}
 .geometry-handle-nw,.geometry-handle-se {cursor:nwse-resize;}
 .geometry-handle-sw,.geometry-handle-ne {cursor:nesw-resize;}
-.geometry-handle-sw svg,.geometry-handle-ne svg {transform:rotate(90deg);}
+.geometry-handle-e,.geometry-handle-w {cursor:ew-resize;}
+.geometry-handle-n,.geometry-handle-s {cursor:ns-resize;}
+:is(.geometry-handle-sw,.geometry-handle-ne,.geometry-handle-n,.geometry-handle-s) svg {transform:rotate(90deg);}
 .geometry-handle:not(.geometry-handle-center).is-rotating svg {transform:none;}
 .geometry-handle.is-rotating {border-radius:50%;border-color:#f9c64b;cursor:grab;}
 .geometry-handle-center,.geometry-handle-center.is-rotating {border-radius:50%;cursor:move;}

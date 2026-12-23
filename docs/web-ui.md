@@ -71,9 +71,9 @@ En **Autoformes**, cada icona de les **Formes predefinides** previsualitza la se
 plantilla i **Forma màgica** tria la que millor encaixa. **Rectangle** usa el
 rectangle orientat més menut que cobreix tot el contorn. La **Forma en L**
 s’adapta als dos eixos del contorn; l’**Angle** manté els dos braços iguals.
-També hi ha un **Hexàgon**, un **Triangle** i dos **Trapezis** (isòsceles i
-rectangle), amb les cantonades dels triangles i trapezis retallades. Fora
-del rectangle envolvent, les plantilles mantenen l’àrea.
+També hi ha un **Hexàgon**, un **Triangle** i un **Trapezi rectangle** amb les
+cantonades retallades, i un **Trapezi sobre rectangle** amb dos cantons de
+90° a la base. Fora del rectangle envolvent, les plantilles mantenen l’àrea.
 **Forma màgica** ajusta girs i simetries horitzontals i verticals de les
 plantilles al contorn. Compara el solapament i la distància de Hausdorff
 normalitzada, i previsualitza la forma més pròxima en la seua orientació.
@@ -98,7 +98,8 @@ Desa o restaura el contorn provisional abans de canviar de captura. Torna a
 prémer **Edita** per acabar. Les capes `masks` i `proposal_masks` de l’eixida
 conserven les geometries del model; `review_items` i `review_history` del
 GeoPackage guarden l’estat de Revisió i les versions anteriors.
-Els avisos apareixen sobre el mapa, sense moure el panell ni bloquejar els clics.
+Els avisos apareixen sobre el mapa i desapareixen al cap de sis segons,
+sense moure el panell ni bloquejar els clics.
 
 El robot a la primera fila d’**Autoformes** activa el **Pilot automàtic d’edició**.
 Mentre **Edita** està actiu, el pilot recorda l’última forma triada, siga
@@ -141,6 +142,8 @@ vèrtex). `fit: similarity` conserva les proporcions; `fit: bounds` adapta els
 dos eixos a l’extensió orientada; `fit: envelope` usa el rectangle envolvent
 orientat i requereix un rectangle amb costats paral·lels als eixos del catàleg.
 Les icones i **Forma màgica** es basen en el mateix catàleg.
+`upright: true` manté la base cap avall en aplicar manualment una plantilla
+amb l’eix principal horitzontal.
 `automatic: false` deixa la plantilla disponible per a crides explícites a
 l’API i l’exclou dels botons i de la selecció automàtica.
 
@@ -148,10 +151,11 @@ l’API i l’exclou dels botons i de la selecció automàtica.
 un quart de l’amplada visible i un dècim de l’altura, amb el costat curt
 limitat en vistes estretes. Pots triar una plantilla a **Autoformes**.
 **Forma màgica** està disponible quan edites una captura existent.
-Amb els tiradors pots arrossegar el centre o usar les
-fletxes per moure la captura un píxel de pantalla per pulsació. Arrossega una
-cantonada per canviar-ne la mida. Fes doble clic al
-centre o prem **Gira** en **Transformacions** per girar-la des d’una cantonada. **Vèrtexs** torna
+Tant en crear com en editar, arrossega el tirador central o usa les fletxes per
+moure la captura. Les cantonades reescalen proporcionalment; el tirador del
+mig de cada vora canvia només l’amplada o l’alçada, amb la vora oposada fixa.
+Fes doble clic al centre o prem **Gira** en **Transformacions** per girar-la
+des d’una cantonada. **Vèrtexs** torna
 a l’edició punt per punt; **Dibuixa a mà** permet substituir el rectangle per un contorn propi.
 La captura provisional només passa al GeoPackage si la deses.
 

@@ -95,6 +95,7 @@ import {geometryPresets} from './geometry-presets.js';
   let mode = null;
   let busy = false;
   let busyTimer = null;
+  const noticeTimers = new Map();
   let evidenceLayers = [];
   let coverageBounds;
   let evidenceRequest = 0;
@@ -132,7 +133,7 @@ import {geometryPresets} from './geometry-presets.js';
       showGeometryHint();
       updateButtons();
     },
-    feedback: text => { ui["geometry-feedback"].textContent = text; },
+    feedback: text => setNotice("geometry-feedback", text),
     applied(layer) {
       recordGeometryTool(layer, "split");
       rememberGeometryStep();
@@ -761,8 +762,18 @@ import {geometryPresets} from './geometry-presets.js';
     await loadGeometryProposals();
   }
 
+  function setNotice(id, value = "") {
+    window.clearTimeout(noticeTimers.get(id));
+    ui[id].textContent = value;
+    if (value) {
+      noticeTimers.set(id, window.setTimeout(() => setNotice(id), 6000));
+    } else {
+      noticeTimers.delete(id);
+    }
+  }
+
   function setMessage(value = "") {
-    ui.message.textContent = value;
+    setNotice("message", value);
     if (ui["reviewer-dialog"].open) ui["reviewer-error"].textContent = value;
   }
 
@@ -1794,8 +1805,8 @@ import {geometryPresets} from './geometry-presets.js';
     simplifyBase = undefined;
     originalGeometryById.clear();
     geometryToolsByLayer.clear();
-    ui["shape-preview"].textContent = "";
-    ui["geometry-feedback"].textContent = "";
+    setNotice("shape-preview");
+    setNotice("geometry-feedback");
   }
 
   function stopGeometryEdit() {
@@ -1808,6 +1819,7 @@ import {geometryPresets} from './geometry-presets.js';
     if (!mode) return;
     const wasEditing = mode === "edit";
     stopGeometryEdit();
+    setMessage();
     if (wasEditing) rebuildCollectionLayer();
     render();
   }
@@ -1821,7 +1833,9 @@ import {geometryPresets} from './geometry-presets.js';
       : cut.drawing ? "Tria una peça o comença la línia fora del contorn. Acaba amb el clic dret."
       : cut.cuts.length ? "Revisa les peces abans de desar els talls."
       : geometryInput === "handles"
-      ? `Mou amb les fletxes o arrossegant el centre. Arrossega les cantonades per ${handlesRotating ? "girar" : "canviar la mida"}. Doble clic al centre per alternar.`
+      ? "Mou amb les fletxes o arrossegant el centre. "
+        + (handlesRotating ? "Arrossega una cantonada per girar."
+          : "Arrossega una cantonada per reescalar o una vora per canviar l’amplada o l’alçada.")
       : geometryInput === "vertices" ? "Arrossega els vèrtexs per ajustar la captura." : "";
   }
 
@@ -1918,7 +1932,7 @@ import {geometryPresets} from './geometry-presets.js';
     const cutPreview = cut.snapshot();
     if (previous && previous.cutPreview.cuts === cutPreview.cuts
         && layers.every(({geometry}, index) => geometry === previous.layers[index].geometry)) return;
-    ui["shape-preview"].textContent = "";
+    setNotice("shape-preview");
     const step = {layers, cutPreview, simplifyBase, vertexLimit: ui["vertex-limit"].valueAsNumber};
     if (coalesce && geometryHistory.length > 1) geometryHistory[geometryHistory.length - 1] = step;
     else geometryHistory.push(step);
@@ -1935,8 +1949,8 @@ import {geometryPresets} from './geometry-presets.js';
     resetSimplification(step.simplifyBase, step.vertexLimit);
     resumeGeometryInput();
     setMessage();
-    ui["shape-preview"].textContent = "";
-    ui["geometry-feedback"].textContent = feedback;
+    setNotice("shape-preview");
+    setNotice("geometry-feedback", feedback);
     showGeometryHint();
     updateButtons();
   }
@@ -1957,8 +1971,8 @@ import {geometryPresets} from './geometry-presets.js';
     if (busy || drawingDraft || cut.drawing || cut.cuts.length || transformHandles.dragging || editingLayers.length !== 1) return;
     const [layer] = editingLayers;
     const before = layer.toGeoJSON(false).geometry;
-    ui["shape-preview"].textContent = "";
-    ui["geometry-feedback"].textContent = "";
+    setNotice("shape-preview");
+    setNotice("geometry-feedback");
     setBusy(true, "Calculant el contorn…");
     pauseGeometryInput();
     try {
@@ -1981,14 +1995,14 @@ import {geometryPresets} from './geometry-presets.js';
         resetSimplification();
       }
       if (changed) rememberGeometryStep();
-      if (shape_label) ui["shape-preview"].textContent = `${shape_label}${margin}`;
+      if (shape_label) setNotice("shape-preview", `${shape_label}${margin}`);
     } catch (error) {
       if (operation === "simplify") {
         const rings = before.type === "MultiPolygon" ? before.coordinates.flat() : before.coordinates;
         const vertices = rings.reduce((total, ring) => total + ring.length - 1, 0);
         ui["vertex-slider"].value = ui["vertex-limit"].value = vertices;
       }
-      ui["geometry-feedback"].textContent = error.message;
+      setNotice("geometry-feedback", error.message);
     } finally {
       resumeGeometryInput();
       hideBusy();
@@ -2060,7 +2074,7 @@ import {geometryPresets} from './geometry-presets.js';
     }
     if (!cut.cancelStep()) return false;
     resumeGeometryInput();
-    ui["geometry-feedback"].textContent = "";
+    setNotice("geometry-feedback");
     showGeometryHint();
     updateButtons();
     return true;
@@ -2074,7 +2088,7 @@ import {geometryPresets} from './geometry-presets.js';
       pauseGeometryInput();
       cut.begin(editingLayers[0]);
     }
-    ui["geometry-feedback"].textContent = "";
+    setNotice("geometry-feedback");
     showGeometryHint();
     updateButtons();
   });
@@ -2124,7 +2138,7 @@ import {geometryPresets} from './geometry-presets.js';
 
   function beginSelectedEdit() {
     setMessage();
-    ui["geometry-feedback"].textContent = "";
+    setNotice("geometry-feedback");
     collectionLayer.eachLayer(layer => {
       const id = itemId(layer.feature);
       if (!selectedItemIds.has(id)) return;
@@ -2180,7 +2194,7 @@ import {geometryPresets} from './geometry-presets.js';
         }];
       });
       if (!edits.length) {
-        ui["geometry-feedback"].textContent = "No hi ha canvis per desar.";
+        setNotice("geometry-feedback", "No hi ha canvis per desar.");
         return;
       }
       pauseGeometryInput();

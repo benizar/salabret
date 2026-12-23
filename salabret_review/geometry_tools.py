@@ -283,7 +283,14 @@ def geometry_preview(
     elif operation in templates:
         template = templates[operation]
         rectangle = _rotated_rectangle(working)
-        result = rectangle if template.fit_envelope else _fit_template(template, working, _heading(rectangle))
+        if template.fit_envelope:
+            result = rectangle
+        else:
+            heading = _heading(rectangle)
+            if template.upright:
+                # Choose the direction along the main axis with the template's base facing down.
+                heading = (heading + math.pi / 2) % math.pi - math.pi / 2
+            result = _fit_template(template, working, heading)
         if pilot:
             attributes = {"shape_label": template.label}
     elif operation == "convex_hull":

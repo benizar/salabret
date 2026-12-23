@@ -335,7 +335,7 @@ def test_rectangle_preview_covers_both_ends_of_a_rotated_row(client: TestClient)
     assert client.get(collection + "/items").json()["features"] == []
 
 
-def test_magic_shape_catalog_uses_shapes_with_clipped_corners(client: TestClient) -> None:
+def test_magic_shape_uses_active_presets(client: TestClient) -> None:
     """Manual choices and automatic fitting share the active catalogue."""
     from shapely.affinity import scale, translate
 
@@ -345,16 +345,18 @@ def test_magic_shape_catalog_uses_shapes_with_clipped_corners(client: TestClient
     templates = load_shape_catalog()
     shapes = client.get("/api/geometry-shapes", params={"automatic_only": True}).json()
     assert {entry["id"] for entry in shapes} == {
-        "rectangle", "l_shape", "l_angle", "hexagon", "clipped_triangle", "clipped_trapezoid",
+        "rectangle", "l_shape", "l_angle", "hexagon", "clipped_triangle", "trapezoid_on_rectangle",
         "clipped_right_trapezoid",
     }
-    assert "trapezoid" in {entry["id"] for entry in client.get("/api/geometry-shapes").json()}
+    assert {"trapezoid", "clipped_trapezoid"} <= {
+        entry["id"] for entry in client.get("/api/geometry-shapes").json()
+    }
     crs = "EPSG:25831"
     collection = "/api/collections/clipped"
     assert client.post("/api/collections", json={
         "name": "Clipped corners", "collection_id": "clipped", "working_crs": crs,
     }).status_code == 201
-    expected_vertices = {"clipped_triangle": 6, "clipped_trapezoid": 8, "clipped_right_trapezoid": 8}
+    expected_vertices = {"clipped_triangle": 6, "trapezoid_on_rectangle": 6, "clipped_right_trapezoid": 8}
     for template_id, vertices in expected_vertices.items():
         template = templates[template_id]
         geometry = translate(scale(template.polygon, 20, 20), 350_000, 4_550_000)
@@ -365,6 +367,25 @@ def test_magic_shape_catalog_uses_shapes_with_clipped_corners(client: TestClient
                 "pixels": 0,
             }).json()
             assert preview["shape_id"] == template_id and preview["vertices"] == vertices
+
+    base = templates["trapezoid_on_rectangle"].polygon
+    preview_input = mapping(project_geometry(
+        translate(scale(base, 20, 20), 350_000, 4_550_000), crs, "EPSG:4326",
+    ))
+    preview = client.post(collection + "/geometry-preview", json={
+        "geometry": preview_input, "operation": "trapezoid_on_rectangle",
+    }).json()
+    fitted = project_geometry(shape(preview["geometry"]), "EPSG:4326", crs)
+    points = list(fitted.exterior.coords)[:-1]
+    assert len(points) == 6
+    for corner in (0, 1):
+        a, b, c = points[corner - 1], points[corner], points[(corner + 1) % len(points)]
+        assert dist(a, c)**2 == pytest.approx(dist(a, b)**2 + dist(b, c)**2)
+        assert b[1] == pytest.approx(fitted.bounds[1], rel=0, abs=1e-6)
+    legacy = client.post(collection + "/geometry-preview", json={
+        "geometry": preview_input, "operation": "clipped_trapezoid",
+    }).json()
+    assert legacy["vertices"] == 8
 
 
 @pytest.mark.parametrize(
