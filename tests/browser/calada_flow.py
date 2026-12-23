@@ -332,6 +332,28 @@ def exercise(browser: webdriver.Chrome) -> None:
     assert Select(by_id('overview-scale')).first_selected_option.text == '4×'
     Select(by_id('overview-scale')).select_by_value('6')
     assert js("return !document.querySelector('#overview-map .leaflet-control-zoom')")
+
+    def comparison_marks_fit() -> bool:
+        return js("""
+            const map = document.getElementById('map'), overview = document.getElementById('overview-map');
+            const left = document.getElementById('overview-comparison-frame');
+            const right = document.getElementById('detail-comparison-frame');
+            if (left.hasAttribute('hidden') || right.hasAttribute('hidden')) return false;
+            const frame = left.querySelector('.comparison-corners').getBBox();
+            const leftCross = left.querySelector('.comparison-crosshair').getBBox();
+            const rightCross = right.querySelector('.comparison-crosshair').getBBox();
+            const expected = [
+                map.clientWidth / 6, map.clientHeight / 6,
+                overview.clientWidth / 2, overview.clientHeight / 2,
+                map.clientWidth / 2, map.clientHeight / 2,
+            ];
+            return [frame.width, frame.height,
+                    leftCross.x + leftCross.width / 2, leftCross.y + leftCross.height / 2,
+                    rightCross.x + rightCross.width / 2, rightCross.y + rightCross.height / 2,
+            ].every((value, i) => Math.abs(value - expected[i]) <= 2);
+        """)
+
+    wait.until(lambda _: comparison_marks_fit())
     legend = browser.find_element(By.CLASS_NAME, 'leaflet-control-layers-toggle')
     ActionChains(browser).move_to_element(legend).perform()
     wait.until(lambda _: by_id('overview-basemap').is_displayed())
@@ -344,6 +366,7 @@ def exercise(browser: webdriver.Chrome) -> None:
     start_width = overview.rect['width']
     ActionChains(browser).drag_and_drop_by_offset(divider, 64, 0).perform()
     assert overview.rect['width'] == start_width + 64
+    wait.until(lambda _: comparison_marks_fit())
     wait.until(lambda _: js("""
         const detail = document.getElementById('map');
         const image = detail.querySelector('.leaflet-image-layer');
@@ -365,6 +388,8 @@ def exercise(browser: webdriver.Chrome) -> None:
     comparison.select_by_visible_text('Temps')
     assert by_id('split-view').get_attribute('aria-pressed') == 'true'
     assert not by_id('overview-scale').is_displayed()
+    wait.until(lambda _: not by_id('overview-comparison-frame').is_displayed()
+               and not by_id('detail-comparison-frame').is_displayed())
     dates = Select(by_id('temporal-basemap'))
     assert dates.first_selected_option.text == 'WMS d’un any anterior'
     assert len(dates.options) == 2  # Neither the base year nor the undated WMS.

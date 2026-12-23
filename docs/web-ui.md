@@ -40,7 +40,9 @@ tots dos mostren el mateix centre. El selector **Context** fixa l’escala
 relativa: a 4× es mostra quatre vegades més terreny per píxel.
 
 En la vista partida, tria **Escala** o **Temps** al mapa auxiliar. Amb **Escala**,
-el mapa auxiliar mostra més context amb el factor seleccionat. Amb **Temps**,
+el mapa auxiliar mostra més context amb el factor seleccionat. Les marques
+roges de les cantonades delimiten al mapa esquerre la zona que es veu a la
+dreta; la creu assenyala el mateix punt als dos mapes. Amb **Temps**,
 mostra una altra edició amb el mateix centre i zoom que el mapa principal.
 Tria-la en **Altra data** per consultar una edició del catàleg WMS. La comparació es tanca quan ixes de la
 vista partida. La fletxa de **Vista anterior** continua recuperant

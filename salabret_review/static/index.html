@@ -36,6 +36,9 @@
     <section class="map-shell">
       <div id="review-context" hidden>
         <div id="overview-map" aria-label="Mapa de comparació amb les màscares originals"></div>
+        <svg id="overview-comparison-frame" class="comparison-frame" aria-hidden="true" focusable="false" hidden>
+          <path class="comparison-corners"/><path class="comparison-crosshair"/>
+        </svg>
         <div class="comparison-controls">
           <span>Màscares originals</span>
           <label>
@@ -62,6 +65,9 @@
       </div>
       <div class="review-detail">
       <div id="map" aria-label="Mapa de revisió de captures"></div>
+      <svg id="detail-comparison-frame" class="comparison-frame" aria-hidden="true" focusable="false" hidden>
+        <path class="comparison-corners"/><path class="comparison-crosshair"/>
+      </svg>
       <span id="detail-date-tag" class="review-date-tag" hidden></span>
       <div class="map-notices">
         <span id="review-imagery-status" role="status"></span>
