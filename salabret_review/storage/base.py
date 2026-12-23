@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterator
@@ -58,30 +58,26 @@ class ReviewDatabase:
 
     path: Path
     defer_layer_sync: bool
-    _review_layers_dirty: bool
 
     @contextmanager
     def _connection(self, *, write: bool = False) -> Iterator[sqlite3.Connection]:
-        connection = sqlite3.connect(
-            self.path,
-            timeout=30,
-            check_same_thread=False,
-        )
-        connection.row_factory = sqlite3.Row
-        connection.execute("PRAGMA foreign_keys = ON")
-        connection.execute("PRAGMA busy_timeout = 30000")
-        if write:
-            connection.execute("BEGIN IMMEDIATE")
-        try:
-            yield connection
-            if write:
-                connection.commit()
-        except Exception:
-            if write:
-                connection.rollback()
-            raise
-        finally:
-            connection.close()
+        with self._review_sync_lock if write else nullcontext():
+            connection = sqlite3.connect(self.path, timeout=30, check_same_thread=False)
+            try:
+                connection.row_factory = sqlite3.Row
+                connection.execute("PRAGMA foreign_keys = ON")
+                if write:
+                    connection.execute("PRAGMA synchronous = FULL")
+                    connection.execute("BEGIN IMMEDIATE")
+                yield connection
+                if write:
+                    connection.commit()
+            except Exception:
+                if write:
+                    connection.rollback()
+                raise
+            finally:
+                connection.close()
 
     def initialize(self) -> None:
         """Create GeoPackage core tables and auditable review tables."""
@@ -145,6 +141,11 @@ class ReviewDatabase:
                     version INTEGER PRIMARY KEY,
                     name TEXT NOT NULL,
                     applied_at TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS gr_review_layer_sync (
+                    id INTEGER PRIMARY KEY CHECK (id = 1),
+                    event_id INTEGER NOT NULL
                 );
 
                 CREATE TABLE IF NOT EXISTS gr_items (

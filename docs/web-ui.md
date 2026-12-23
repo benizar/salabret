@@ -98,6 +98,15 @@ conserva el contorn editat i manté la captura pendent de seguiment. En un
 tall, la decisió s’aplica a totes les peces. Si el filtre queda buit, pots
 canviar-lo sense eixir d’**Edita**.
 
+Amb **Edita** actiu, pots afegir o llevar captures amb **Ctrl** (⌘ al Mac)
+i clic, o amb **Selecció múltiple**. **Selecció en caixa** i **Maj** més
+arrossegament seleccionen les captures dins de la caixa. En grup, les
+**Autoformes** apliquen forma i marge per separat a cada captura; **Desfer**
+recupera tot el grup en un pas. Vèrtexs, tiradors, simetries, simplificació,
+talls i pilot automàtic queden desactivats fins que tornes a una sola captura.
+Un clic normal en una captura l’edita sola; un clic al fons torna a la
+captura activa. Desa o restaura el grup abans de canviar la selecció.
+
 El botó **Desfés** de la barra recupera l’últim canvi desat de la col·lecció
 i torna a la captura afectada encara que quede fora del filtre actual. En
 edició, `Ctrl+Z` desfà els canvis provisionals del contorn, igual que
@@ -109,6 +118,16 @@ conserven les geometries del model; `review_items` i `review_history` del
 GeoPackage guarden l’estat de Revisió i les versions anteriors.
 Els avisos apareixen sobre el mapa i desapareixen al cap de sis segons,
 sense moure el panell ni bloquejar els clics.
+
+La barra inferior indica si hi ha **canvis provisionals sense desar**, si
+els canvis estan confirmats amb **capes SIG** o **WAL** pendents, o si està
+**tot desat**. **Desa l’esborrany** registra els contorns i els deixa pendents
+de revisió, o desa la proposta si la ronda és independent. **Sincronitza**
+actualitza `review_items` i `review_history` i intenta consolidar el WAL;
+si un lector extern el manté ocupat, l’avís continua visible. El WAL forma
+part de l’estat de SQLite: no esborres `-wal`, `-shm` ni `-journal`. Per
+copiar un GeoPackage actiu, fes servir una còpia coherent de SQLite o tanca
+tots els accessos després de sincronitzar-lo.
 
 El **Marge (px)** d’**Autoformes** s’aplica a **Forma màgica**, a les
 plantilles i a les envolupants quan les tries, i també quan actua el robot.

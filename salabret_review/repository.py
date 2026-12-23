@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import sqlite3
 from pathlib import Path
+from threading import RLock
 from typing import Any, Sequence
 from .models import ReviewItem
 
@@ -27,11 +28,11 @@ class GeoPackageReviewRepository(ReviewQueues):
         if self.path.suffix.lower() != ".gpkg":
             raise ValueError("Review workspace must use a .gpkg file")
         self.defer_layer_sync = defer_layer_sync
-        self._review_layers_dirty = False
+        self._review_sync_lock = RLock()
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.initialize()
         if self.list_collections():
-            self._sync_review_layers()
+            self.flush_review_layers()
 
     def _submit_all_reviewer_reviews(
         self,

@@ -29,11 +29,12 @@ export function geometryPilot({toggle, pixels, shapes}, {preview, update}) {
         attemptedId = undefined;
       }
       toggle.hidden = !state.editing;
-      toggle.disabled = state.busy;
-      toggle.setAttribute("aria-pressed", String(enabled));
+      const running = enabled && state.available;
+      toggle.disabled = state.busy || !state.available;
+      toggle.setAttribute("aria-pressed", String(running));
       for (const button of shapes.querySelectorAll("[data-shape], [data-hull]")) {
         const selected = (button.dataset.shape || button.dataset.hull) === shape.operation;
-        if (enabled) button.setAttribute("aria-pressed", String(selected));
+        if (running) button.setAttribute("aria-pressed", String(selected));
         else button.removeAttribute("aria-pressed");
       }
       pixels.disabled = state.busy || !state.pixelSize;
@@ -44,9 +45,11 @@ export function geometryPilot({toggle, pixels, shapes}, {preview, update}) {
       const proposal = state.pixelSize
         ? "Aplica la forma i el marge a les captures pendents sense editar."
         : "Aplica la forma sense marge: l’eixida no té una mida de píxel registrada.";
-      toggle.title = `${action} el pilot automàtic · ${shape.label}. ${proposal}`;
+      toggle.title = state.available
+        ? `${action} el pilot automàtic · ${shape.label}. ${proposal}`
+        : "Pilot automàtic disponible amb una sola captura";
 
-      if (!enabled || state.busy || state.dirty || !state.pending || state.id === attemptedId) return;
+      if (!running || state.busy || state.dirty || !state.pending || state.id === attemptedId) return;
       const {id} = state;
       queueMicrotask(() => {
         if (!enabled || state.id !== id || !state.pending || state.busy || state.dirty || id === attemptedId) return;

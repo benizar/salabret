@@ -13,7 +13,7 @@ from shapely.geometry.base import BaseGeometry
 from .catalog import WorkspaceCatalog
 from .export import ExportTopologyError
 from .geometry_audit import geometry_usage, parse_geometry_tools
-from .geometry_tools import GeometryCut
+from .geometry_tools import GeometryCut, geometry_preview
 from .models import ImportItem
 from .repository import (
     GeoPackageReviewRepository,
@@ -275,6 +275,16 @@ def _create_application(
     def list_collections() -> list[dict[str, Any]]:
         return [_collection_json(item) for item in repository.list_collections()]
 
+    @app.get("/api/save-status")
+    def save_status() -> dict[str, bool]:
+        """Report whether committed review state still needs synchronization."""
+        return repository.save_status()
+
+    @app.post("/api/save-status")
+    def synchronize_review() -> dict[str, bool]:
+        """Synchronize the workspace and report any work still pending."""
+        return repository.synchronize_review()
+
     @app.get("/api/reviewers")
     def list_reviewers() -> list[dict[str, Any]]:
         return [_reviewer_json(item) for item in repository.list_reviewers()]
@@ -505,32 +515,58 @@ def _create_application(
             for template in load_shape_catalog().values() if not automatic_only or template.automatic
         ]
 
+    def preview_margin(operation: str, payload: dict[str, Any]) -> float | None:
+        if operation not in {"buffer", "auto_edit"}:
+            return None
+        pixels = payload.get("pixels", 1) if operation == "auto_edit" else payload.get("pixels")
+        if operation == "auto_edit" and (type(pixels) is not int or not -1000 <= pixels <= 1000):
+            raise ValueError("Indica un marge entre −1.000 i 1.000 píxels per a l’autoforma.")
+        if operation == "buffer" and (type(pixels) is not int or not 1 <= abs(pixels) <= 1000):
+            raise ValueError("Indica entre 1 i 1.000 píxels per ampliar o reduir el contorn.")
+        if not pixels:
+            return None
+        size = workspace_pixel_size(repository.path)
+        if size is None:
+            raise ValueError("La calada no té una mida de píxel registrada.")
+        return size * pixels
+
     @app.post("/api/collections/{collection_id}/geometry-preview")
     def preview_geometry(
         collection_id: str, payload: dict[str, Any] = Body(...)
     ) -> dict[str, Any]:
         """Preview a simpler contour without editing the collection."""
         operation = str(payload.get("operation", ""))
-        shape_operation = str(payload.get("shape_operation", "auto_shape"))
-        distance = None
-        if operation in {"buffer", "auto_edit"}:
-            pixels = payload.get("pixels", 1) if operation == "auto_edit" else payload.get("pixels")
-            if operation == "auto_edit" and (type(pixels) is not int or not -1000 <= pixels <= 1000):
-                raise ValueError("Indica un marge entre −1.000 i 1.000 píxels per a l’autoforma.")
-            if operation == "buffer" and (type(pixels) is not int or not 1 <= abs(pixels) <= 1000):
-                raise ValueError("Indica entre 1 i 1.000 píxels per ampliar o reduir el contorn.")
-            if pixels:
-                size = workspace_pixel_size(repository.path)
-                if size is None:
-                    raise ValueError("La calada no té una mida de píxel registrada.")
-                distance = size * pixels
         return service.preview_geometry(
             collection_id, _geometry(payload), operation=operation,
             maximum_vertices=payload.get("maximum_vertices"),
-            angle=payload.get("angle"), buffer_distance_m=distance,
-            shape_operation=shape_operation,
+            angle=payload.get("angle"), buffer_distance_m=preview_margin(operation, payload),
+            shape_operation=str(payload.get("shape_operation", "auto_shape")),
             cuts=_geometry_cuts(payload) if operation == "split" else (),
         )
+
+    @app.post("/api/collections/{collection_id}/geometry-preview/batch")
+    def preview_autoforms(
+        collection_id: str, payload: dict[str, Any] = Body(...)
+    ) -> list[dict[str, Any]]:
+        """Preview an autoform independently for every contour in the selection."""
+        items = payload.get("items")
+        if not isinstance(items, list) or not items or any(
+            not isinstance(item, dict) for item in items
+        ):
+            raise ValueError("Cal seleccionar les captures que s’han d’editar.")
+        margin = preview_margin("auto_edit", payload)
+        shape_operation = str(payload.get("shape_operation", "auto_shape"))
+        crs = repository.get_collection(collection_id).working_crs
+        results = []
+        for item in items:
+            try:
+                results.append(geometry_preview(
+                    _geometry(item), crs, operation="auto_edit",
+                    shape_operation=shape_operation, buffer_distance_m=margin,
+                ))
+            except ValueError as error:
+                raise ValueError(f"{item.get('item_id', '')}: {error}") from error
+        return results
 
     @app.put("/api/collections/{collection_id}/items/{item_id}/split")
     def split_geometry(

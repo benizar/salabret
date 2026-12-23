@@ -588,15 +588,53 @@ class ItemStore(ReviewDatabase):
         ]
 
     def _sync_after_mutation(self) -> None:
-        if self.defer_layer_sync:
-            self._review_layers_dirty = True
-            return
-        self._sync_review_layers()
+        if not self.defer_layer_sync:
+            self.flush_review_layers()
+
+    def _review_layer_revisions(self) -> tuple[int, int]:
+        with self._connection() as connection:
+            latest, synchronized = connection.execute(
+                """
+                SELECT COALESCE((SELECT MAX(event_id) FROM gr_audit_events), 0),
+                       COALESCE((SELECT event_id FROM gr_review_layer_sync WHERE id = 1), -1)
+                """
+            ).fetchone()
+        return latest, synchronized
 
     def flush_review_layers(self) -> None:
         """Synchronize deferred GIS mirror layers with canonical review tables."""
-        if self._review_layers_dirty:
+        with self._review_sync_lock:
+            latest, synchronized = self._review_layer_revisions()
+            if latest == synchronized:
+                return
             self._sync_review_layers()
+            with self._connection(write=True) as connection:
+                connection.execute(
+                    "INSERT OR REPLACE INTO gr_review_layer_sync (id, event_id) VALUES (1, ?)",
+                    (latest,),
+                )
+
+    def save_status(self) -> dict[str, bool]:
+        """Check committed audit history against the GIS mirrors and the SQLite WAL."""
+        latest, synchronized = self._review_layer_revisions()
+        try:
+            wal_pending = self.path.with_name(f"{self.path.name}-wal").stat().st_size > 0
+        except FileNotFoundError:
+            wal_pending = False
+        return {"layers_pending": latest != synchronized, "wal_pending": wal_pending}
+
+    def synchronize_review(self) -> dict[str, bool]:
+        """Flush the GIS mirrors and checkpoint any WAL without removing sidecars."""
+        with self._review_sync_lock:
+            self.flush_review_layers()
+            with self._connection() as connection:
+                connection.execute("PRAGMA synchronous = FULL")
+                connection.execute("PRAGMA busy_timeout = 1000")
+                blocked, _, _ = connection.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
+            status = self.save_status()
+            if blocked:
+                status["wal_pending"] = True
+            return status
 
     def _sync_review_layers(self) -> None:
         """Mirror current and historical state as normal GeoPackage layers."""
@@ -630,7 +668,6 @@ class ItemStore(ReviewDatabase):
             working_crs,
             historical=True,
         )
-        self._review_layers_dirty = False
 
     def _write_feature_layer(
         self,

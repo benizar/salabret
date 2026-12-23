@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import sqlite3
+from contextlib import closing
 from math import dist
 from pathlib import Path
 
@@ -73,6 +75,57 @@ def test_geometry_preview_leaves_holes_and_does_not_save(client: TestClient) -> 
     assert preview.json()["vertices"] <= 8
     assert len(shape(preview.json()["geometry"]).interiors) == 1
     assert client.get(collection + "/items").json()["features"] == []
+
+
+def test_autoforms_batch_matches_individual_previews(client: TestClient) -> None:
+    """Apply one signed native-pixel margin independently to each capture."""
+    from salabret_pipeline.gis_outputs.metadata import write_run_metadata
+
+    workspace = client.app.state.repository.path
+    write_run_metadata(workspace, workspace.with_name("run.yaml"), {"imagery": {"resolution_m": 0.25}})
+    collection = "/api/collections/batch-preview"
+    assert client.post("/api/collections", json={
+        "name": "Bulk preview", "collection_id": "batch-preview", "working_crs": "EPSG:25831",
+    }).status_code == 201
+    endpoint = collection + "/geometry-preview"
+    payload = {"operation": "auto_edit", "shape_operation": "rectangle", "pixels": 2}
+    contours = [
+        {"item_id": "a", "geometry": mapping(Polygon([(1, 41), (1.001, 41), (1, 41.001)]))},
+        {"item_id": "b", "geometry": mapping(Polygon([(1, 42), (1.002, 42), (1, 42.001)]))},
+    ]
+    response = client.post(endpoint + "/batch", json={**payload, "items": contours})
+    assert response.status_code == 200
+    assert response.json() == [
+        client.post(endpoint, json={**payload, **contour}).json() for contour in contours
+    ]
+    failure = client.post(endpoint + "/batch", json={**payload, "items": [contours[0], {"item_id": "b"}]})
+    assert failure.status_code == 422 and failure.json()["detail"].startswith("b:")
+    assert client.get(collection + "/items").json()["features"] == []
+
+
+def test_save_status_reports_wal_blocked_by_a_reader(client: TestClient) -> None:
+    """Committed review writes remain available while an older read snapshot pins the WAL."""
+    workspace = client.app.state.repository.path
+    collection = "/api/collections/durable"
+    assert client.post("/api/collections", json={
+        "name": "Durable", "collection_id": "durable", "working_crs": "EPSG:4326",
+    }).status_code == 201
+    status_url = "/api/save-status"
+    assert client.post(status_url).json() == {"layers_pending": False, "wal_pending": False}
+    with closing(sqlite3.connect(workspace)) as reader:
+        assert reader.execute("PRAGMA journal_mode = WAL").fetchone()[0] == "wal"
+        reader.execute("BEGIN")
+        assert reader.execute("SELECT COUNT(*) FROM gr_items").fetchone()[0] == 0
+        response = client.post(collection + "/items/manual", json={
+            "crs": "EPSG:4326",
+            "geometry": mapping(Polygon([(1, 41), (1.001, 41), (1, 41.001)])),
+        })
+        assert response.status_code == 201
+        assert client.get(status_url).json() == {"layers_pending": True, "wal_pending": True}
+        assert client.post(status_url).json()["wal_pending"] is True
+        assert len(client.get(collection + "/items").json()["features"]) == 1
+        reader.rollback()
+    assert client.post(status_url).json() == {"layers_pending": False, "wal_pending": False}
 
 
 def test_save_and_accept_geometry_as_one_audited_edit(client: TestClient) -> None:

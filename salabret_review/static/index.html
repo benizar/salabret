@@ -358,7 +358,13 @@
       </section>
     </aside>
   </main>
-  <footer class="desk-status"><span class="status-app">Salabret</span><strong id="status-project-name">Paquet de revisió</strong><span id="status-calada-name"></span><span id="phase-message" role="status"></span></footer>
+  <footer class="desk-status">
+    <span class="status-app">Salabret</span><strong id="status-project-name">Paquet de revisió</strong><span id="status-calada-name"></span><span id="phase-message" role="status"></span>
+    <div id="review-save-controls" hidden>
+      <span id="review-save-status" role="status"></span>
+      <button id="review-save" type="button" class="button">Sincronitza</button>
+    </div>
+  </footer>
   <script>if (location.pathname === '/review') {
     document.getElementById('workbench-navigation').hidden = false;
     window.reviewFlowReady = window.SalabretFlow.open();

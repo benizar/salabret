@@ -889,6 +889,7 @@ def exercise_mask_metadata(browser: webdriver.Chrome) -> None:
     wait.until(lambda _: current_capture() == 'mask-with-evidence' and by_id('edit').is_enabled())
     by_id('actions-tab').click()
     by_id('fit-current').click()
+    browser.find_element(By.CSS_SELECTOR, '#map .leaflet-control-zoom-out').click()
     wait.until(lambda _: by_id('split-geometry').is_displayed())
     by_id('split-geometry').click()
     for parts, selector, fraction in (
@@ -1111,6 +1112,102 @@ def exercise_mask_metadata(browser: webdriver.Chrome) -> None:
     by_id('edit').click()
     by_id('edit').click()
     assert by_id('geometry-handles').get_attribute('aria-pressed') == 'true'
+
+    bulk = [
+        {
+            'type': 'Feature',
+            'id': f'bulk-{index}',
+            'geometry': {'type': 'Polygon', 'coordinates': [[
+                [x, 4549990], [x + 14, 4549990], [x + 11, 4550004], [x, 4550004], [x, 4549990],
+            ]]},
+            'properties': {'representative_prompt_model': 'bulk-fixture'},
+        }
+        for index, x in enumerate((349970, 350030))
+    ]
+    with urlopen(Request(
+        items_url + '/import',
+        json.dumps({'source_crs': 'EPSG:25831', 'geojson': {
+            'type': 'FeatureCollection', 'features': bulk,
+        }}).encode(),
+        {'Content-Type': 'application/json'},
+    )) as response:
+        assert response.status == 201
+    by_id('edit').click()
+    browser.refresh()
+    wait.until(lambda _: by_id('edit').is_enabled())
+    Select(by_id('model-filter')).select_by_value('bulk-fixture')
+    Select(by_id('status-filter')).select_by_value('all')
+    by_id('fit-coverage').click()
+    by_id('edit').click()
+    assert by_id('multi-select').is_enabled() and by_id('box-select').is_enabled()
+
+    def bulk_paths() -> list:
+        return browser.find_elements(By.CSS_SELECTOR, '#map path.review-mask')
+
+    def begin_multi() -> None:
+        wait.until(lambda _: by_id('selection-count').get_property('textContent') == '2 seleccionades')
+        assert by_id('geometry-title').text == 'Ajusta 2 captures'
+        for control in ('geometry-vertices', 'geometry-handles', 'geometry-handle-rotate',
+                        'mirror-geometry', 'split-geometry', 'vertex-slider', 'geometry-pilot'):
+            assert by_id(control).is_displayed() and not by_id(control).is_enabled()
+        assert not browser.find_elements(By.CSS_SELECTOR, '.geometry-handle-center')
+        assert shape_buttons()['rectangle'].is_enabled()
+
+    other, = browser.find_elements(By.CSS_SELECTOR, '#map path.review-mask:not(.review-mask-active)')
+    ActionChains(browser).key_down(Keys.CONTROL).click(other).key_up(Keys.CONTROL).perform()
+    begin_multi()
+    bulk_paths()[0].click()
+    wait.until(lambda _: by_id('geometry-handles').is_enabled())
+    assert browser.find_element(By.CSS_SELECTOR, '.geometry-handle-center').is_displayed()
+
+    by_id('multi-select').click()
+    other, = browser.find_elements(By.CSS_SELECTOR, '#map path.review-mask:not(.review-mask-active)')
+    other.click()
+    begin_multi()
+    by_id('multi-select').click()
+    ActionChains(browser).move_to_element_with_offset(by_id('map'), 0, -85).click().perform()
+    wait.until(lambda _: by_id('geometry-handles').is_enabled())
+
+    box = browser.execute_script("""
+        const map = document.querySelector('#map').getBoundingClientRect();
+        const paths = [...document.querySelectorAll('#map path.review-mask')]
+            .map(path => path.getBoundingClientRect());
+        const x = map.left + map.width / 2, y = map.top + map.height / 2;
+        return [
+            Math.floor(Math.min(...paths.map(r => r.left)) - x - 8),
+            Math.floor(Math.min(...paths.map(r => r.top)) - y - 8),
+            Math.ceil(Math.max(...paths.map(r => r.right)) - x + 8),
+            Math.ceil(Math.max(...paths.map(r => r.bottom)) - y + 8),
+        ];
+    """)
+    by_id('box-select').click()
+    actions = ActionChains(browser)
+    actions.move_to_element_with_offset(by_id('map'), *box[:2]).click_and_hold()
+    actions.move_to_element_with_offset(by_id('map'), *box[2:]).release().perform()
+    begin_multi()
+    before = sorted(path.get_dom_attribute('d') for path in bulk_paths())
+    set_margin(2)
+    shape_buttons()['rectangle'].click()
+    wait.until(lambda _: by_id('shape-preview').text == 'Rectangle + 2 px · 2 captures')
+    assert all(path.get_dom_attribute('d') not in before for path in bulk_paths())
+    assert 'sense desar' in by_id('review-save-status').text
+    ActionChains(browser).move_to_element_with_offset(by_id('map'), 0, -85).click().perform()
+    begin_multi()
+    by_id('undo-geometry').click()
+    assert sorted(path.get_dom_attribute('d') for path in bulk_paths()) == before
+    shape_buttons()['rectangle'].click()
+    wait.until(lambda _: by_id('review-save').text == 'Desa l’esborrany' and by_id('review-save').is_enabled())
+    by_id('review-save').click()
+    wait.until(lambda _: 'capes SIG pendents' in by_id('review-save-status').text)
+    with urlopen(items_url) as response:
+        changed = [item for item in json.load(response)['features'] if item['id'].startswith('bulk-')]
+    assert len(changed) == 2 and all(item['properties']['_review_version'] == 2 for item in changed)
+    assert all(item['properties']['_review_state'] == 'pending' for item in changed)
+    by_id('review-save').click()
+    wait.until(lambda _: by_id('review-save-status').text == 'Tot desat')
+    bulk_paths()[0].click()
+    wait.until(lambda _: by_id('geometry-handles').is_enabled())
+    print('OK: edició múltiple, marge, desfer, desament i sincronització')
 
 
 def exercise_portable_calada(browser: webdriver.Chrome) -> None:

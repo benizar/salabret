@@ -399,6 +399,12 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .geometry-settings {min-width:0;margin:0 0 .55rem;padding:.5rem;border:1px solid var(--line);}
 #geometry-hint:empty {display:none;}
 #geometry-tools button[aria-pressed=true] {background:var(--desk-active);border-color:var(--desk-active-line);}
+#geometry-tools :is(button,input):disabled {opacity:.55;color:var(--desk-muted);cursor:not-allowed;}
+#geometry-tools button:disabled:hover {border-color:var(--desk-line);}
+#review-save-controls:not([hidden]) {display:flex;align-items:center;gap:.45rem;margin-inline-start:auto;order:1;}
+#review-save-status {color:var(--desk-muted);}
+#review-save-status[data-pending="true"] {color:var(--desk-fg);}
+#review-save {font-size:inherit;padding:.15rem .5rem;}
 .geometry-frame {stroke:#00c5ff;stroke-width:1.75;stroke-dasharray:4 4;filter:drop-shadow(0 0 1px #111);}
 .geometry-handle {display:grid;place-items:center;box-sizing:border-box;border:1px solid #00c5ff;
   border-radius:3px;background:#172832;color:#fff;box-shadow:0 1px 3px #000b;}
