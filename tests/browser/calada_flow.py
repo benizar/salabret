@@ -741,7 +741,10 @@ def exercise_mask_metadata(browser: webdriver.Chrome) -> None:
     by_id('actions-tab').click()
     wait.until(lambda _: 'Angle (braços iguals) + 2 px' in by_id('geometry-feedback').text)
     assert robot.get_attribute('aria-pressed') == 'true'
-    by_id('restore-geometry').send_keys(Keys.CONTROL, 'z')
+    with urlopen(f'{project_url}/api/workspaces/{workspace}/collections/masks/items/pilot-target') as response:
+        assert json.load(response)['properties']['_review_state'] == 'pending'
+    by_id('accept-geometry').click()
+    wait.until(lambda _: by_id('undo').is_enabled())
     browser.execute_script("arguments[0].scrollIntoView({block: 'center'})", by_id('geometry-pilot'))
     by_id('geometry-pilot').click()
     by_id('work-tab').click()
@@ -880,6 +883,7 @@ def exercise_mask_metadata(browser: webdriver.Chrome) -> None:
     with urlopen(f'{project_url}/api/workspaces/{workspace}/collections/masks/items') as response:
         masks = {item['id']:item['properties'] for item in json.load(response)['features']}
     assert masks['accepted']['_review_decision'] == 'include'
+    assert masks['pilot-target']['_review_state'] == 'reviewed'
     assert masks['mask-with-evidence']['_review_removal_reason'] == 'model_omitted'
     by_id('split-view').click()
     by_id('draw').click()
