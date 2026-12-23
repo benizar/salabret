@@ -297,12 +297,11 @@
           </form>
         </section>
         <section id="geometry-action" hidden>
-          <h2 tabindex="-1"><span id="geometry-title">Ajusta la captura</span> <small id="geometry-subtitle">(edició de geometria)</small></h2>
+          <h2 id="geometry-title" tabindex="-1">Ajusta la captura</h2>
           <form id="geometry-tools" novalidate>
-            <p id="geometry-hint" class="action-hint"></p>
             <div class="action-buttons-inline">
-              <button id="undo-geometry" type="button" title="Desfés el canvi (Ctrl+Z)" aria-keyshortcuts="Control+Z Meta+Z"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#undo"></use></svg><span>Desfés el canvi</span></button>
-              <button id="restore-geometry" type="button" title="Torna a la forma original (Ctrl+Maj+Z)" aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#restore-shape"></use></svg><span>Torna a la forma original</span></button>
+              <button id="undo-geometry" type="button" title="Desfés el canvi (Ctrl+Z)" aria-keyshortcuts="Control+Z Meta+Z"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#undo"></use></svg><span>Desfer</span></button>
+              <button id="restore-geometry" type="button" title="Torna a la forma original (Ctrl+Maj+Z)" aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#restore-shape"></use></svg><span>Forma original</span></button>
             </div>
             <fieldset id="reshape-tools" class="geometry-settings">
               <legend>Autoformes</legend>
@@ -333,15 +332,20 @@
                 <button id="geometry-freehand" type="button" title="Dibuixa un contorn propi al mapa" hidden><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#draw-rectangle"></use></svg><span>Dibuixa a mà</span></button>
                 <button id="split-geometry" type="button" aria-pressed="false" title="Parteix la captura amb una línia: afig vèrtexs amb clic esquerre i acaba amb clic dret" hidden><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#cut-line"></use></svg><span>Parteix la captura</span></button>
               </div>
+              <p id="geometry-hint" class="action-hint"></p>
             </fieldset>
             <fieldset id="transform-tools" class="geometry-settings">
               <legend>Transformacions</legend>
               <div class="action-buttons-inline">
-                <button id="geometry-vertices" class="icon-control" type="button" aria-pressed="false" title="Mostra o oculta els vèrtexs editables" aria-label="Edita els vèrtexs"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#vertices"></use></svg></button>
-                <button id="geometry-handles" class="icon-control" type="button" aria-pressed="false" title="Reescala amb tiradors" aria-label="Reescala amb tiradors"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#scale-corner"></use></svg></button>
-                <button id="geometry-handle-rotate" class="icon-control" type="button" aria-pressed="false" title="Gira amb tiradors" aria-label="Gira amb tiradors"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#rotate"></use></svg></button>
-                <button id="mirror-geometry" class="icon-control" type="button" data-transform="mirror_horizontal" title="Simetria horitzontal" aria-label="Simetria horitzontal"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#mirror"></use></svg></button>
-                <button class="icon-control" type="button" data-transform="mirror_vertical" title="Simetria vertical" aria-label="Simetria vertical"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#mirror-vertical"></use></svg></button>
+                <div class="action-buttons-inline" role="group" aria-label="Mode de transformació">
+                  <button id="geometry-vertices" class="icon-control" type="button" aria-pressed="false" title="Mostra o oculta els vèrtexs editables" aria-label="Edita els vèrtexs"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#vertices"></use></svg></button>
+                  <button id="geometry-handles" class="icon-control" type="button" aria-pressed="false" title="Reescala amb tiradors" aria-label="Reescala amb tiradors"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#scale-corner"></use></svg></button>
+                  <button id="geometry-handle-rotate" class="icon-control" type="button" aria-pressed="false" title="Gira amb tiradors" aria-label="Gira amb tiradors"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#rotate"></use></svg></button>
+                </div>
+                <div class="action-buttons-inline geometry-symmetries" role="group" aria-label="Simetries">
+                  <button id="mirror-geometry" class="icon-control" type="button" data-transform="mirror_horizontal" title="Simetria horitzontal" aria-label="Simetria horitzontal"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#mirror"></use></svg></button>
+                  <button class="icon-control" type="button" data-transform="mirror_vertical" title="Simetria vertical" aria-label="Simetria vertical"><svg class="feather-action" aria-hidden="true"><use href="/static/workbench.svg#mirror-vertical"></use></svg></button>
+                </div>
               </div>
             </fieldset>
             <div class="action-buttons-inline">

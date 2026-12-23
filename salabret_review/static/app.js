@@ -55,7 +55,7 @@ import {geometryPresets} from './geometry-presets.js';
     "vertex-minimum", "save-geometry", "accept-geometry", "undo-geometry", "restore-geometry",
     "shape-preview",
     "cancel-geometry", "geometry-feedback", "reshape-tools", "magic-shape", "transform-tools", "split-geometry",
-    "geometry-title", "geometry-subtitle", "geometry-hint", "geometry-vertices", "geometry-handles",
+    "geometry-title", "geometry-hint", "geometry-vertices", "geometry-handles",
     "geometry-handle-rotate", "geometry-freehand",
     "geometry-pilot-controls", "geometry-pilot", "geometry-pilot-pixels",
     "proposal-section", "proposal-mode", "proposal-list",
@@ -120,10 +120,15 @@ import {geometryPresets} from './geometry-presets.js';
   let suppressSelectionClick = false;
   let editingLayers = [];
   let geometryInput = null;
+  const transformationPreference = "salabret.review.transformation";
+  let preferredTransformation = null;
+  try {
+    const saved = window.localStorage.getItem(transformationPreference);
+    if (["vertices", "scale", "rotate"].includes(saved)) preferredTransformation = saved;
+  } catch { /* Keep the choice in this tab if storage is unavailable. */ }
   let drawingDraft = false;
   let draftReference = null;
   const geometryHistory = [];
-  let handlesRotating = false;
   const draftStyle = { color: selectionColor, weight: 3, fillOpacity: 0.12, className: "review-draft" };
   const cut = geometryCut(L, map, selectionColor, {
     preview: (geometry, cuts) => geometryPreviewRequest(geometry, "split", {cuts}),
@@ -148,9 +153,9 @@ import {geometryPresets} from './geometry-presets.js';
       updateButtons();
     },
     modeChanged(rotating) {
-      handlesRotating = rotating;
-      updateGeometryInputButtons();
-      if (geometryInput === "handles") showGeometryHint();
+      geometryInput = rotating ? "rotate" : "scale";
+      rememberTransformation();
+      updateButtons();
     },
     moving(layer, active) {
       if (geometryInput !== "vertices") return;
@@ -1231,6 +1236,9 @@ import {geometryPresets} from './geometry-presets.js';
     ui["magic-shape"].hidden = creating;
     ui["transform-tools"].hidden = !canTransform;
     ui["transform-tools"].disabled = busy || !canTransform;
+    ui["geometry-vertices"].setAttribute("aria-pressed", String(geometryInput === "vertices"));
+    ui["geometry-handles"].setAttribute("aria-pressed", String(singleGeometry && geometryInput === "scale"));
+    ui["geometry-handle-rotate"].setAttribute("aria-pressed", String(singleGeometry && geometryInput === "rotate"));
     ui["geometry-handles"].disabled = ui["geometry-handle-rotate"].disabled = !singleGeometry;
     for (const button of ui["transform-tools"].querySelectorAll("[data-transform]")) {
       button.disabled = !singleGeometry;
@@ -1251,7 +1259,6 @@ import {geometryPresets} from './geometry-presets.js';
     ui["restore-geometry"].disabled = changingGeometry
       || !(drawingDraft || cut.drawing || geometryHistory.length > 1);
     const restoreLabel = creating ? "Torna al contorn inicial" : "Torna a la forma original";
-    ui["restore-geometry"].querySelector("span").textContent = restoreLabel;
     ui["restore-geometry"].title = `${restoreLabel} (Ctrl+Maj+Z)`;
     ui["split-geometry"].hidden = !canSplit;
     ui["split-geometry"].disabled = busy;
@@ -1841,21 +1848,11 @@ import {geometryPresets} from './geometry-presets.js';
   }
 
   function showGeometryHint() {
-    ui["geometry-hint"].textContent = mode === "edit" && !editingLayers.length
-      ? "Tria una captura al mapa per continuar editant."
-      : drawingDraft
+    ui["geometry-hint"].textContent = drawingDraft
       ? "Marca els vèrtexs al mapa i tanca el polígon per previsualitzar-lo."
       : cut.drawing && cut.pending ? "Afig vèrtexs amb el clic esquerre i acaba la línia amb el clic dret."
       : cut.drawing ? "Tria una peça o comença la línia fora del contorn. Acaba amb el clic dret."
-      : cut.cuts.length ? "Revisa les peces abans de desar els talls."
-      : geometryInput === "handles"
-      ? "Mou amb les fletxes o arrossegant el centre. "
-        + (handlesRotating ? "Arrossega una cantonada per girar."
-          : "Arrossega una cantonada per reescalar o una vora per canviar l’amplada o l’alçada.")
-      : geometryInput === "vertices"
-      ? "Arrossega els vèrtexs per ajustar la captura."
-        + (editingLayers.length === 1 ? " Arrossega el centre o usa les fletxes per moure-la sencera." : "")
-      : "";
+      : cut.cuts.length ? "Revisa les peces abans de desar els talls." : "";
   }
 
   function pauseGeometryInput() {
@@ -1865,35 +1862,27 @@ import {geometryPresets} from './geometry-presets.js';
 
   function resumeGeometryInput() {
     if (drawingDraft || cut.drawing || cut.cuts.length) return;
-    if (geometryInput === "handles" && editingLayers.length === 1) {
-      transformHandles.show(editingLayers[0]);
+    if ((geometryInput === "scale" || geometryInput === "rotate") && editingLayers.length === 1) {
+      transformHandles.show(editingLayers[0], {rotate: geometryInput === "rotate"});
     } else if (geometryInput === "vertices") {
       editingLayers.forEach(layer => layer.pm.enable(geometryOptions));
       if (editingLayers.length === 1) transformHandles.show(editingLayers[0], {onlyCenter: true});
     }
   }
 
-  function setGeometryInput(value) {
-    pauseGeometryInput();
-    geometryInput = value;
-    updateGeometryInputButtons();
-    resumeGeometryInput();
-    showGeometryHint();
-    updateButtons();
-  }
-
-  function updateGeometryInputButtons() {
-    const handles = geometryInput === "handles";
-    ui["geometry-vertices"].setAttribute("aria-pressed", String(geometryInput === "vertices"));
-    ui["geometry-handles"].setAttribute("aria-pressed", String(handles && !handlesRotating));
-    ui["geometry-handle-rotate"].setAttribute("aria-pressed", String(handles && handlesRotating));
+  function rememberTransformation() {
+    if (mode !== "edit") return;
+    preferredTransformation = geometryInput;
+    try {
+      if (geometryInput) window.localStorage.setItem(transformationPreference, geometryInput);
+      else window.localStorage.removeItem(transformationPreference);
+    } catch { /* The preference still applies in this tab. */ }
   }
 
   function openGeometryPanel(trigger) {
     loadPresets(() => request(workspaceApi("/geometry-shapes?automatic_only=true")));
     const creating = mode === "create";
     ui["geometry-title"].textContent = creating ? "Crea una captura" : "Ajusta la captura";
-    ui["geometry-subtitle"].textContent = creating ? "(màscara manual)" : "(edició de geometria)";
     actions.open(ui["geometry-action"], trigger, {
       onClose: explicit => { if (explicit && !busy) cancelGeometry(); },
       onEscape: () => busy || cancelDrawing(),
@@ -2059,13 +2048,15 @@ import {geometryPresets} from './geometry-presets.js';
   ui["transform-tools"].querySelectorAll("[data-transform]").forEach(button => {
     button.addEventListener("click", () => previewGeometry(button.dataset.transform));
   });
-  ui["geometry-vertices"].addEventListener("click", () => {
-    setGeometryInput(geometryInput === "vertices" ? null : "vertices");
-  });
-  for (const [id, rotating] of [["geometry-handles", false], ["geometry-handle-rotate", true]]) {
+  for (const [id, input] of [
+    ["geometry-vertices", "vertices"], ["geometry-handles", "scale"], ["geometry-handle-rotate", "rotate"],
+  ]) {
     ui[id].addEventListener("click", () => {
-      transformHandles.setRotationMode(rotating);
-      setGeometryInput("handles");
+      pauseGeometryInput();
+      geometryInput = geometryInput === input ? null : input;
+      rememberTransformation();
+      resumeGeometryInput();
+      updateButtons();
     });
   }
   const arrowOffsets = {
@@ -2176,8 +2167,7 @@ import {geometryPresets} from './geometry-presets.js';
   function startGeometryEdit() {
     if (!map.hasLayer(reviewDisplayGroup)) layerControl.showLayer(reviewDisplayGroup);
     mode = "edit";
-    geometryInput = null;
-    transformHandles.setRotationMode(false);
+    geometryInput = preferredTransformation;
     beginSelectedEdit();
     openGeometryPanel(ui.edit);
     updateButtons();
@@ -2295,8 +2285,9 @@ import {geometryPresets} from './geometry-presets.js';
     const draft = L.polygon(rectangleInView(L, map), draftStyle).addTo(map);
     draft.on(vertexEvents, recordVertexEdit);
     editingLayers = [draft];
-    transformHandles.setRotationMode(false);
-    setGeometryInput("handles");
+    geometryInput = "scale";
+    resumeGeometryInput();
+    showGeometryHint();
     recordGeometryTool(draft, "create_rectangle");
     resetSimplification();
     rememberGeometryStep();

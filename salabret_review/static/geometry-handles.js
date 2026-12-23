@@ -118,9 +118,7 @@ export function geometryHandles(L, map, {changed, modeChanged, moving}) {
     return [position, marker];
   }));
 
-  function setRotationMode(value) {
-    if (gesture) return;
-    rotating = value;
+  function updateHandleAppearance() {
     for (const [position, marker] of handles) {
       const element = marker.getElement();
       if (!element) continue;
@@ -136,31 +134,38 @@ export function geometryHandles(L, map, {changed, modeChanged, moving}) {
       element.classList.toggle('is-rotating', rotating && !centerOnly);
       element.querySelector('use').setAttribute('href', iconPath(position));
     }
+  }
+
+  function toggleRotation() {
+    if (centerOnly || gesture) return;
+    rotating = !rotating;
+    updateHandleAppearance();
     modeChanged(rotating);
   }
 
   const center = handles.get('center');
   center.on('dblclick', event => {
     L.DomEvent.stop(event.originalEvent);
-    if (!centerOnly) setRotationMode(!rotating);
+    toggleRotation();
   });
   center.on('add', () => {
     center.getElement().addEventListener('keydown', event => {
       if (event.key !== 'Enter' && event.key !== ' ') return;
       L.DomEvent.stop(event);
-      if (!centerOnly) setRotationMode(!rotating);
+      toggleRotation();
     });
   });
 
   return {
-    show(target, {onlyCenter = false} = {}) {
+    show(target, {onlyCenter = false, rotate = false} = {}) {
       layer = target;
       centerOnly = onlyCenter;
+      rotating = rotate;
       if (centerOnly) group.removeLayer(frame);
       else group.addLayer(frame);
       drawFrame(boundsPoints());
       group.addTo(map);
-      setRotationMode(rotating);
+      updateHandleAppearance();
     },
     refresh(target) {
       if (layer === target) drawFrame(boundsPoints());
@@ -184,7 +189,6 @@ export function geometryHandles(L, map, {changed, modeChanged, moving}) {
       const coordinates = L.GeoJSON.latLngsToCoords(mapVertices(original, move), depth, true, false);
       return {...baseline, coordinates};
     },
-    setRotationMode,
     get dragging() { return Boolean(gesture); },
   };
 }

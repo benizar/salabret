@@ -81,12 +81,12 @@ El resultat es pot restaurar o desar com qualsevol altra edició.
 A **Autoformes**, les envolupants es calculen a partir de la captura activa. La
 convexa ompli els entrants del contorn; la còncava en pot conservar. El
 resultat es pot simplificar amb el mateix lliscador.
-**Transformacions** conté les simetries i els tiradors de **Reescala** i
-**Gira**. Prem **Vèrtexs** per mostrar o ocultar els punts editables. Si edites
-una sola captura, el tirador central també és visible en este mode i permet
-moure la figura sencera.
-En crear o editar, **Desfés el canvi** (`Ctrl+Z`, `⌘Z` al Mac) recupera
-la previsualització anterior. **Torna a la forma original** (`Ctrl+Maj+Z`,
+**Transformacions** recorda en este navegador l’última opció d’**Edita**:
+**Vèrtexs**, **Reescala**, **Gira** o cap d’activada. **Vèrtexs** mostra els
+punts editables i, si edites una sola captura, el tirador central per moure
+la figura sencera. A la dreta, les simetries s’apliquen una vegada per clic.
+En crear o editar, **Desfer** (`Ctrl+Z`, `⌘Z` al Mac) recupera
+la previsualització anterior. **Forma original** (`Ctrl+Maj+Z`,
 `⌘⇧Z` al Mac) restaura directament el contorn de partida. Fora de l’edició,
 `Ctrl+Z` desfà l’última acció desada.
 Es poden arrossegar els vèrtexs sense ajust automàtic a altres

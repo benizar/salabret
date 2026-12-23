@@ -398,7 +398,6 @@ dd { margin: 0; overflow-wrap: anywhere; }
 #omit-model:disabled { opacity: .5; cursor: not-allowed; }
 .geometry-settings {min-width:0;margin:0 0 .55rem;padding:.5rem;border:1px solid var(--line);}
 #geometry-hint:empty {display:none;}
-#geometry-hint + .action-buttons-inline {margin:0 0 .65rem;}
 #geometry-tools button[aria-pressed=true] {background:var(--desk-active);border-color:var(--desk-active-line);}
 .geometry-frame {stroke:#00c5ff;stroke-width:1.75;stroke-dasharray:4 4;filter:drop-shadow(0 0 1px #111);}
 .geometry-handle {display:grid;place-items:center;box-sizing:border-box;border:1px solid #00c5ff;
@@ -426,6 +425,9 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .workspace-actions .geometry-magic {font-weight:750;border-color:var(--accent);}
 #shape-catalog-status:empty {display:none;}
 #geometry-tools .action-buttons-inline {margin-top:.65rem;}
+#geometry-tools > .action-buttons-inline:first-child {margin:0 0 .65rem;}
+#transform-tools .action-buttons-inline > .action-buttons-inline {margin-top:0;}
+#transform-tools .geometry-symmetries {margin-inline-start:auto;}
 #geometry-tools #geometry-pilot-controls {align-items:center;margin-top:0;}
 #geometry-tools #geometry-pilot-controls[hidden] {display:none;}
 .workspace-actions .action-accept {background:var(--accepted);color:#fff;border-color:var(--accepted);}

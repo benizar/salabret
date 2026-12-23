@@ -644,6 +644,15 @@ def exercise_mask_metadata(browser: webdriver.Chrome) -> None:
     Select(by_id('model-filter')).select_by_value('solarseg')
     by_id('edit').click()
     assert by_id('actions-tab').get_attribute('aria-selected') == 'true'
+    assert by_id('geometry-title').text == 'Ajusta la captura'
+    assert by_id('undo-geometry').text == 'Desfer'
+    assert by_id('restore-geometry').text == 'Forma original'
+    assert by_id('mirror-geometry').get_dom_attribute('aria-pressed') is None
+    assert browser.execute_script("""
+        const symmetries = document.querySelector('.geometry-symmetries');
+        return Math.abs(symmetries.getBoundingClientRect().right
+            - symmetries.parentElement.getBoundingClientRect().right) <= 1;
+    """)
     by_id('reviewer-menu').click()
     assert by_id('reviewer-dialog').is_displayed()
     by_id('reviewer-dialog').find_element(By.CSS_SELECTOR, 'header button').click()
@@ -724,7 +733,7 @@ def exercise_mask_metadata(browser: webdriver.Chrome) -> None:
     assert 'Últim canvi desfet' in by_id('geometry-feedback').text
     browser.execute_script("arguments[0].scrollIntoView({block: 'center'})", by_id('restore-geometry'))
     restore = by_id('restore-geometry')
-    assert restore.text == 'Torna a la forma original'
+    assert restore.text == 'Forma original'
     assert restore.get_attribute('title') == 'Torna a la forma original (Ctrl+Maj+Z)'
     assert restore.find_element(By.CSS_SELECTOR, 'use').get_dom_attribute('href').endswith('#restore-shape')
     slider.send_keys(Keys.CONTROL, Keys.SHIFT, 'z')
@@ -1031,6 +1040,19 @@ def exercise_mask_metadata(browser: webdriver.Chrome) -> None:
     assert len(manual['geometry']['coordinates'][0]) == 5
     by_id('accept-geometry').click()
     wait.until(lambda _: current_capture() == 'pilot-target')
+    assert by_id('geometry-vertices').get_attribute('aria-pressed') == 'true'
+    by_id('geometry-handle-rotate').click()
+    by_id('cancel-geometry').click()
+    browser.refresh()
+    wait.until(lambda _: by_id('edit').is_enabled())
+    by_id('edit').click()
+    assert by_id('geometry-handle-rotate').get_attribute('aria-pressed') == 'true'
+    assert browser.find_element(By.CSS_SELECTOR, '.geometry-handle-ne').is_displayed()
+    browser.find_element(By.CSS_SELECTOR, '.geometry-handle-center').send_keys(Keys.ENTER)
+    assert by_id('geometry-handles').get_attribute('aria-pressed') == 'true'
+    by_id('cancel-geometry').click()
+    by_id('edit').click()
+    assert by_id('geometry-handles').get_attribute('aria-pressed') == 'true'
 
 
 def exercise_portable_calada(browser: webdriver.Chrome) -> None:
