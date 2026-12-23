@@ -231,6 +231,46 @@ def test_undo_latest_review_decision_with_edited_geometry(client: TestClient) ->
     assert any(item["id"] == "a" and shape(item["geometry"]).equals(before) for item in restored)
 
 
+def test_geometry_only_batch_keeps_decisions_and_follow_up(client: TestClient) -> None:
+    """Keep accepted, discarded and doubt outcomes while changing their contours."""
+    collection = "/api/collections/geometry-only"
+    assert client.post("/api/collections", json={
+        "name": "Contours", "collection_id": "geometry-only", "working_crs": "EPSG:4326",
+    }).status_code == 201
+    before = Polygon([(1, 41), (1.01, 41), (1.01, 41.01), (1, 41.01)])
+    after = Polygon([(1, 41), (1.01, 41), (1.01, 41.01)])
+    assert client.post(collection + "/items/import", json={
+        "source_crs": "EPSG:4326",
+        "geojson": {"type": "FeatureCollection", "features": [
+            {"type": "Feature", "id": item, "geometry": mapping(before)} for item in ("a", "b", "c")
+        ]},
+    }).status_code == 201
+    assert client.post(collection + "/items/a/accept", json={"version": 1}).status_code == 200
+    assert client.post(collection + "/items/b/remove", json={
+        "version": 1, "reason": "incorrect_segmentation",
+    }).status_code == 200
+    assert client.post(collection + "/items/c/follow-up", json={
+        "version": 1, "category": "fieldwork", "note": "Comprova la coberta",
+    }).status_code == 200
+    payload = {
+        "crs": "EPSG:4326", "preserve_review": True,
+        "items": [{"item_id": item, "version": 2, "geometry": mapping(after)} for item in ("a", "b", "c")],
+    }
+    endpoint = collection + "/items/batch/geometry"
+    assert client.put(endpoint, json={**payload, "review_action": "accept"}).status_code == 422
+    updated = client.put(endpoint, json=payload)
+    assert updated.status_code == 200
+    accepted, discarded, doubt = updated.json()["features"]
+    assert all(shape(feature["geometry"]).equals(after) for feature in (accepted, discarded, doubt))
+    assert accepted["properties"]["_review_state"] == "reviewed"
+    assert accepted["properties"]["_review_decision"] == "include"
+    assert discarded["properties"]["_review_decision"] == "remove"
+    assert discarded["properties"]["_review_removal_reason"] == "incorrect_segmentation"
+    assert doubt["properties"]["_review_state"] == "pending"
+    assert doubt["properties"]["review_follow_up"] == "fieldwork"
+    assert doubt["properties"]["review_follow_up_note"] == "Comprova la coberta"
+
+
 def test_shape_rotation_symmetry_and_pixel_buffer_are_previews(client: TestClient) -> None:
     """Keep the geometry area for templates and measure a signed buffer in native pixels."""
     from pyproj import Transformer

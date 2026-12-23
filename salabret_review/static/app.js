@@ -52,7 +52,7 @@ import {geometryPresets} from './geometry-presets.js';
     "remove-other-field", "remove-other-text", "remove-error", "remove-cancel",
     "omit-model", "omit-model-dialog", "omit-model-description",
     "geometry-action", "geometry-tools", "manual-tools", "simplify-target", "vertex-limit", "vertex-slider",
-    "vertex-minimum", "save-geometry", "accept-geometry", "undo-geometry", "restore-geometry",
+    "vertex-minimum", "save-geometry", "accept-geometry", "undo-geometry", "restore-geometry", "save-group-geometry",
     "shape-preview",
     "cancel-geometry", "geometry-save-actions", "geometry-feedback", "reshape-tools", "magic-shape", "transform-tools", "split-geometry",
     "review-save-controls", "review-save-status", "review-save",
@@ -853,9 +853,10 @@ import {geometryPresets} from './geometry-presets.js';
       : saveState.layers_pending ? "Canvis confirmats · capes SIG pendents" : "Tot desat";
     if (state.textContent !== label) state.textContent = label;
     button.textContent = draft ? "Desa l’esborrany" : "Sincronitza";
-    button.title = draft
-      ? managedReview() ? "Desa la proposta de revisió" : "Desa la geometria i deixa-la pendent de revisió"
-      : "Actualitza les capes SIG i consolida el WAL del GeoPackage";
+    button.title = !draft ? "Actualitza les capes SIG i consolida el WAL del GeoPackage"
+      : managedReview() ? "Desa la proposta de revisió"
+      : editingLayers.length > 1 ? ui["save-group-geometry"].title
+      : "Desa la geometria i deixa-la pendent de revisió";
     button.disabled = busy || activeWrites > 0 || !pending || drawingDraft || cut.pending || transformHandles.dragging;
   }
 
@@ -1353,6 +1354,8 @@ import {geometryPresets} from './geometry-presets.js';
       : "Desa els contorns i deixa les captures pendents de revisió";
     ui["save-geometry"].disabled = ui["accept-geometry"].disabled =
       busy || !editingLayers.length || drawingDraft || cut.pending;
+    ui["save-group-geometry"].hidden = !multiple || managedReview();
+    ui["save-group-geometry"].disabled = !draftChanged;
     ui["actions-dismiss"].disabled = busy;
     ui["actions-dismiss"].title = actions.isActive(ui["geometry-action"])
       ? "Ix de l’edició sense desar" : "Tanca l’acció";
@@ -2007,7 +2010,7 @@ import {geometryPresets} from './geometry-presets.js';
       : cut.drawing && cut.pending ? "Afig vèrtexs amb el clic esquerre i acaba la línia amb el clic dret."
       : cut.drawing ? "Tria una peça o comença la línia fora del contorn. Acaba amb el clic dret."
       : cut.cuts.length ? "Revisa les peces abans de desar els talls."
-      : editingLayers.length > 1 ? "Les autoformes s’apliquen a cada captura. Fes un clic normal al mapa per tornar a l’edició individual."
+      : editingLayers.length > 1 ? "Les autoformes s’apliquen a cada captura. Després de desar, fes clic en una captura per editar-la sola."
       : "";
   }
 
@@ -2320,7 +2323,9 @@ import {geometryPresets} from './geometry-presets.js';
 
   function geometryChangesPending() {
     if (!geometryDraftChanged()) return false;
-    setMessage("Desa els canvis o restaura el contorn inicial abans de canviar de captura o eixir.");
+    setMessage(editingLayers.length > 1 && !managedReview()
+      ? "Prem «Desa geometries» o restaura el grup abans de canviar de captura o eixir."
+      : "Desa els canvis o restaura el contorn inicial abans de canviar de captura o eixir.");
     return true;
   }
 
@@ -2372,6 +2377,7 @@ import {geometryPresets} from './geometry-presets.js';
       saveCut(reviewAction, nextId, details);
       return;
     }
+    const preserveReview = !reviewAction && editingLayers.length > 1 && !managedReview();
     const edits = editingLayers.flatMap((layer) => {
       const layerItemId = itemId(layer.feature);
       const geometry = layer.toGeoJSON(false).geometry;
@@ -2402,7 +2408,10 @@ import {geometryPresets} from './geometry-presets.js';
           ),
           {
             method: "PUT",
-            body: JSON.stringify({items: edits, crs: "EPSG:4326", review_action: reviewAction, ...details}),
+            body: JSON.stringify({
+              items: edits, crs: "EPSG:4326", review_action: reviewAction,
+              preserve_review: preserveReview, ...details,
+            }),
           },
         );
       } catch (error) {
@@ -2418,7 +2427,9 @@ import {geometryPresets} from './geometry-presets.js';
         (document.features || []).forEach(replaceItem);
         await refreshUndoTarget();
         if (nextId) selectedItemIds.clear();
+        if (preserveReview) multiSelectMode = boxSelectButtonMode = false;
         applyFilters({ preferredItemId: nextId ?? activeId, moveMap: true });
+        if (preserveReview) setNotice("geometry-feedback", "Geometries desades. Tria una captura per editar-la sola.");
         if (actions.isActive(ui["remove-action"])) openGeometryPanel(ui.edit);
         if (reviewAction && location.pathname === "/review") window.SalabretFlow.refresh();
       }
@@ -2429,6 +2440,7 @@ import {geometryPresets} from './geometry-presets.js';
   }
 
   ui["save-geometry"].addEventListener("click", () => saveGeometry());
+  ui["save-group-geometry"].addEventListener("click", () => saveGeometry());
   ui["accept-geometry"].addEventListener("click", () => saveGeometry("accept"));
 
   function saveCut(reviewAction, nextId, details) {

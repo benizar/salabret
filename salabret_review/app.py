@@ -599,6 +599,9 @@ def _create_application(
         if type(accept) is not bool:
             raise ValueError("accept must be a boolean")
         decision = _edit_decision(payload, accept)
+        preserve_review = payload.get("preserve_review", False)
+        if type(preserve_review) is not bool:
+            raise ValueError("preserve_review must be a boolean")
         selected = _item_versions(payload)
         raw_items = payload["items"]
         audit = {
@@ -641,6 +644,7 @@ def _create_application(
             ],
             geometry_crs=str(payload["crs"]),
             accept=accept,
+            preserve_review=preserve_review,
             **decision,
             **audit,
         )

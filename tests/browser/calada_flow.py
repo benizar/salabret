@@ -1132,6 +1132,10 @@ def exercise_mask_metadata(browser: webdriver.Chrome) -> None:
         {'Content-Type': 'application/json'},
     )) as response:
         assert response.status == 201
+    with urlopen(Request(
+        items_url + '/bulk-1/accept', b'{"version": 1}', {'Content-Type': 'application/json'},
+    )) as response:
+        assert response.status == 200
     by_id('edit').click()
     browser.refresh()
     wait.until(lambda _: by_id('edit').is_enabled())
@@ -1156,6 +1160,7 @@ def exercise_mask_metadata(browser: webdriver.Chrome) -> None:
     other, = browser.find_elements(By.CSS_SELECTOR, '#map path.review-mask:not(.review-mask-active)')
     ActionChains(browser).key_down(Keys.CONTROL).click(other).key_up(Keys.CONTROL).perform()
     begin_multi()
+    assert by_id('save-group-geometry').is_displayed() and not by_id('save-group-geometry').is_enabled()
     bulk_paths()[0].click()
     wait.until(lambda _: by_id('geometry-handles').is_enabled())
     assert browser.find_element(By.CSS_SELECTOR, '.geometry-handle-center').is_displayed()
@@ -1196,17 +1201,28 @@ def exercise_mask_metadata(browser: webdriver.Chrome) -> None:
     by_id('undo-geometry').click()
     assert sorted(path.get_dom_attribute('d') for path in bulk_paths()) == before
     shape_buttons()['rectangle'].click()
-    wait.until(lambda _: by_id('review-save').text == 'Desa l’esborrany' and by_id('review-save').is_enabled())
-    by_id('review-save').click()
-    wait.until(lambda _: 'capes SIG pendents' in by_id('review-save-status').text)
+    wait.until(lambda _: by_id('save-group-geometry').is_enabled())
+    assert by_id('review-save').text == 'Desa l’esborrany'
+    by_id('multi-select').click()
+    by_id('save-group-geometry').click()
+    wait.until(lambda _: 'Geometries desades' in by_id('geometry-feedback').text)
+    assert 'capes SIG pendents' in by_id('review-save-status').text
     with urlopen(items_url) as response:
-        changed = [item for item in json.load(response)['features'] if item['id'].startswith('bulk-')]
-    assert len(changed) == 2 and all(item['properties']['_review_version'] == 2 for item in changed)
-    assert all(item['properties']['_review_state'] == 'pending' for item in changed)
-    by_id('review-save').click()
-    wait.until(lambda _: by_id('review-save-status').text == 'Tot desat')
+        changed = {item['id']: item['properties'] for item in json.load(response)['features']
+                   if item['id'].startswith('bulk-')}
+    assert all(properties['_review_geometry_edited'] for properties in changed.values())
+    assert (changed['bulk-0']['_review_version'], changed['bulk-0']['_review_state']) == (2, 'pending')
+    assert (changed['bulk-1']['_review_version'], changed['bulk-1']['_review_state']) == (3, 'reviewed')
     bulk_paths()[0].click()
     wait.until(lambda _: by_id('geometry-handles').is_enabled())
+    assert not by_id('save-group-geometry').is_displayed()
+    saved_path = active_path()
+    browser.find_element(By.CSS_SELECTOR, '.geometry-handle-center').send_keys(Keys.ARROW_RIGHT)
+    wait.until(lambda _: active_path() != saved_path and by_id('undo-geometry').is_enabled())
+    by_id('restore-geometry').click()
+    assert active_path() == saved_path
+    by_id('review-save').click()
+    wait.until(lambda _: by_id('review-save-status').text == 'Tot desat')
     print('OK: edició múltiple, marge, desfer, desament i sincronització')
 
 

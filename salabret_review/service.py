@@ -605,6 +605,7 @@ class ReviewService:
         *,
         geometry_crs: str,
         accept: bool = False,
+        preserve_review: bool = False,
         review_action: str | None = None,
         reason: str | None = None,
         category: str | None = None,
@@ -612,7 +613,7 @@ class ReviewService:
         tools_by_item: dict[str, tuple[str, ...]] | None = None,
         operator: str | None = None,
     ) -> list[ReviewItem]:
-        """Replace geometries and optionally record a decision in one transaction."""
+        """Replace geometries, optionally keeping or recording the review decision."""
         if not edits:
             raise ValueError("At least one geometry edit is required")
         item_ids = [item_id for item_id, _, _ in edits]
@@ -624,6 +625,8 @@ class ReviewService:
         if collection.purpose == "proposal_triage":
             raise ValueError("Proposal triage geometries are immutable")
         review_action = review_action or ("accept" if accept else None)
+        if preserve_review and review_action:
+            raise ValueError("Cannot preserve the review state and record a new decision.")
         event, decision, details = _review_fields(
             review_action or "restore", reason, category, note,
         )
@@ -636,7 +639,7 @@ class ReviewService:
             current = current_by_id.get(item_id)
             if current is None:
                 current = self.repository.get_item(collection_id, item_id)
-            changes = dict(decision)
+            changes = {} if preserve_review else dict(decision)
             properties = _decision_properties(current, details) if review_action else dict(current.properties)
             payload = {**geometry_audit_payload((tools_by_item or {}).get(item_id, ()), operator), **details}
             action = event
