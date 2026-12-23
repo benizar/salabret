@@ -82,7 +82,9 @@ A **Autoformes**, les envolupants es calculen a partir de la captura activa. La
 convexa ompli els entrants del contorn; la còncava en pot conservar. El
 resultat es pot simplificar amb el mateix lliscador.
 **Transformacions** conté les simetries i els tiradors de **Reescala** i
-**Gira**. Prem **Vèrtexs** per mostrar o ocultar els punts editables.
+**Gira**. Prem **Vèrtexs** per mostrar o ocultar els punts editables. Si edites
+una sola captura, el tirador central també és visible en este mode i permet
+moure la figura sencera.
 En crear o editar, **Desfés el canvi** (`Ctrl+Z`, `⌘Z` al Mac) recupera
 la previsualització anterior. **Torna a la forma original** (`Ctrl+Maj+Z`,
 `⌘⇧Z` al Mac) restaura directament el contorn de partida. Fora de l’edició,
@@ -92,8 +94,10 @@ punts, línies o contorns. **Cancel·la** (Esc) tanca l’edició sense desar.
 En revisió individual, quan edites una captura existent, **Desa i accepta**
 registra la geometria i l’acceptació en un sol canvi, que també es pot desfer
 en un pas.
-**Edita** és un interruptor: després de **Desa** o **Desa i accepta**, continua
-actiu i pots clicar una altra captura, usar **Anterior/Següent** o anar a un ID.
+**Desa i accepta** passa directament a editar la captura següent del filtre
+actiu, també després de crear una captura o d’acceptar les peces d’un tall.
+Si no hi ha cap altra captura al filtre, no avança. Amb **Desa**, **Edita**
+continua actiu en la mateixa captura i pots usar **Anterior/Següent** o anar a un ID.
 Desa o restaura el contorn provisional abans de canviar de captura. Torna a
 prémer **Edita** per acabar. Les capes `masks` i `proposal_masks` de l’eixida
 conserven les geometries del model; `review_items` i `review_history` del
