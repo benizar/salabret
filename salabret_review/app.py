@@ -504,8 +504,8 @@ def _create_application(
         distance = None
         if operation in {"buffer", "auto_edit"}:
             pixels = payload.get("pixels", 1) if operation == "auto_edit" else payload.get("pixels")
-            if operation == "auto_edit" and (type(pixels) is not int or not 0 <= pixels <= 1000):
-                raise ValueError("Indica un marge de 0 a 1.000 píxels per al pilot automàtic.")
+            if operation == "auto_edit" and (type(pixels) is not int or not -1000 <= pixels <= 1000):
+                raise ValueError("Indica un marge entre −1.000 i 1.000 píxels per al pilot automàtic.")
             if operation == "buffer" and (type(pixels) is not int or not 1 <= abs(pixels) <= 1000):
                 raise ValueError("Indica entre 1 i 1.000 píxels per ampliar o reduir el contorn.")
             if pixels:

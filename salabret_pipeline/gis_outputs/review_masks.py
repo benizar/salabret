@@ -243,8 +243,13 @@ def _normalized_review_masks(
             for item in sources
             if item.consensus_id in consensus_by_id
         ]
+        seam_links = deduplicated.properties.get("chip_seam_links", [])
+        seam_proposal_ids = {
+            link["proposal_detection_id"] for link in seam_links
+            if link.get("method") == "suppressed_native_continuation"
+        }
         source_detection_ids = sorted(
-            {
+            seam_proposal_ids | {
                 detection_id
                 for consensus in source_consensuses
                 for detection_id in consensus.detection_ids
@@ -331,10 +336,9 @@ def _normalized_review_masks(
             for item in validation_detections
         )
         source_mask_ids = list(deduplicated.member_ids)
-        seam_links = deduplicated.properties.get("chip_seam_links", [])
-        seam_joins = sum(link.get("method") != "clipped_duplicate" for link in seam_links)
+        seam_joins = sum(link.get("method") == "complementary" for link in seam_links)
         normalization_method = "deduplicated_representative_explode"
-        if seam_joins:
+        if seam_joins or seam_proposal_ids:
             normalization_method = "chip_seam_union"
         elif seam_links:
             normalization_method = "chip_edge_duplicate"
@@ -444,6 +448,10 @@ def _normalized_review_masks(
                     ),
                     "source_chip_refs": sorted(
                         {f"{item.sample_id}:{item.chip_id}" for item in sources}
+                        | {
+                            f"{item.sample_id}:{item.chip_id}" for item in source_detections
+                            if item.detection_id in seam_proposal_ids
+                        }
                     ),
                     "consensus_ids": sorted(
                         {item.consensus_id for item in sources}

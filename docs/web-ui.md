@@ -66,7 +66,7 @@ conservant les parts i els forats. Comença al nombre real de vèrtexs i, quan
 tries una forma, mostra el recompte de la plantilla sense perdre el contorn
 de referència que pots tornar a simplificar amb el lliscador. En revisió
 individual, el mateix grup conté l’eina **Parteix la captura**.
-En **Formes**, cada icona de les **Formes predefinides** previsualitza la seua
+En **Autoformes**, cada icona de les **Formes predefinides** previsualitza la seua
 plantilla i **Forma màgica** tria la que millor encaixa. **Rectangle** usa el
 rectangle orientat més menut que cobreix tot el contorn. La **Forma en L**
 s’adapta als dos eixos del contorn; l’**Angle** manté els dos braços iguals.
@@ -77,15 +77,17 @@ del rectangle envolvent, les plantilles mantenen l’àrea.
 plantilles al contorn. Compara el solapament i la distància de Hausdorff
 normalitzada, i previsualitza la forma més pròxima en la seua orientació.
 El resultat es pot restaurar o desar com qualsevol altra edició.
-A **Formes**, les envolupants es calculen a partir de la captura activa. La
+A **Autoformes**, les envolupants es calculen a partir de la captura activa. La
 convexa ompli els entrants del contorn; la còncava en pot conservar. El
 resultat es pot simplificar amb el mateix lliscador.
 **Transformacions** conté les simetries i els tiradors de **Reescala** i
 **Gira**. Prem **Vèrtexs** per mostrar o ocultar els punts editables.
-En una fila pròpia, **Torna a la màscara original** (`Ctrl+Z`, `⌘Z` al Mac) restaura el contorn
-que tenia la captura abans dels canvis provisionals.
+En crear o editar, **Desfés el canvi** (`Ctrl+Z`, `⌘Z` al Mac) recupera
+la previsualització anterior. **Torna a la forma original**, amb la doble
+fletxa, restaura directament el contorn de partida. Fora de l’edició,
+`Ctrl+Z` desfà l’última acció desada.
 Es poden arrossegar els vèrtexs sense ajust automàtic a altres
-punts, línies o contorns. **Cancel·la** (Esc) recupera el contorn anterior.
+punts, línies o contorns. **Cancel·la** (Esc) tanca l’edició sense desar.
 En revisió individual, quan edites una captura existent, **Desa i accepta**
 registra la geometria i l’acceptació en un sol canvi, que també es pot desfer
 en un pas.
@@ -96,14 +98,15 @@ prémer **Edita** per acabar. Les capes `masks` i `proposal_masks` de l’eixida
 conserven les geometries del model; `review_items` i `review_history` del
 GeoPackage guarden l’estat de Revisió i les versions anteriors.
 
-El robot a l’esquerra de **Formes** activa el **Pilot automàtic d’edició**.
+El robot a la primera fila d’**Autoformes** activa el **Pilot automàtic d’edició**.
 Mentre **Edita** està actiu, el pilot recorda l’última forma triada, siga
 **Forma màgica**, una plantilla o una envolupant. Si encara no n’has triat
 cap, usa **Forma màgica**. Quan selecciones una captura pendent sense editar,
-el pilot previsualitza eixa forma amb el **Marge del pilot**, ajustable en
-una fila separada (per defecte **1 píxel** d’ortofoto). Amb **0** o si l’eixida
-no registra la mida del píxel, aplica només la forma. Pots ajustar, restaurar,
-desar o acceptar cada proposta.
+el pilot previsualitza eixa forma amb el marge que hi ha al costat del robot
+(per defecte **+1 píxel** d’ortofoto). Un marge positiu amplia el contorn; un
+marge negatiu el redueix. Amb **0** o si l’eixida no registra la mida del
+píxel, aplica només la forma. Pots ajustar, restaurar, desar o acceptar cada
+proposta.
 
 En posar el punter sobre un control d’edició o enfocar-lo amb el teclat,
 es mostra una ajuda breu. En mode fosc, el blau del logo marca la pestanya
@@ -139,14 +142,15 @@ Les icones i **Forma màgica** es basen en el mateix catàleg.
 `automatic: false` deixa la plantilla disponible per a crides explícites a
 l’API i l’exclou dels botons i de la selecció automàtica.
 
-**Crea nova** posa un hexàgon provisional al centre del mapa, d’un quart
-de l’altura visible quan hi ha prou amplada. El panell **Accions** utilitza
-les mateixes eines de geometria, inclosa **Forma màgica**.
+**Crea nova** posa un rectangle horitzontal provisional al centre del mapa:
+un quart de l’amplada visible i un dècim de l’altura, amb el costat curt
+limitat en vistes estretes. Pots triar una plantilla a **Autoformes**.
+**Forma màgica** està disponible quan edites una captura existent.
 Amb els tiradors pots arrossegar el centre o usar les
 fletxes per moure la captura un píxel de pantalla per pulsació. Arrossega una
 cantonada per canviar-ne la mida. Fes doble clic al
 centre o prem **Gira** en **Transformacions** per girar-la des d’una cantonada. **Vèrtexs** torna
-a l’edició punt per punt; **Dibuixa a mà** permet triar un altre contorn inicial.
+a l’edició punt per punt; **Dibuixa a mà** permet substituir el rectangle per un contorn propi.
 La captura provisional només passa al GeoPackage si la deses.
 
 **Repesca a la vora del ROI.** Al final de l’eixida, Salabret revisa les
@@ -167,6 +171,14 @@ ja tancades no es reescriuen.
 
 La configuració és `pipeline.segmentation.roi_retry`: `enabled` (`true` per
 defecte), `edge_margin_px` (1 píxel natiu) i `minimum_fragment_coverage` (`0.8`).
+
+**Continuacions entre xips.** Amb `pipeline.consolidation.chip_seams` actiu,
+una màscara nativa suprimida pel filtre de duplicats pot completar una captura
+del mateix model i classe dins de la mateixa finestra d’inferència. Les dues han de ser talls
+complementaris, coincidir dins del solapament dels xips i ser l’única parella
+possible. Salabret uneix només els contorns ja inferits i registra els dos
+xips i la proposta suprimida com a fonts. No demana cap ortofoto ni inferència
+addicional.
 
 En triar un model en el filtre de Revisió, **Omet les pendents d’aquest model**
 descarta en bloc les màscares pendents atribuïdes només a eixe model i manté

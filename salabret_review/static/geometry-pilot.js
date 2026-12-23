@@ -1,5 +1,5 @@
 /** Suggest one provisional shape per pending capture while the pilot is on. */
-export function geometryPilot({margin, toggle, pixels}, {preview, update}) {
+export function geometryPilot({controls, toggle, pixels}, {preview, update}) {
   const defaultShape = {operation: "auto_shape", label: "Forma màgica"};
   let shape = defaultShape;
   let enabled = false;
@@ -25,7 +25,7 @@ export function geometryPilot({margin, toggle, pixels}, {preview, update}) {
         shape = defaultShape;
         attemptedId = undefined;
       }
-      toggle.hidden = margin.hidden = !state.editing;
+      controls.hidden = !state.editing;
       toggle.disabled = state.busy;
       toggle.setAttribute("aria-pressed", String(enabled));
       pixels.disabled = state.busy || !state.pixelSize;

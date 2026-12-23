@@ -1,14 +1,13 @@
-/** Place a regular hexagon over the visible map, without saving any geometry. */
-export function hexagonInView(L, map) {
+/** Center a horizontal rectangle sized to the visible map. */
+export function rectangleInView(L, map) {
   const {x: width, y: height} = map.getSize();
   const center = L.point(width / 2, height / 2);
-  const radius = Math.min(height / 8, width / 4);
-  return Array.from({length: 6}, (_, i) => {
-    const angle = i * Math.PI / 3;
-    return map.containerPointToLatLng(L.point(
-      center.x + radius * Math.sin(angle), center.y - radius * Math.cos(angle),
-    ));
-  });
+  const halfWidth = width / 8;
+  const halfHeight = Math.min(height, width) / 20;
+  return [
+    [-halfWidth, -halfHeight], [halfWidth, -halfHeight],
+    [halfWidth, halfHeight], [-halfWidth, halfHeight],
+  ].map(offset => map.containerPointToLatLng(center.add(L.point(offset))));
 }
 
 /** Project once per gesture so every drag is measured from the original contour. */

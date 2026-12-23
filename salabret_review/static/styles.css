@@ -413,10 +413,7 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .geometry-cut-source {display:none;}
 #map.geometry-cutting, #map.geometry-cutting .leaflet-interactive {cursor:crosshair;}
 .geometry-range {display:grid;grid-template-columns:minmax(0,1fr) 4rem;gap:.45rem;align-items:center;}
-#geometry-pilot-margin:not([hidden]) {display:flex;align-items:center;gap:.45rem;flex-wrap:wrap;margin:0 0 .55rem;}
 #geometry-pilot-pixels {width:4rem;}
-.geometry-shape-layout {display:flex;align-items:flex-start;gap:.45rem;}
-.geometry-shape-options {flex:1;min-width:0;}
 .workspace-actions .geometry-range input[type=range] {width:100%;margin:0;padding:0;accent-color:var(--accent);}
 #geometry-tools button:not([hidden]) {display:inline-flex;align-items:center;gap:.3rem;}
 #reshape-tools button:not([hidden]) {justify-content:center;}
@@ -424,7 +421,8 @@ dd { margin: 0; overflow-wrap: anywhere; }
 #shape-catalog-status:empty {display:none;}
 #geometry-feedback:not(:empty) {display:block;margin:.45rem 0;color:var(--muted);}
 #geometry-tools .action-buttons-inline {margin-top:.65rem;}
-#geometry-tools .geometry-shape-options > .action-buttons-inline:first-child {margin-top:0;}
+#geometry-tools #geometry-pilot-controls {align-items:center;margin-top:0;}
+#geometry-tools #geometry-pilot-controls[hidden] {display:none;}
 .workspace-actions .action-accept {background:var(--accepted);color:#fff;border-color:var(--accepted);}
 #edit[aria-expanded=true] {outline:2px solid var(--desk-active-line);outline-offset:-2px;}
 #omit-model:not([hidden]) { display: block; min-width: 0; white-space: normal; margin-bottom: .6rem; }

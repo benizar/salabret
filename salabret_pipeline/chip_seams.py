@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import hashlib
-from collections import Counter
+from collections import Counter, defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any
@@ -12,9 +12,9 @@ from shapely import STRtree
 from shapely.geometry.base import BaseGeometry
 from shapely.ops import unary_union
 
-from salabret_masks import DeduplicatedMask
+from salabret_masks import DeduplicatedMask, LineageEntry
 
-from .types import PreparedSample
+from .types import Detection, PreparedSample
 
 
 @dataclass(frozen=True)
@@ -147,8 +147,9 @@ def stitch_chip_seams(
     pixel_area: float,
     minimum_overlap_iou: float,
     minimum_visible_iou: float = 0.75,
+    detections: Sequence[Detection] = (),
 ) -> list[DeduplicatedMask]:
-    """Join complementary cuts and retain near-contained cuts as source evidence."""
+    """Reconcile chip seams and recover unambiguous suppressed native continuations."""
     crops = {
         (sample.sample_id, chip.chip_id): chip.geometry
         for sample in samples for chip in sample.chips
@@ -157,10 +158,87 @@ def stitch_chip_seams(
     stitched = _join_complements(
         masks, candidates, edge_margin, pixel_area, minimum_overlap_iou,
     )
-    return _absorb_clipped_duplicates(
+    reconciled = _absorb_clipped_duplicates(
         stitched, _candidate_masks(stitched, crops, labels_by_consensus),
         edge_margin, minimum_visible_iou,
     )
+    if not detections:
+        return reconciled
+    extended = _extend_suppressed_contours(
+        _candidate_masks(reconciled, crops, labels_by_consensus), crops, detections,
+        edge_margin, pixel_area, minimum_overlap_iou,
+    )
+    return [extended.get(mask.mask_id, mask) for mask in reconciled]
+
+
+def _extend_suppressed_contours(
+    candidates: list[tuple[DeduplicatedMask, _SeamMask]],
+    crops: Mapping[tuple[str, str], BaseGeometry],
+    detections: Sequence[Detection],
+    margin: float,
+    pixel_area: float,
+    minimum_overlap_iou: float,
+) -> dict[str, DeduplicatedMask]:
+    # A contour joined across chips no longer describes what one chip saw.
+    anchors = [
+        (mask, seam) for mask, seam in candidates
+        if not mask.properties.get("chip_seam_links")
+    ]
+    tree = STRtree([seam.geometry for _, seam in anchors])
+    matches: dict[int, list[tuple[Detection, BaseGeometry, float]]] = defaultdict(list)
+    alternatives: Counter[str] = Counter()
+    for detection in detections:
+        geometry = detection.native_geometry
+        if detection.appearance.get("nms_kept") is not False or geometry is None:
+            continue
+        crop = crops.get((detection.sample_id, detection.chip_id))
+        if crop is None or geometry.geom_type != "Polygon" or not geometry.is_valid:
+            continue
+        fragment = _SeamMask(
+            detection.sample_id, detection.chip_id, detection.model,
+            f"{detection.model}_native", detection.label, crop, geometry,
+        )
+        for index in tree.query(geometry, predicate="intersects"):
+            mask, anchor = anchors[index]
+            if (fragment.sample, fragment.chip) in _chip_refs(mask):
+                continue
+            score = _seam_iou(anchor, fragment, margin, pixel_area)
+            if score >= minimum_overlap_iou:
+                matches[int(index)].append((detection, geometry, score))
+                alternatives[detection.detection_id] += 1
+
+    extended = {}
+    for index, continuations in matches.items():
+        if len(continuations) != 1:
+            continue
+        detection, geometry, score = continuations[0]
+        if alternatives[detection.detection_id] != 1:
+            continue
+        mask, anchor = anchors[index]
+        link = {
+            "method": "suppressed_native_continuation",
+            "mask_ids": [mask.representative.record_id],
+            "chip_ids": [anchor.chip, detection.chip_id],
+            "proposal_detection_id": detection.detection_id,
+            "shared_chip_iou": round(score, 6),
+        }
+        source = LineageEntry(
+            record_id=detection.detection_id,
+            source="project-native-proposal",
+            source_feature_id=detection.detection_id,
+            seed_id=detection.sample_id,
+            properties={"sample_id": detection.sample_id, "chip_id": detection.chip_id},
+        )
+        extended[mask.mask_id] = replace(
+            mask,
+            representative=replace(
+                mask.representative,
+                geometry=mask.geometry.union(geometry),
+                properties={**mask.properties, "chip_seam_links": [link]},
+            ),
+            lineage=(*mask.lineage, source),
+        )
+    return extended
 
 
 def _join_complements(

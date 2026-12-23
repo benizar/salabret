@@ -178,13 +178,16 @@ def test_shape_rotation_symmetry_and_pixel_buffer_are_previews(client: TestClien
     assert preview(polygon, "buffer", pixels=2).area == pytest.approx(45)
     assert preview(polygon, "auto_edit", pixels=0).area == pytest.approx(polygon.area)
     assert preview(polygon, "auto_edit", pixels=2).area == pytest.approx(45)
+    assert preview(polygon, "auto_edit", pixels=-2).area == pytest.approx(21)
     angle = preview(polygon, "l_angle")
     pilot_angle = preview(polygon, "auto_edit", shape_operation="l_angle", pixels=2)
     assert pilot_angle.symmetric_difference(angle.buffer(0.5, join_style="mitre")).area < 1e-6
+    eroded_angle = preview(polygon, "auto_edit", shape_operation="l_angle", pixels=-2)
+    assert eroded_angle.symmetric_difference(angle.buffer(-0.5, join_style="mitre")).area < 1e-6
     pilot_hull = preview(recessed, "auto_edit", shape_operation="convex_hull", pixels=0)
     assert pilot_hull.symmetric_difference(convex).area < 1e-6
     assert client.post(endpoint, json={
-        "geometry": mapping(transform(to_wgs, polygon)), "operation": "auto_edit", "pixels": -1,
+        "geometry": mapping(transform(to_wgs, polygon)), "operation": "auto_edit", "pixels": -40,
     }).status_code == 422
     assert client.post(endpoint, json={
         "geometry": mapping(transform(to_wgs, polygon)), "operation": "auto_edit", "shape_operation": "split",
@@ -813,7 +816,8 @@ def test_remove_manual_create_export_and_static_ui(client: TestClient) -> None:
     assert '<option value="8">8×</option>' in index.text
     assert 'id="undo"' in index.text
     assert "Control+Z" in index.text
-    assert 'id="restore-geometry"' in index.text and "Torna a la màscara original (Ctrl+Z)" in index.text
+    assert 'id="restore-geometry"' in index.text and "Torna a la forma original" in index.text
+    assert 'id="undo-geometry"' in index.text and "Desfés el canvi (Ctrl+Z)" in index.text
     assert 'id="magic-shape"' in index.text
     assert 'id="busy"' in index.text
     assert 'id="doubt"' in index.text

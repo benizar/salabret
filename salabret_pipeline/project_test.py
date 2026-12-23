@@ -861,6 +861,7 @@ def _execute_project(context: ProjectContext, spec: RunSpec,
                 pixel_area=resolution**2,
                 minimum_overlap_iou=float(seam_config["minimum_overlap_iou"]),
                 minimum_visible_iou=float(seam_config["minimum_visible_iou"]),
+                detections=detections,
             )
             clipped_duplicates = sum(
                 link["method"] == "clipped_duplicate"
@@ -868,6 +869,11 @@ def _execute_project(context: ProjectContext, spec: RunSpec,
                 for link in mask.properties.get("chip_seam_links", [])
             )
             segmenter_metadata["chip_edge_duplicate_count"] = clipped_duplicates
+            segmenter_metadata["chip_suppressed_continuation_count"] = sum(
+                link["method"] == "suppressed_native_continuation"
+                for mask in deduplicated_segmentations
+                for link in mask.properties.get("chip_seam_links", [])
+            )
             segmenter_metadata["chip_seam_join_count"] = (
                 before_stitching - len(deduplicated_segmentations) - clipped_duplicates
             )

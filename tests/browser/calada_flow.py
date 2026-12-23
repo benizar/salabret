@@ -677,6 +677,7 @@ def exercise_mask_metadata(browser: webdriver.Chrome) -> None:
     assert by_id('geometry-handles').value_of_css_property('background-color') != active_colour
     assert magic.value_of_css_property('background-color') == by_id('accept-geometry').value_of_css_property('background-color')
     assert magic.value_of_css_property('background-color') != active_colour
+    browser.execute_script("arguments[0].scrollIntoView({block: 'center'})", magic)
     ActionChains(browser).move_to_element(magic).perform()
     wait.until(lambda _: 'girs i simetries' in by_id('action-tooltip').text)
     magic.send_keys(Keys.TAB)
@@ -697,11 +698,19 @@ def exercise_mask_metadata(browser: webdriver.Chrome) -> None:
     wait.until(lambda _: by_id('geometry-feedback').text.startswith('Envolupant còncava'))
     by_id('reshape-tools').find_element(By.CSS_SELECTOR, '[data-hull="convex_hull"]').click()
     wait.until(lambda _: by_id('geometry-feedback').text.startswith('Envolupant convexa'))
+    active_path = lambda: browser.find_element(By.CSS_SELECTOR, '#map path.review-mask-active').get_dom_attribute('d')
+    before_mirror = active_path()
     by_id('mirror-geometry').click()
     wait.until(lambda _: 'previsualització sense desar' in by_id('geometry-feedback').text)
+    by_id('undo-geometry').send_keys(Keys.CONTROL, 'z')
+    assert active_path() == before_mirror
+    assert 'Últim canvi desfet' in by_id('geometry-feedback').text
     browser.execute_script("arguments[0].scrollIntoView({block: 'center'})", by_id('restore-geometry'))
-    assert by_id('restore-geometry').get_attribute('title') == 'Torna a la màscara original (Ctrl+Z)'
-    by_id('restore-geometry').send_keys(Keys.CONTROL, 'z')
+    restore = by_id('restore-geometry')
+    assert restore.text == 'Torna a la forma original'
+    assert restore.get_attribute('title') == 'Torna a la forma original'
+    assert restore.find_element(By.CSS_SELECTOR, 'use').get_dom_attribute('href').endswith('#restore-shape')
+    restore.click()
     assert 'Contorn inicial restaurat' in by_id('geometry-feedback').text
     assert by_id('vertex-slider').get_property('value') == '7'
     by_id('cancel-geometry').click()
@@ -712,8 +721,10 @@ def exercise_mask_metadata(browser: webdriver.Chrome) -> None:
     wait.until(lambda _: by_id('vertex-range').text)
     assert by_id('vertex-slider').get_property('value') == '7'
     robot = by_id('geometry-pilot')
+    assert by_id('reshape-tools').find_element(By.TAG_NAME, 'legend').text == 'Autoformes'
     assert not robot.text and robot.get_attribute('aria-label') == 'Pilot automàtic d’edició'
     assert robot.find_element(By.CSS_SELECTOR, 'use').get_dom_attribute('href').endswith('#robot')
+    browser.execute_script("arguments[0].scrollIntoView({block: 'center'})", robot)
     ActionChains(browser).move_to_element(robot).perform()
     wait.until(lambda _: 'Forma màgica. Aplica la forma i el marge' in by_id('action-tooltip').text)
     robot.click()
@@ -730,16 +741,16 @@ def exercise_mask_metadata(browser: webdriver.Chrome) -> None:
     browser.execute_script("arguments[0].scrollIntoView({block: 'center'})", angle)
     angle.click()
     wait.until(lambda _: '6 vèrtexs · previsualització' in by_id('geometry-feedback').text)
-    by_id('restore-geometry').send_keys(Keys.CONTROL, 'z')
+    by_id('undo-geometry').send_keys(Keys.CONTROL, 'z')
     margin = by_id('geometry-pilot-pixels')
     margin.send_keys(Keys.CONTROL, 'a')
-    margin.send_keys('2', Keys.TAB)
+    margin.send_keys('-2', Keys.TAB)
     by_id('work-tab').click()
     by_id('goto-input').clear()
     by_id('goto-input').send_keys('pilot-target', Keys.ENTER)
     wait.until(lambda _: by_id('current-id').text == 'pilot-target' and by_id('actions-tab').is_enabled())
     by_id('actions-tab').click()
-    wait.until(lambda _: 'Angle (braços iguals) + 2 px' in by_id('geometry-feedback').text)
+    wait.until(lambda _: 'Angle (braços iguals) − 2 px' in by_id('geometry-feedback').text)
     assert robot.get_attribute('aria-pressed') == 'true'
     with urlopen(f'{project_url}/api/workspaces/{workspace}/collections/masks/items/pilot-target') as response:
         assert json.load(response)['properties']['_review_state'] == 'pending'
@@ -794,7 +805,11 @@ def exercise_mask_metadata(browser: webdriver.Chrome) -> None:
     by_id('split-geometry').click()
     for parts, selector, fraction in (
         (2, 'path.review-mask-active', 0.32), (3, 'path.geometry-cut-selected', 0.55),
+        (3, 'path.geometry-cut-selected', 0.55),
     ):
+        if parts == 3 and len(browser.find_elements(By.CSS_SELECTOR, '#map path.geometry-cut-part')) == 3:
+            by_id('undo-geometry').send_keys(Keys.CONTROL, 'z')
+            wait.until(lambda _: len(browser.find_elements(By.CSS_SELECTOR, '#map path.geometry-cut-part')) == 2)
         vertices = browser.execute_script("""
             const map = document.getElementById('map').getBoundingClientRect();
             const part = document.querySelector('#map ' + arguments[0]).getBoundingClientRect();
@@ -889,7 +904,12 @@ def exercise_mask_metadata(browser: webdriver.Chrome) -> None:
     by_id('draw').click()
     draft = lambda: browser.find_element(By.CSS_SELECTOR, '#map path.review-draft')
     assert by_id('geometry-title').text == 'Crea una captura'
-    assert abs(draft().size['height'] - by_id('map').size['height'] / 4) <= 3
+    assert not by_id('magic-shape').is_displayed()
+    assert not by_id('geometry-pilot-controls').is_displayed()
+    map_size = by_id('map').size
+    assert abs(draft().size['width'] - map_size['width'] / 4) <= 3
+    assert abs(draft().size['height'] - min(map_size['height'], map_size['width']) / 10) <= 3
+    initial_path = draft().get_dom_attribute('d')
     corner = lambda: browser.find_element(By.CSS_SELECTOR, '.geometry-handle-ne')
     original_height = draft().size['height']
     ActionChains(browser).drag_and_drop_by_offset(corner(), 25, -25).perform()
@@ -923,22 +943,25 @@ def exercise_mask_metadata(browser: webdriver.Chrome) -> None:
         ActionChains(browser).move_to_element_with_offset(by_id('map'), x, y).click().perform()
     wait.until(lambda _: by_id('geometry-freehand').text == 'Dibuixa a mà')
     assert draft().is_displayed() and by_id('vertex-slider').get_attribute('max') == '3'
+    by_id('undo-geometry').send_keys(Keys.CONTROL, 'z')
+    assert by_id('vertex-slider').get_attribute('max') == '4'
+    browser.execute_script("arguments[0].scrollIntoView({block: 'center'})", by_id('restore-geometry'))
+    by_id('restore-geometry').click()
+    assert draft().get_dom_attribute('d') == initial_path
     by_id('cancel-geometry').click()
     assert not browser.find_elements(By.CSS_SELECTOR, '#map path.review-draft')
     items_url = f'{project_url}/api/workspaces/{workspace}/collections/masks/items'
     with urlopen(items_url) as response:
         assert len(json.load(response)['features']) == len(masks)
     by_id('draw').click()
-    wait.until(lambda _: by_id('magic-shape').is_enabled())
-    by_id('magic-shape').click()
-    wait.until(lambda _: 'Hexàgon · 6 vèrtexs' in by_id('geometry-feedback').text)
+    wait.until(lambda _: by_id('vertex-range').text)
     by_id('accept-geometry').click()
     wait.until(lambda _: not by_id('geometry-action').is_displayed())
     with urlopen(items_url) as response:
         manual, = (item for item in json.load(response)['features']
                    if item['properties']['_review_manually_created'])
     assert manual['properties']['_review_state'] == 'reviewed'
-    assert len(manual['geometry']['coordinates'][0]) == 7
+    assert len(manual['geometry']['coordinates'][0]) == 5
 
 
 def exercise_portable_calada(browser: webdriver.Chrome) -> None:

@@ -4,6 +4,7 @@ export function geometryCut(L, map, color, {preview, isBusy, working, changed, f
   let source;
   let vertices = [];
   let cuts = [];
+  let parts = [];
   let selected = 0;
   let drawing = false;
 
@@ -44,6 +45,19 @@ export function geometryCut(L, map, color, {preview, isBusy, working, changed, f
     markers.remove().clearLayers();
   }
 
+  function showParts() {
+    pieces.clearLayers();
+    source?.getElement()?.classList.toggle("geometry-cut-source", parts.length > 0);
+    if (!parts.length) {
+      pieces.remove();
+      return;
+    }
+    pieces.addData(parts.map((geometry, index) => ({
+      type: "Feature", geometry, properties: {index},
+    }))).addTo(map);
+    highlightSelected();
+  }
+
   async function finish(event) {
     event.preventDefault();
     if (isBusy() || vertices.length < 2) return;
@@ -51,13 +65,9 @@ export function geometryCut(L, map, color, {preview, isBusy, working, changed, f
     const nextCuts = [...cuts, {part: selected, line}];
     working(true);
     try {
-      const {parts} = await preview(source.toGeoJSON(false).geometry, nextCuts);
+      ({parts} = await preview(source.toGeoJSON(false).geometry, nextCuts));
       cuts = nextCuts;
-      source.getElement()?.classList.add("geometry-cut-source");
-      pieces.clearLayers().addData(parts.map((geometry, index) => ({
-        type: "Feature", geometry, properties: {index},
-      }))).addTo(map);
-      highlightSelected();
+      showParts();
       applied(source);
       feedback(`${parts.length} captures · previsualització sense desar`);
     } catch (error) {
@@ -95,6 +105,7 @@ export function geometryCut(L, map, color, {preview, isBusy, working, changed, f
     get drawing() { return drawing; },
     get pending() { return vertices.length > 0; },
     get cuts() { return cuts; },
+    snapshot() { return {cuts, parts, selected}; },
     get selectedBounds() {
       return pieces.getLayers().find(layer => layer.feature.properties.index === selected)?.getBounds();
     },
@@ -105,6 +116,20 @@ export function geometryCut(L, map, color, {preview, isBusy, working, changed, f
       container.addEventListener("contextmenu", finish);
     },
     stop,
+    undoVertex() {
+      if (!vertices.length) return false;
+      vertices.pop();
+      markers.removeLayer(markers.getLayers().at(-1));
+      if (vertices.length) guide.setLatLngs(vertices);
+      else clearLine();
+      return true;
+    },
+    restore(layer, snapshot) {
+      clearLine();
+      source = layer;
+      ({cuts, parts, selected} = snapshot);
+      showParts();
+    },
     cancelStep() {
       if (!drawing) return false;
       if (vertices.length) clearLine();
@@ -113,11 +138,10 @@ export function geometryCut(L, map, color, {preview, isBusy, working, changed, f
     },
     clear() {
       stop();
-      source?.getElement()?.classList.remove("geometry-cut-source");
-      source = undefined;
-      cuts = [];
+      cuts = parts = [];
       selected = 0;
-      pieces.remove().clearLayers();
+      showParts();
+      source = undefined;
     },
   };
 }
