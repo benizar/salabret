@@ -616,7 +616,7 @@ def exercise_mask_metadata(browser: webdriver.Chrome) -> None:
         if (!captures || !seeds) return null;
         const fish = captures.querySelector('.map-cluster-fish');
         return {
-            counts: [captures.textContent, seeds.textContent],
+            counts: [captures.textContent.trim(), seeds.textContent.trim()],
             captureLabel: captures.getAttribute('aria-label'),
             fishVisible: Boolean(fish?.getBoundingClientRect().width),
             fishDecorative: fish?.getAttribute('aria-hidden') === 'true',
@@ -626,7 +626,7 @@ def exercise_mask_metadata(browser: webdriver.Chrome) -> None:
     assert clusters == {
         'counts': ['2', '2'], 'captureLabel': '2 captures · Acosta el mapa',
         'fishVisible': True, 'fishDecorative': True, 'seedFish': False,
-    }
+    }, clusters
     assert browser.find_element(By.CSS_SELECTOR, '#map .review-marker-active').is_displayed()
     selected_before_zoom = current_capture()
     selected_url = f'{project_url}/api/workspaces/{workspace}/collections/masks/items/{selected_before_zoom}'
