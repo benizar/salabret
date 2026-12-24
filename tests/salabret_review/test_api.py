@@ -15,7 +15,8 @@ pytest.importorskip("fastapi")
 pytest.importorskip("httpx")
 
 from fastapi.testclient import TestClient
-from shapely.geometry import Polygon, mapping, shape
+from httpx import Response
+from shapely.geometry import Polygon, box, mapping, shape
 
 from salabret_review import create_app
 
@@ -1355,6 +1356,106 @@ def test_export_endpoint_reports_active_topology_overlap(
     )
     assert allowed.status_code == 200
     assert "crs" not in allowed.json()
+
+
+@pytest.mark.parametrize(("policy", "expected"), [
+    ("distributed_independent", [2, 1, 1]),
+    ("double_independent_adjudication", [4, 4, 4]),
+    ("all_reviewers_independent", [4, 4, 4]),
+])
+def test_review_strategies_assign_and_finalize_through_same_api(
+    client: TestClient, policy: str, expected: list[int],
+) -> None:
+    """Only registered, assigned reviewers can decide within the chosen strategy."""
+    collection = "/api/collections/strategies"
+    assert client.post("/api/collections", json={
+        "collection_id": "strategies", "name": "Estratègies", "working_crs": "EPSG:4326",
+    }).status_code == 201
+    assert client.post(f"{collection}/items/import", json={
+        "source_crs": "EPSG:4326",
+        "geojson": {"type": "FeatureCollection", "features": [
+            {"type": "Feature", "id": f"mask-{index}", "properties": {},
+             "geometry": mapping(box(1 + index * .02, 41, 1.01 + index * .02, 41.01))}
+            for index in range(4)
+        ]},
+    }).status_code == 201
+    reviewers = [
+        client.post("/api/reviewers", json={"display_name": name, "enroll": False}).json()
+        for name in ("Ada", "Bernat", "Carla")
+    ]
+    assert client.get(f"{collection}/workflow").json()["policy"] == "single"
+    configuration = {"reviewer_ids": [person["reviewer_id"] for person in reviewers], "policy": policy}
+    started = client.post(f"{collection}/workflow", json=configuration)
+    assert started.status_code == 200, started.text
+    assert started.json()["policy"] == policy
+    assert client.post(f"{collection}/workflow", json=configuration).json() == started.json()
+    headers = [{"X-Reviewer-ID": person["reviewer_id"]} for person in reviewers]
+    queues = [
+        client.get(f"{collection}/review-queue", headers=header).json()["features"]
+        for header in headers
+    ]
+    assert [len(queue) for queue in queues] == expected
+
+    def submit(header: dict[str, str], item_id: str, version: int, decision: str) -> Response:
+        return client.post(f"{collection}/reviews/batch", headers=header, json={
+            "items": [{"item_id": item_id, "assignment_version": version}], "decision": decision,
+        })
+
+    if policy == "double_independent_adjudication":
+        assert [queue[0]["properties"]["_review_assignment_role"] for queue in queues] == [
+            "primary", "primary", "adjudicator",
+        ]
+        assert submit(headers[0], "mask-0", 1, "include").status_code == 200
+        assert client.get(f"{collection}/export.geojson").json()["features"] == []
+        assert submit(headers[1], "mask-0", 1, "uncertain").status_code == 200
+        adjudicator = client.get(f"{collection}/review-queue", headers=headers[2]).json()["features"][0]
+        assert adjudicator["properties"]["_review_assignment_state"] == "assigned"
+        assert submit(headers[2], "mask-0", 2, "include").status_code == 200
+        return
+    if policy == "all_reviewers_independent":
+        assert client.post("/api/collections", json={
+            "collection_id": "other", "name": "Una altra", "working_crs": "EPSG:4326",
+        }).status_code == 201
+        newcomer = client.post("/api/reviewers", json={
+            "display_name": "Dídac", "collection_id": "strategies",
+        }).json()["reviewer_id"]
+        assert client.get("/api/collections/other/workflow").json()["policy"] == "single"
+        for header in headers:
+            assert submit(header, "mask-0", 1, "include").status_code == 200
+        assert submit({"X-Reviewer-ID": newcomer}, "mask-0", 1, "include").status_code == 200
+        assert client.get(f"{collection}/workflow").json()["finalized"] == 1
+        return
+
+    assert [[item["id"] for item in queue] for queue in queues] == [
+        ["mask-0", "mask-1"], ["mask-2"], ["mask-3"],
+    ]
+    assert submit(headers[1], "mask-0", 1, "include").status_code == 404
+    unassigned_batch = client.post(f"{collection}/reviews/batch", headers=headers[0], json={
+        "items": [{"item_id": item_id, "assignment_version": 1} for item_id in ("mask-1", "mask-3")],
+        "decision": "include",
+    })
+    assert unassigned_batch.status_code == 404
+    assert client.get(f"{collection}/workflow").json()["open"] == 4
+    edited = {"crs": "EPSG:4326", "items": [{
+        "item_id": "mask-0", "version": 1, "geometry": mapping(box(1, 41, 1.015, 41.01)),
+    }]}
+    assert client.put(f"{collection}/items/batch/geometry", headers=headers[1], json=edited).status_code == 409
+    proposal = client.put(f"{collection}/items/batch/geometry", headers=headers[0], json=edited)
+    assert proposal.status_code == 200, proposal.text
+    deferred = submit(headers[0], "mask-0", 1, "uncertain")
+    assert deferred.json()["features"][0]["properties"]["_review_workflow_state"] == "doubt"
+    assert client.get(f"{collection}/export.geojson").json()["features"] == []
+    assert submit(headers[0], "mask-0", 1, "include").status_code == 409
+    accepted = submit(headers[0], "mask-0", 2, "include")
+    assert accepted.status_code == 200, accepted.text
+    accepted_props = accepted.json()["features"][0]["properties"]
+    assert accepted_props["_review_geometry_edited"] and accepted_props["_review_version"] == 2
+    assert accepted_props["_review_assignment_state"] == "submitted"
+    summary = client.get(f"{collection}/workflow").json()
+    assert (summary["open"], summary["finalized_by_reviewer"]) == (3, 1)
+    exported, = client.get(f"{collection}/export.geojson").json()["features"]
+    assert exported["properties"]["_review_reviewed_by"] == ["Ada"]
+    assert shape(exported["geometry"]).equals(box(1, 41, 1.015, 41.01))
 
 
 def test_api_assigns_every_item_and_records_geometry_proposals(

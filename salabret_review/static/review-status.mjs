@@ -1,4 +1,5 @@
 import {metadata, propertyValues} from './model-evidence.mjs';
+import {DISTRIBUTED_REVIEW} from './review-strategy.mjs';
 
 const gradeColors = {
   green: "#2e7d32",
@@ -29,7 +30,10 @@ export const gradeColor = (properties, fallback) => (
 );
 export const humanReviewStatus = (properties) => {
   if (properties._review_workflow_policy) {
+    if (properties._review_own_decision === "uncertain") return "doubt";
     if (properties._review_assignment_state === "assigned") return "pending";
+    if (properties._review_workflow_policy === DISTRIBUTED_REVIEW
+      && properties._review_own_decision === "include" && properties._review_geometry_edited) return "edited";
     return {
       include: "accepted",
       remove: "removed",
@@ -45,13 +49,13 @@ export const humanReviewStatus = (properties) => {
 };
 export const humanReviewLabel = (properties) => {
   if (properties._review_workflow_policy) {
+    if (properties._review_own_decision === "uncertain") return "Marcada com a dubte per tu";
     if (properties._review_assignment_state === "assigned") {
       return "Pendent de la teua revisió";
     }
     return {
       include: "Acceptada per tu",
       remove: "Descartada per tu",
-      uncertain: "Marcada com a dubte per tu",
     }[properties._review_own_decision] || "Sense tasca oberta per a tu";
   }
   return ({

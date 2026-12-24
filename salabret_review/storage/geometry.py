@@ -6,6 +6,7 @@ import json
 import sqlite3
 from typing import Any, Sequence
 from ..models import GeometryProposal
+from ..review_workflow import DISTRIBUTED_REVIEW_POLICY
 
 from .base import ItemNotFoundError, ReviewRepositoryError, VersionConflictError, _now
 from .items import ItemStore
@@ -26,6 +27,13 @@ class GeometryStore(ItemStore):
         timestamp = _now()
         proposal_ids: list[str] = []
         with self._connection(write=True) as connection:
+            policy = connection.execute(
+                "SELECT review_policy FROM gr_collections WHERE collection_id = ?",
+                (collection_id,),
+            ).fetchone()
+            if policy is None:
+                raise ItemNotFoundError(f"Collection not found: {collection_id}")
+            distributed = policy["review_policy"] == DISTRIBUTED_REVIEW_POLICY
             reviewer = connection.execute(
                 "SELECT 1 FROM gr_reviewers WHERE reviewer_id = ? AND active = 1",
                 (reviewer_id,),
@@ -37,6 +45,19 @@ class GeometryStore(ItemStore):
                 kind = str(proposal["kind"])
                 source_item_id = proposal.get("source_item_id")
                 base_item_version = proposal.get("base_item_version")
+                if distributed:
+                    if kind != "edit":
+                        raise ReviewRepositoryError("La revisió repartida treballa amb captures existents.")
+                    assignment = connection.execute(
+                        """
+                        SELECT 1 FROM gr_review_assignments
+                        WHERE collection_id = ? AND item_id = ? AND reviewer_id = ?
+                          AND state = 'assigned' AND base_item_version = ?
+                        """,
+                        (collection_id, source_item_id, reviewer_id, base_item_version),
+                    ).fetchone()
+                    if assignment is None:
+                        raise ReviewRepositoryError("Només es poden editar captures assignades i obertes.")
                 if kind == "edit":
                     current = connection.execute(
                         """
@@ -159,6 +180,12 @@ class GeometryStore(ItemStore):
         """Resolve one proposal and enqueue accepted geometry for revalidation."""
         timestamp = _now()
         with self._connection(write=True) as connection:
+            policy = connection.execute(
+                "SELECT review_policy FROM gr_collections WHERE collection_id = ?",
+                (collection_id,),
+            ).fetchone()
+            if policy is not None and policy["review_policy"] == DISTRIBUTED_REVIEW_POLICY:
+                raise ReviewRepositoryError("En la revisió repartida, l’edició es resol amb la decisió de la captura.")
             resolver = connection.execute(
                 """
                 SELECT 1 FROM gr_reviewers AS r

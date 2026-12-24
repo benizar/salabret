@@ -41,10 +41,6 @@ class VersionConflictError(ReviewRepositoryError):
         self.actual = actual
 
 
-MANAGED_REVIEW_POLICY = "double_independent_adjudication"
-ALL_REVIEW_POLICY = "all_reviewers_independent"
-
-
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="microseconds")
 

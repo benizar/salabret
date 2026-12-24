@@ -5,9 +5,22 @@ from __future__ import annotations
 from typing import Any
 from ..models import ReviewAssignment, ReviewItem
 
-from .base import ALL_REVIEW_POLICY, MANAGED_REVIEW_POLICY
+from ..review_workflow import (
+    DISTRIBUTED_REVIEW_POLICY,
+    INDEPENDENT_REVIEW_POLICIES,
+    MANAGED_REVIEW_POLICY,
+    QUEUE_REVIEW_POLICIES,
+)
 from .rounds import RoundStore
 from .geometry import GeometryStore
+
+
+def _independent_state(assignment: ReviewAssignment) -> str:
+    return {
+        "include": "accepted",
+        "remove": "removed",
+        "uncertain": "doubt",
+    }.get(str(assignment.decision), "pending")
 
 
 class ReviewQueues(RoundStore, GeometryStore):
@@ -20,10 +33,7 @@ class ReviewQueues(RoundStore, GeometryStore):
     ) -> list[tuple[ReviewItem, dict[str, Any]]]:
         """Return every item assigned to one reviewer with scoped workflow state."""
         collection = self.get_collection(collection_id)
-        if collection.review_policy not in {
-            MANAGED_REVIEW_POLICY,
-            ALL_REVIEW_POLICY,
-        }:
+        if collection.review_policy not in QUEUE_REVIEW_POLICIES:
             raise ValueError("This collection does not use managed review")
         reviewer = self.get_reviewer(reviewer_id)
         if not reviewer.active:
@@ -47,22 +57,13 @@ class ReviewQueues(RoundStore, GeometryStore):
             if own is None:
                 continue
             item_assignments = by_item[item.item_id]
-            if collection.review_policy == ALL_REVIEW_POLICY:
-                workflow_state = (
-                    "pending"
-                    if own.state == "assigned"
-                    else {
-                        "include": "accepted",
-                        "remove": "removed",
-                        "uncertain": "doubt",
-                    }.get(str(own.decision), "pending")
-                )
+            if collection.review_policy in INDEPENDENT_REVIEW_POLICIES:
                 queue.append(
                     (
                         item,
                         {
-                            "policy": ALL_REVIEW_POLICY,
-                            "state": workflow_state,
+                            "policy": collection.review_policy,
+                            "state": _independent_state(own),
                             "reviewer_id": reviewer.reviewer_id,
                             "reviewer_name": reviewer.display_name,
                             "assignment_id": own.assignment_id,
@@ -143,10 +144,7 @@ class ReviewQueues(RoundStore, GeometryStore):
         """Return aggregate progress for one managed or legacy collection."""
         collection = self.get_collection(collection_id)
         reviewers = self.list_reviewers()
-        if collection.review_policy not in {
-            MANAGED_REVIEW_POLICY,
-            ALL_REVIEW_POLICY,
-        }:
+        if collection.review_policy not in QUEUE_REVIEW_POLICIES:
             return {
                 "policy": collection.review_policy,
                 "reviewers": [
@@ -160,17 +158,19 @@ class ReviewQueues(RoundStore, GeometryStore):
             }
         outcomes = self.list_outcomes(collection_id)
         assignments = self.list_assignments(collection_id)
-        counts_by_reviewer = {}
-        for reviewer in reviewers:
-            states: dict[str, int] = {}
-            for _item, details in self.reviewer_queue(
-                collection_id,
-                reviewer.reviewer_id,
-            ):
-                state = str(details["state"])
+        counts_by_reviewer: dict[str, dict[str, int]] = {}
+        if collection.review_policy == DISTRIBUTED_REVIEW_POLICY:
+            for assignment in assignments:
+                state = _independent_state(assignment)
+                states = counts_by_reviewer.setdefault(assignment.reviewer_id, {})
                 states[state] = states.get(state, 0) + 1
-            counts_by_reviewer[reviewer.reviewer_id] = states
-        if collection.review_policy == ALL_REVIEW_POLICY:
+        else:
+            for reviewer in reviewers:
+                states = counts_by_reviewer.setdefault(reviewer.reviewer_id, {})
+                for _item, details in self.reviewer_queue(collection_id, reviewer.reviewer_id):
+                    state = str(details["state"])
+                    states[state] = states.get(state, 0) + 1
+        if collection.review_policy in INDEPENDENT_REVIEW_POLICIES:
             enrolled_reviewers = [
                 reviewer
                 for reviewer in reviewers
@@ -272,8 +272,12 @@ class ReviewQueues(RoundStore, GeometryStore):
                     assignment.state == "assigned" for assignment in assignments
                 ),
                 "finalized": len(outcomes),
+                "finalized_by_reviewer": (
+                    len(outcomes) if collection.review_policy == DISTRIBUTED_REVIEW_POLICY else 0
+                ),
                 "finalized_by_agreement": sum(
-                    outcome.resolution == "agreement" for outcome in outcomes
+                    collection.review_policy != DISTRIBUTED_REVIEW_POLICY
+                    and outcome.resolution == "agreement" for outcome in outcomes
                 ),
                 "finalized_by_majority": sum(
                     outcome.resolution == "adjudication" for outcome in outcomes

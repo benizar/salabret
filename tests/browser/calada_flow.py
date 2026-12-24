@@ -1387,6 +1387,32 @@ def exercise_portable_calada(browser: webdriver.Chrome) -> None:
     wait.until(lambda _: workspace in (review.get_attribute('href') or ''))
     review.click()
     wait.until(lambda _: '/review?' in browser.current_url)
+    by_id = lambda name: browser.find_element(By.ID, name)
+    wait.until(lambda _: by_id('edit').is_enabled())
+    by_id('reviewer-menu').click()
+    for name in ('Ada', 'Bernat'):
+        by_id('reviewer-open').click()
+        by_id('reviewer-name').send_keys(name)
+        by_id('reviewer-add').click()
+        wait.until(lambda _: not by_id('reviewer-form').is_displayed() and by_id('reviewer').is_enabled())
+    by_id('review-strategy').find_element(By.TAG_NAME, 'summary').click()
+    assert Select(by_id('review-strategy-select')).first_selected_option.text == 'Individual repartida'
+    assert len(Select(by_id('review-strategy-select')).options) == 3
+    for checkbox in by_id('review-strategy-roster').find_elements(By.TAG_NAME, 'input'):
+        checkbox.click()
+    by_id('review-strategy-start').click()
+    wait.until(lambda _: not by_id('review-strategy-form').is_displayed()
+               and by_id('reviewer').is_enabled())
+    assert by_id('current-id').text == 'lot-est'
+    Select(by_id('reviewer')).select_by_visible_text('Ada')
+    wait.until(lambda _: by_id('current-id').text == 'lot-oest' and by_id('reviewer').is_enabled())
+    by_id('reviewer-dialog').find_element(By.CSS_SELECTOR, 'header button').click()
+    by_id('accept').click()
+    wait.until(lambda _: not by_id('accept').is_enabled()
+               and by_id('status-filter').is_enabled())
+    Select(by_id('status-filter')).select_by_visible_text('Acceptades per mi')
+    wait.until(lambda _: by_id('current-id').text == 'lot-oest')
+    print('OK: estratègia triada i lots independents dins del GeoPackage portàtil')
 
 
 if __name__ == '__main__':

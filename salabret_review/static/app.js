@@ -15,6 +15,7 @@ import {geometryPilot} from './geometry-pilot.js';
 import {geometryPresets} from './geometry-presets.js';
 import {captureMarkers} from './capture-markers.js';
 import {captureBadge} from './review-symbols.js';
+import {ALL_REVIEW, DISTRIBUTED_REVIEW, reviewStrategyPicker} from './review-strategy.mjs';
 
 (() => {
   "use strict";
@@ -79,7 +80,6 @@ import {captureBadge} from './review-symbols.js';
   let collections = [];
   let reviewers = [];
   let activeReviewer = null;
-  let workflowSummary = null;
   let geometryProposals = [];
   let ownEditedItemIds = new Set();
   let allItems = [];
@@ -209,6 +209,18 @@ import {captureBadge} from './review-symbols.js';
   const managedReview = () => (
     currentCollection()?.review_policy !== "single"
   );
+  const distributedReview = () => currentCollection()?.review_policy === DISTRIBUTED_REVIEW;
+  const strategyPicker = reviewStrategyPicker((policy, reviewerIds) => {
+    if (busy || !collectionId() || !confirmReviewerChange()) return;
+    return guarded(async () => {
+      await request(workspaceApi(`/collections/${encodeURIComponent(collectionId())}/workflow`), {
+        method: "POST",
+        body: JSON.stringify({policy, reviewer_ids: reviewerIds}),
+      });
+      await loadWorkflowSummary();
+      await loadItems();
+    }, "Repartint les captures…");
+  });
   const reviewerStore = () => window.SalabretSession?.current && location.pathname === '/review' ? sessionStorage : localStorage;
   const reviewerStorageKey = () => `salabret-reviewer:${workspaceId()}${location.pathname === '/review' && window.SalabretSession?.current ? ':' + window.SalabretSession.current.id : ''}`;
   function populateModelFilter(preferredModel = ui["model-filter"].value) {
@@ -324,12 +336,13 @@ import {captureBadge} from './review-symbols.js';
     const ownDecision = properties._review_own_decision;
     const ownContribution = properties.review_contribution_reviewer_id
       === activeReviewer?.reviewer_id;
-    return (status === "pending" && properties._review_assignment_state === "assigned")
+    return (status === "pending" && properties._review_assignment_state === "assigned" && ownDecision !== "uncertain")
       || (status === "accepted" && ownDecision === "include")
       || (status === "removed" && ownDecision === "remove")
       || (status === "doubt" && ownDecision === "uncertain")
       || (status === "edited" && (
         ownEditedItemIds.has(properties._review_item_id)
+        || (distributedReview() && ownDecision === "include" && properties._review_geometry_edited)
         || (ownContribution && properties.review_contribution?.kind === "edit")
       ))
       || (status === "manual" && ownContribution
@@ -702,7 +715,9 @@ import {captureBadge} from './review-symbols.js';
     ui["proposal-section"].hidden = !managedReview()
       || !activeReviewer
       || visibleProposals.length === 0;
-    ui["proposal-mode"].textContent = "Edicions i màscares noves que has proposat durant la teua revisió.";
+    ui["proposal-mode"].textContent = distributedReview()
+      ? "L’última edició desada s’aplicarà quan acceptes la captura."
+      : "Edicions i màscares noves que has proposat durant la teua revisió.";
     const stateLabels = {
       submitted: "Pendent",
       accepted: "Acceptada",
@@ -763,12 +778,13 @@ import {captureBadge} from './review-symbols.js';
 
   async function loadWorkflowSummary() {
     if (!ui['workbench-navigation'].hidden) { window.showReviewCount(workspaceId(), true); window.SalabretFlow.refresh(); }
-    if (!collectionId()) return;
-    workflowSummary = await request(workspaceApi(
+    if (!collectionId()) { strategyPicker.update(null); return; }
+    const workflowSummary = await request(workspaceApi(
       `/collections/${encodeURIComponent(collectionId())}/workflow`,
     ));
     const collection = currentCollection();
     if (collection) collection.review_policy = workflowSummary.policy;
+    strategyPicker.update(workflowSummary);
     configureStatusFilter();
     await loadGeometryProposals();
   }
@@ -1310,11 +1326,12 @@ import {captureBadge} from './review-symbols.js';
       || !geometryReady
       || !map.pm
       || (managedReview() && !activeReviewer)
+      || (distributedReview() && selectedItems().some(selected => !actionableAssignment(selected)))
       || !item
       || selectedCount === 0
       || mode === "create"
     ));
-    ui.draw.disabled = busy || proposalTriage || !geometryReady
+    ui.draw.disabled = busy || proposalTriage || !geometryReady || distributedReview()
       || (managedReview() && !activeReviewer)
       || !map.pm || !collectionId() || mode === "edit";
     const singleGeometry = editingLayers.length === 1;
@@ -1983,7 +2000,9 @@ import {captureBadge} from './review-symbols.js';
   });
   ui.doubt.addEventListener("click", () => {
     ui["doubt-note"].value = "";
-    ui["doubt-description"].textContent = managedReview()
+    ui["doubt-description"].textContent = distributedReview()
+      ? "La captura continuarà assignada a tu. Podràs resoldre el dubte des del filtre «Marcades com a dubte»."
+      : managedReview()
       ? "El dubte es desa dins de la teua revisió i el podràs consultar amb el filtre corresponent."
       : mode === "edit" && geometryDraftChanged()
       ? "Es desarà el dubte sobre el contorn vigent. Els canvis provisionals es descartaran."
@@ -2448,7 +2467,9 @@ import {captureBadge} from './review-symbols.js';
       if (managed) {
         await loadGeometryProposals();
         await loadItems(activeId, { fitRoi: false, resetHistory: false });
-        setMessage("Proposta d’edició desada sense modificar la geometria compartida.");
+        setMessage(distributedReview()
+          ? "Contorn desat. S’aplicarà quan acceptes la captura."
+          : "Proposta d’edició desada sense modificar la geometria compartida.");
       } else {
         (document.features || []).forEach(replaceItem);
         await refreshUndoTarget();
@@ -2666,7 +2687,7 @@ import {captureBadge} from './review-symbols.js';
   }
   ui["reviewer-open"].addEventListener("click", () => {
     ui["reviewer-form"].reset();
-    ui["reviewer-round-note"].hidden = !managedReview();
+    ui["reviewer-round-note"].hidden = currentCollection()?.review_policy !== ALL_REVIEW;
     const session = location.pathname === '/review' && window.SalabretSession?.current;
     if (session) ui['reviewer-name'].value = session.actor === 'Furtiu' ? `Furtiu · ${session.id.slice(0,8)}` : session.actor;
     ui["reviewer-error"].textContent = "";
@@ -2710,7 +2731,11 @@ import {captureBadge} from './review-symbols.js';
     await guarded(async () => {
       const created = await request(workspaceApi("/reviewers"), {
         method: "POST",
-        body: JSON.stringify({ display_name: displayName }),
+        body: JSON.stringify({
+          display_name: displayName,
+          enroll: currentCollection()?.review_policy === ALL_REVIEW,
+          collection_id: collectionId() || null,
+        }),
       });
       ui["reviewer-name"].value = "";
       await loadReviewers(created.reviewer_id);

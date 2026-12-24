@@ -5,6 +5,8 @@ from __future__ import annotations
 from typing import Any
 import sqlite3
 
+from salabret_review.review_workflow import ALL_REVIEW_POLICY, DISTRIBUTED_REVIEW_POLICY
+
 
 def _review_workflow_statistics(
     connection: sqlite3.Connection,
@@ -21,6 +23,7 @@ def _review_workflow_statistics(
             "reviewer_id",
             "role",
             "state",
+            "decision",
         },
         "gr_review_outcomes": {
             "collection_id",
@@ -300,7 +303,7 @@ def _review_workflow_statistics(
     ).fetchall()
     for row in outcome_rows:
         collection = collections[str(row["collection_id"])]
-        resolution = str(row["resolution"])
+        resolution = "assigned" if collection["policy"] == DISTRIBUTED_REVIEW_POLICY else str(row["resolution"])
         decision = str(row["final_decision"])
         count = int(row["outcome_count"])
         outcomes["total"] += count
@@ -349,7 +352,9 @@ def _review_workflow_statistics(
                SUM(CASE WHEN a.role = 'primary' THEN 1 ELSE 0 END)
                    AS primary_total,
                SUM(CASE WHEN a.role = 'primary' AND a.state = 'submitted'
-                        THEN 1 ELSE 0 END) AS primary_submitted,
+                         THEN 1 ELSE 0 END) AS primary_submitted,
+               SUM(CASE WHEN a.state = 'assigned' AND a.decision = 'uncertain'
+                        THEN 1 ELSE 0 END) AS deferred,
                SUM(CASE WHEN a.role = 'adjudicator' AND a.state = 'assigned'
                         THEN 1 ELSE 0 END) AS adjudication_open
         FROM gr_items AS i
@@ -371,15 +376,18 @@ def _review_workflow_statistics(
         resolution = item_outcomes.get((collection_id, item_id))
         primary_total = int(row["primary_total"] or 0)
         primary_submitted = int(row["primary_submitted"] or 0)
+        distributed = row["review_policy"] == DISTRIBUTED_REVIEW_POLICY
         if resolution is not None:
-            state = f"finalized_{resolution}"
+            state = "finalized_assigned" if distributed else f"finalized_{resolution}"
+        elif distributed and row["deferred"]:
+            state = "awaiting_follow_up"
         elif int(row["adjudication_open"] or 0):
             state = "awaiting_adjudication"
         elif primary_submitted == 0:
             state = "awaiting_review"
         elif primary_submitted < primary_total:
             state = "waiting_for_peer"
-        elif str(row["review_policy"]) == "all_reviewers_independent":
+        elif row["review_policy"] == ALL_REVIEW_POLICY:
             state = "disagreement"
         else:
             state = "awaiting_resolution"

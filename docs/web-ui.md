@@ -134,6 +134,23 @@ els canvis estan confirmats amb **capes SIG** o **WAL** pendents, o si està
 **tot desat**. **Desa i accepta** confirma els contorns modificats o la
 captura manual nova. En una ronda independent, **Desa la proposta** manté
 separats la proposta geomètrica i el vot.
+
+A **Revisor → Estratègia de revisió**, afig les persones que hi participaran,
+tria-les i inicia la ronda abans de prendre decisions a la col·lecció:
+
+- **Individual repartida**: lots equilibrats en l’ordre espacial de les
+  captures. Cada captura s’assigna a una persona, que pot resoldre els seus
+  dubtes des del filtre **Marcades com a dubte**. **Accepta** incorpora
+  l’última edició que haja desat per a la captura. Aquesta ronda revisa
+  captures existents.
+- **Creuada**: tres persones. Dues revisen cada captura per separat; la
+  tercera només intervé si cal adjudicar. Els rols roten.
+- **Independent de tot l’equip**: cada persona revisa totes les captures;
+  la ronda es resol per majoria quan el grup acaba.
+
+El mode local sense ronda continua disponible. L’estratègia, les cues i
+les decisions es guarden al `review.gpkg` i viatgen amb el paquet Salabret.
+
 **Sincronitza**
 actualitza `review_items` i `review_history` i intenta consolidar el WAL;
 si un lector extern el manté ocupat, l’avís continua visible. El WAL forma

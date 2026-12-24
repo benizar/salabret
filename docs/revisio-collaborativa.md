@@ -67,6 +67,9 @@ la Revisió ni li donaria disponibilitat pròpia.
   les rutes necessàries per revisar. Aturar al servidor les rutes de control
   del projecte, exportació, exploració de fitxers, catàleg no compartit i
   administració que no corresponguen al rol; ocultar pestanyes no és suficient.
+  FastAPI es manté com a entrada local i també pot servir el mode remot.
+  Si el mode servidor adopta Django per a comptes i administració, ha de
+  cridar les mateixes operacions de Revisió.
 - **Persistència.** Implementar el contracte amb GeoPackage i amb
   PostgreSQL/PostGIS. Distingir les capes d’evidència immutables de l’estat de
   revisió mutable. Indexar les geometries per a consultes espacials i conservar
@@ -83,10 +86,13 @@ afegir OIDC, es vincula el compte a l’identificador estable del proveïdor
 i comprova la pertinença a la campanya i l’assignació. Canviar el nom visible
 o passar de Serve a OIDC conserva l’autoria històrica.
 
-Separar els rols d’administració/publicació, revisió i adjudicació.
-Oferir una cua repartida per lots o calades i reutilitzar la revisió
-independent amb propostes i vots ocults als altres revisors mentre la ronda
-està oberta. Afegir la validació posterior com una ronda sobre una versió
+Separar els rols d’administració/publicació, revisió i adjudicació. La
+col·lecció guarda l’estratègia: individual local, lots independents amb
+una persona per captura, revisió creuada amb adjudicació o revisió
+independent de tot l’equip. El GeoPackage portable conserva les
+assignacions, les propostes i les decisions; les credencials del servidor
+es gestionen a banda. Els vots creuats són privats mentre la ronda està
+oberta. Afegir la validació posterior com una ronda sobre una versió
 concreta, sense sobreescriure el vot original. En PostGIS, verificar versions
 en tot el lot i escriure geometries, decisió i auditoria en una transacció;
 en un conflicte, retornar `409` i conservar l’esborrany al client. Desfer
@@ -103,8 +109,9 @@ i si la ronda ja ha estat resolta.
    Compose del mode servidor. Importar des d’una còpia coherent del GeoPackage
    i comprovar IDs, geometries, versions, assignacions, propostes i recompte
    d’esdeveniments abans de publicar. Declarar una única font de veritat per
-   campanya compartida. L’operador rep una instantània o resultats versionats
-   per exportar en local.
+   campanya compartida. Generar instantànies GeoPackage versionades,
+   periòdiques i a demanda, per continuar en local. Verificar el trasllat
+   en tots dos sentits abans de substituir l’emmagatzematge d’una campanya.
 3. **Prova en un servidor.** Reutilitzar el mateix Compose en un VPS, per
    exemple DigitalOcean, amb proxy HTTPS, secrets fora del repositori,
    volums persistents i PostGIS en una xarxa privada. Programar còpies fora

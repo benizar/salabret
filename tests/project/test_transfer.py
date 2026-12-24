@@ -13,10 +13,14 @@ import zipfile
 from click.testing import CliRunner
 import pytest
 import yaml
+from shapely.geometry import box
 
 import salabret_pipeline.project as project_module
 from salabret_pipeline.project import ProjectContext, initialize_project
 from salabret_pipeline.transfer import MANIFEST, export_project, import_project
+from salabret_review import GeoPackageReviewRepository, ImportItem, ReviewService
+from salabret_review.review_workflow import DISTRIBUTED_REVIEW_POLICY
+from salabret_web.analysis import workspace_statistics
 from scripts.cli import cli
 
 
@@ -107,6 +111,44 @@ def test_conflicts_never_replace_existing_state(
     with pytest.raises(FileExistsError):
         import_project(archive, transport_project.layout.projects_root)
     assert transport_project.layout.config_path.is_file()
+
+
+def test_distributed_review_keeps_queues_and_decisions_after_transfer(
+    transport_project: ProjectContext, tmp_path: Path,
+) -> None:
+    """A portable project can resume the same strategy on another installation."""
+    path = transport_project.layout.dist_dir / "review.gpkg"
+    service = ReviewService(GeoPackageReviewRepository(path))
+    collection = service.create_collection("Captures", working_crs="EPSG:25831")
+    service.import_items(collection.collection_id, [
+        ImportItem("first", box(350000, 4550000, 350005, 4550005)),
+        ImportItem("second", box(350010, 4550000, 350015, 4550005)),
+    ], source_crs=collection.working_crs)
+    ada, bernat = [service.create_reviewer(name, enroll=False) for name in ("Ada", "Bernat")]
+    service.configure_review_workflow(
+        collection.collection_id, [ada.reviewer_id, bernat.reviewer_id], policy=DISTRIBUTED_REVIEW_POLICY,
+    )
+    service.submit_reviews(
+        collection.collection_id, ada.reviewer_id, [{"item_id": "first", "assignment_version": 1}],
+        decision="include",
+    )
+    service.submit_reviews(
+        collection.collection_id, bernat.reviewer_id, [{"item_id": "second", "assignment_version": 1}],
+        decision="uncertain", category="general",
+    )
+
+    archive = export_project(transport_project, tmp_path / "trees.zip")
+    restored = import_project(archive, tmp_path / "restored" / "projects")
+    reopened = GeoPackageReviewRepository(restored.layout.dist_dir / "review.gpkg")
+    assert reopened.get_collection(collection.collection_id).review_policy == DISTRIBUTED_REVIEW_POLICY
+    first, = reopened.reviewer_queue(collection.collection_id, ada.reviewer_id)
+    second, = reopened.reviewer_queue(collection.collection_id, bernat.reviewer_id)
+    assert (first[0].item_id, first[0].version, first[1]["own_decision"]) == ("first", 2, "include")
+    assert (second[0].item_id, second[1]["state"], second[1]["assignment_version"]) == ("second", "doubt", 2)
+    assert reopened.final_review_authors(collection.collection_id) == {"first": ["Ada"]}
+    workflow = workspace_statistics(reopened.path)["review_workflow"]
+    assert workflow["item_states"] == {"awaiting_follow_up": 1, "finalized_assigned": 1}
+    assert workflow["outcomes"]["resolutions"] == {"assigned": 1}
 
 
 def test_import_checks_space_for_unpacked_files(transport_project: ProjectContext, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

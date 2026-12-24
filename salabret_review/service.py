@@ -30,11 +30,12 @@ from .geometry_tools import (
 )
 from .models import Collection, GeometryProposal, ImportItem, Reviewer, ReviewItem
 from .repository import (
-    ALL_REVIEW_POLICY,
-    MANAGED_REVIEW_POLICY,
     GeoPackageReviewRepository,
     ItemNotFoundError,
     VersionConflictError,
+)
+from .review_workflow import (
+    ALL_REVIEW_POLICY, MANAGED_REVIEW_POLICY, QUEUE_REVIEW_POLICIES,
 )
 
 
@@ -124,7 +125,9 @@ class ReviewService:
             )
         return collection
 
-    def create_reviewer(self, display_name: str) -> Reviewer:
+    def create_reviewer(
+        self, display_name: str, *, enroll: bool = True, collection_id: str | None = None,
+    ) -> Reviewer:
         """Register a reviewer name for this portable GeoPackage."""
         normalized = " ".join(display_name.split())
         if not normalized:
@@ -134,6 +137,8 @@ class ReviewService:
         return self.repository.create_reviewer(
             reviewer_id=f"reviewer-{uuid.uuid4().hex[:12]}",
             display_name=normalized,
+            enroll=enroll,
+            collection_id=collection_id,
         )
 
     def delete_reviewer(self, reviewer_id: str) -> None:
@@ -146,14 +151,14 @@ class ReviewService:
         self,
         collection_id: str,
         reviewer_ids: Sequence[str],
+        *,
+        policy: str = MANAGED_REVIEW_POLICY,
     ) -> Collection:
-        """Start balanced double review with a rotating third adjudicator."""
-        collection = self.repository.get_collection(collection_id)
-        if collection.purpose != "mask_output":
-            raise ValueError("Managed review is only supported for mask outputs")
+        """Set the review strategy before the first decision in the collection."""
         return self.repository.configure_review_workflow(
             collection_id,
             reviewer_ids,
+            policy=policy,
         )
 
     def reviewer_feature_collection(
@@ -966,10 +971,7 @@ class ReviewService:
     ) -> list[ReviewItem]:
         """Return included items, optionally restricted to completed reviews."""
         collection = self.repository.get_collection(collection_id)
-        if collection.review_policy in {
-            MANAGED_REVIEW_POLICY,
-            ALL_REVIEW_POLICY,
-        }:
+        if collection.review_policy in QUEUE_REVIEW_POLICIES:
             reviewed_only = True
         return self.repository.list_items(
             collection_id,
@@ -1044,7 +1046,7 @@ class ReviewService:
             selected,
             working_crs=collection.working_crs,
         )
-        if collection.review_policy in {ALL_REVIEW_POLICY, MANAGED_REVIEW_POLICY}:
+        if collection.review_policy in QUEUE_REVIEW_POLICIES:
             authors = self.repository.final_review_authors(collection_id)
             for feature in document['features']:
                 feature['properties']['_review_reviewed_by'] = authors.get(feature['id'], [])

@@ -21,6 +21,7 @@ from .repository import (
     ReviewRepositoryError,
     VersionConflictError,
 )
+from .review_workflow import MANAGED_REVIEW_POLICY
 from .service import ReviewService
 from .shape_catalog import load_shape_catalog
 from .workspace import (
@@ -291,9 +292,15 @@ def _create_application(
 
     @app.post("/api/reviewers", status_code=201)
     def create_reviewer(payload: dict[str, Any] = Body(...)) -> dict[str, Any]:
-        reviewer = service.create_reviewer(str(payload.get('display_name', '')))
-        # This is the newly registered participant. Merely opening a project
-        # or choosing a session alias never creates review assignments.
+        enroll = payload.get("enroll", True)
+        if type(enroll) is not bool:
+            raise ValueError("enroll must be a boolean")
+        collection_id = payload.get("collection_id")
+        if collection_id is not None and (not isinstance(collection_id, str) or not collection_id):
+            raise ValueError("collection_id must be a non-empty string")
+        reviewer = service.create_reviewer(
+            str(payload.get("display_name", "")), enroll=enroll, collection_id=collection_id,
+        )
         return _reviewer_json(reviewer)
 
     @app.delete("/api/reviewers/{reviewer_id}")
@@ -372,6 +379,7 @@ def _create_application(
         service.configure_review_workflow(
             collection_id,
             [str(value) for value in reviewer_ids],
+            policy=str(payload.get("policy", MANAGED_REVIEW_POLICY)),
         )
         return repository.workflow_summary(collection_id)
 

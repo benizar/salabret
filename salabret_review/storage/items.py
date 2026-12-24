@@ -30,6 +30,18 @@ EXISTS (
 class ItemStore(ReviewDatabase):
     """Collections, versioned review items, audit history and GIS mirrors."""
 
+    @staticmethod
+    def _require_single_write(connection: sqlite3.Connection, collection_id: str) -> None:
+        """Prevent an individual write racing with the start of a team review."""
+        collection = connection.execute(
+            "SELECT review_policy FROM gr_collections WHERE collection_id = ?",
+            (collection_id,),
+        ).fetchone()
+        if collection is None:
+            raise ItemNotFoundError(f"Collection not found: {collection_id}")
+        if collection["review_policy"] != "single":
+            raise ReviewRepositoryError("This collection uses independent review assignments")
+
     def create_collection(
         self,
         *,
@@ -123,9 +135,9 @@ class ItemStore(ReviewDatabase):
         action: str,
     ) -> list[ReviewItem]:
         """Insert items, initial versions, and audit events atomically."""
-        self.get_collection(collection_id)
         timestamp = _now()
         with self._connection(write=True) as connection:
+            self._require_single_write(connection, collection_id)
             try:
                 for row in rows:
                     self._insert_item(connection, collection_id, row, action, timestamp)
@@ -312,6 +324,7 @@ class ItemStore(ReviewDatabase):
         timestamp = _now()
         change_id = uuid.uuid4().hex
         with self._connection(write=True) as connection:
+            self._require_single_write(connection, collection_id)
             if expected_undo_target is not None and (
                 set(self._latest_undo_target(connection, collection_id))
                 != set(expected_undo_target)

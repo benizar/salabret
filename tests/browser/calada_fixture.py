@@ -119,9 +119,14 @@ def fixture(root: Path) -> WebConfig:
                                      ('WMS d’un any posterior', 'later', 1))
     ]}), encoding='utf-8')
     portable = root / 'portable' / 'review.gpkg'
-    ReviewService(GeoPackageReviewRepository(portable)).create_collection(
+    portable_review = ReviewService(GeoPackageReviewRepository(portable))
+    portable_review.create_collection(
         'Màscares', collection_id='masks', working_crs='EPSG:25831',
     )
+    portable_review.import_items('masks', [
+        ImportItem('lot-oest', box(350000, 4550000, 350005, 4550005)),
+        ImportItem('lot-est', box(350010, 4550000, 350015, 4550005)),
+    ], source_crs='EPSG:25831')
     write_run_metadata(portable, portable.with_name('run.yaml'), {
         'run': {'run_id': 'calada-portatil', 'completed_at': '2026-12-01T10:00:00Z',
                 'prepare_only': False, 'models_requested': ['solarseg'], 'operators': ['Operadora del pilot']},

@@ -39,8 +39,10 @@ function workflowStateSummary(states) {
     waiting_for_peer: "esperant un altre dictamen",
     awaiting_resolution: "esperant resolució",
     awaiting_adjudication: "per adjudicar",
+    awaiting_follow_up: "amb dubte",
     finalized_agreement: "acord",
     finalized_adjudication: "adjudicació",
+    finalized_assigned: "resolta per la persona assignada",
   };
   const entries = Object.entries(states || {});
   if (!entries.length) return "—";
@@ -109,11 +111,16 @@ export function renderWorkflow(workflow) {
   );
 
   const collectionBody = document.createElement("tbody");
+  const policyLabels = {
+    distributed_independent: "Individual repartida",
+    double_independent_adjudication: "Creuada",
+    all_reviewers_independent: "Independent de tot l’equip",
+  };
   (workflow.collections || []).forEach((collection) => {
     const row = document.createElement("tr");
     [
       collection.name,
-      collection.policy.replaceAll("_", " "),
+      policyLabels[collection.policy] || collection.policy.replaceAll("_", " "),
       collection.item_count,
       `${number(collection.finalized_items)}/${number(collection.item_count)} (${number(collection.finalization_percent, 1)}%)`,
       `${number(collection.submitted)}/${number(collection.assignments)}`,

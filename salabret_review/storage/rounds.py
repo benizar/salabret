@@ -6,11 +6,15 @@ import json
 import sqlite3
 from typing import Any, Sequence
 from ..models import Collection, ReviewAssignment, ReviewOutcome, Reviewer
+from ..review_workflow import (
+    ALL_REVIEW_POLICY,
+    MANAGED_REVIEW_POLICY,
+    plan_assignments,
+    validate_review_roster,
+)
 
 from .base import (
-    ALL_REVIEW_POLICY,
     ItemNotFoundError,
-    MANAGED_REVIEW_POLICY,
     ReviewRepositoryError,
     _now,
 )
@@ -25,6 +29,8 @@ class RoundStore(ItemStore):
         *,
         reviewer_id: str,
         display_name: str,
+        enroll: bool = True,
+        collection_id: str | None = None,
     ) -> Reviewer:
         """Register one named reviewer in the portable workspace."""
         timestamp = _now()
@@ -42,11 +48,12 @@ class RoundStore(ItemStore):
             raise ReviewRepositoryError(
                 f"Reviewer already exists: {display_name}"
             ) from error
-        self.enroll_reviewer(reviewer_id)
+        if enroll:
+            self.enroll_reviewer(reviewer_id, collection_id=collection_id)
         return self.get_reviewer(reviewer_id)
 
-    def enroll_reviewer(self, reviewer_id: str) -> None:
-        """Give one reviewer every item in each eligible mask collection."""
+    def enroll_reviewer(self, reviewer_id: str, *, collection_id: str | None = None) -> None:
+        """Give one reviewer every item in the requested eligible collections."""
         timestamp = _now()
         reopened = False
         with self._connection(write=True) as connection:
@@ -60,14 +67,14 @@ class RoundStore(ItemStore):
                 """
                 SELECT * FROM gr_collections
                 WHERE purpose = 'mask_output'
+                  AND (? IS NULL OR collection_id = ?)
                 ORDER BY collection_id
-                """
+                """,
+                (collection_id, collection_id),
             ).fetchall()
             for collection in collections:
                 collection_id = str(collection["collection_id"])
                 policy = str(collection["review_policy"])
-                if policy == MANAGED_REVIEW_POLICY:
-                    continue
                 if policy == "single":
                     reviewed = int(
                         connection.execute(
@@ -252,7 +259,7 @@ class RoundStore(ItemStore):
                 row["review_policy"] != ALL_REVIEW_POLICY for row in assignments
             ):
                 raise ReviewRepositoryError(
-                    "A reviewer in the legacy managed workflow cannot be deleted"
+                    "A reviewer with fixed assignments cannot be deleted"
                 )
             affected = {
                 (str(row["collection_id"]), str(row["item_id"]), int(row["round_no"]))
@@ -353,11 +360,12 @@ class RoundStore(ItemStore):
         self,
         collection_id: str,
         reviewer_ids: Sequence[str],
+        *,
+        policy: str = MANAGED_REVIEW_POLICY,
     ) -> Collection:
-        """Assign two rotating primaries and one adjudicator to every item."""
+        """Create a review roster and persist its assignment plan atomically."""
         normalized_ids = tuple(str(value) for value in reviewer_ids)
-        if len(normalized_ids) != 3 or len(set(normalized_ids)) != 3:
-            raise ValueError("Managed review requires exactly three reviewers")
+        validate_review_roster(policy, normalized_ids)
         timestamp = _now()
         with self._connection(write=True) as connection:
             collection = connection.execute(
@@ -366,15 +374,17 @@ class RoundStore(ItemStore):
             ).fetchone()
             if collection is None:
                 raise ItemNotFoundError(f"Collection not found: {collection_id}")
+            if collection["purpose"] != "mask_output":
+                raise ValueError("Managed review is only supported for mask outputs")
             existing_policy = collection["review_policy"]
             existing_assignments = connection.execute(
                 """
-                SELECT reviewer_id FROM gr_review_assignments
+                SELECT DISTINCT reviewer_id FROM gr_review_assignments
                 WHERE collection_id = ?
                 """,
                 (collection_id,),
             ).fetchall()
-            if existing_policy == MANAGED_REVIEW_POLICY:
+            if existing_policy == policy:
                 configured = {row["reviewer_id"] for row in existing_assignments}
                 if configured == set(normalized_ids):
                     return self._collection(collection)
@@ -386,9 +396,9 @@ class RoundStore(ItemStore):
                     "This collection has an incompatible review workflow"
                 )
             reviewers = connection.execute(
-                """
+                f"""
                 SELECT reviewer_id FROM gr_reviewers
-                WHERE active = 1 AND reviewer_id IN (?, ?, ?)
+                WHERE active = 1 AND reviewer_id IN ({", ".join("?" for _ in normalized_ids)})
                 """,
                 normalized_ids,
             ).fetchall()
@@ -422,16 +432,10 @@ class RoundStore(ItemStore):
                 UPDATE gr_collections SET review_policy = ?
                 WHERE collection_id = ?
                 """,
-                (MANAGED_REVIEW_POLICY, collection_id),
+                (policy, collection_id),
             )
-            rotations = ((0, 1, 2), (0, 2, 1), (1, 2, 0))
-            for index, item in enumerate(items):
-                first, second, adjudicator = rotations[index % len(rotations)]
-                assignments = (
-                    (normalized_ids[first], "primary", 1, "assigned"),
-                    (normalized_ids[second], "primary", 2, "assigned"),
-                    (normalized_ids[adjudicator], "adjudicator", 1, "blocked"),
-                )
+            plan = plan_assignments(policy, normalized_ids, len(items))
+            for item, assignments in zip(items, plan, strict=True):
                 for reviewer_id, role, slot, state in assignments:
                     connection.execute(
                         """
@@ -463,7 +467,7 @@ class RoundStore(ItemStore):
                     collection_id,
                     json.dumps(
                         {
-                            "policy": MANAGED_REVIEW_POLICY,
+                            "policy": policy,
                             "reviewer_ids": list(normalized_ids),
                             "item_count": len(items),
                         },
