@@ -636,6 +636,19 @@ dd { margin: 0; overflow-wrap: anywhere; }
   font: inherit;
   cursor: pointer;
 }
+.map-cluster-captures > button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+}
+.map-cluster-fish {
+  --capture-fill: var(--cluster-fill);
+  flex: none;
+  width: 22px;
+  height: 18px;
+  pointer-events: none;
+}
 .map-cluster > button:focus-visible { outline: 2px solid var(--selection); outline-offset: 2px; }
 .review-status-marker { border: 0; background: transparent; }
 .review-status-marker .capture-badge { width: 50px; height: 36px; filter: drop-shadow(0 1px 1.2px #17201c); }

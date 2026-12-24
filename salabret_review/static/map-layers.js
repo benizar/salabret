@@ -1,5 +1,5 @@
 import {humanReviewColors} from './review-status.mjs';
-import {seedFeedSymbol} from './review-symbols.js';
+import {clusterFishSymbol, seedFeedSymbol} from './review-symbols.js';
 
 export const coverageLayers = ["source_seeds", "origins", "roi_bounds", "chip_bounds"];
 export const viewportLayers = [...coverageLayers, "cadastral_parcels", "detections", "proposal_masks", "masks"];
@@ -16,15 +16,17 @@ export function markerClusters(L, {kind, label, pane, zoomToGroup}) {
     spiderfyOnMaxZoom: false,
     zoomToBoundsOnClick: !zoomToGroup,
     iconCreateFunction(cluster) {
-      const count = cluster.getChildCount();
+      const count = cluster.getChildCount().toLocaleString('ca');
+      const showsFish = kind === 'captures';
       const content = document.createElement('button');
       content.type = 'button';
-      content.textContent = count.toLocaleString('ca');
-      cluster.options.title = `${content.textContent} ${label} · Acosta el mapa`;
+      content.textContent = count;
+      if (showsFish) content.insertAdjacentHTML('afterbegin', clusterFishSymbol);
+      cluster.options.title = `${count} ${label} · Acosta el mapa`;
       content.setAttribute('aria-label', cluster.options.title);
       cluster.options.keyboard = false;
       cluster.options.pmIgnore = true;
-      const width = Math.max(34, 18 + content.textContent.length * 8);
+      const width = Math.max(34, 18 + count.length * 8 + (showsFish ? 26 : 0));
       return L.divIcon({
         className: `map-cluster map-cluster-${kind}`,
         html: content,

@@ -609,14 +609,30 @@ def exercise_mask_metadata(browser: webdriver.Chrome) -> None:
     for _ in range(4):
         zoom_out.click()
         wait.until(lambda _: not browser.find_elements(By.CSS_SELECTOR, '#map .leaflet-zoom-anim'))
-    capture_cluster = wait.until(lambda _: browser.find_element(By.CSS_SELECTOR, '#map .map-cluster-captures button'))
-    seed_cluster = wait.until(lambda _: browser.find_element(By.CSS_SELECTOR, '#map .map-cluster-seeds'))
-    assert capture_cluster.text == seed_cluster.text == '2'
+    # The viewport refresh can replace the seed group, so inspect both buttons together.
+    clusters = wait.until(lambda _: browser.execute_script("""
+        const captures = document.querySelector('#map .map-cluster-captures button');
+        const seeds = document.querySelector('#map .map-cluster-seeds button');
+        if (!captures || !seeds) return null;
+        const fish = captures.querySelector('.map-cluster-fish');
+        return {
+            counts: [captures.textContent, seeds.textContent],
+            captureLabel: captures.getAttribute('aria-label'),
+            fishVisible: Boolean(fish?.getBoundingClientRect().width),
+            fishDecorative: fish?.getAttribute('aria-hidden') === 'true',
+            seedFish: Boolean(seeds.querySelector('.map-cluster-fish')),
+        };
+    """))
+    assert clusters == {
+        'counts': ['2', '2'], 'captureLabel': '2 captures · Acosta el mapa',
+        'fishVisible': True, 'fishDecorative': True, 'seedFish': False,
+    }
     assert browser.find_element(By.CSS_SELECTOR, '#map .review-marker-active').is_displayed()
     selected_before_zoom = current_capture()
     selected_url = f'{project_url}/api/workspaces/{workspace}/collections/masks/items/{selected_before_zoom}'
     with urlopen(selected_url) as response:
         version_before_zoom = json.load(response)['properties']['_review_version']
+    capture_cluster = browser.find_element(By.CSS_SELECTOR, '#map .map-cluster-captures button')
     browser.execute_script("arguments[0].focus({preventScroll: true})", capture_cluster)
     assert browser.switch_to.active_element == capture_cluster
     ActionChains(browser).send_keys(Keys.ENTER).perform()

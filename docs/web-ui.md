@@ -169,9 +169,10 @@ Al mapa, les captures porten un peix amb el símbol de revisió al distintiu
 de la dreta; les llavors de l’eixida es mostren com a grànuls de pinso.
 Les captures seleccionades tenen una vora blava i la icona activa es dibuixa
 davant de les altres. En allunyar el mapa, les icones pròximes s’agrupen amb
-un recompte: les captures es mostren en verd fosc i les llavors de l’eixida,
-en marró. Les captures seleccionades queden visibles per separat. Fes clic
-en un grup per acostar-hi el mapa i tornar a veure les icones individuals.
+un recompte: els grups de captures porten un peix sobre fons verd fosc i
+els de llavors de l’eixida es mostren en marró. Les captures seleccionades
+queden visibles per separat. Fes clic en un grup per acostar-hi el mapa i
+tornar a veure les icones individuals.
 En **Tota la vista**, la capa **Caixes de detecció** mostra les caixes
 registrades a l’àrea visible, amb contorns discontinus sobre les màscares.
 

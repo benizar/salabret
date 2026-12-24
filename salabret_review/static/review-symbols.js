@@ -9,16 +9,18 @@ const glyphs = {
   doubt: question,
 };
 
+const captureFish = `<path class="capture-fish" d="M6.3 9.5 10 11.6c1.6-1.7 3.4-2.7 5.2-2.9l1.9-2 1.2 2.2c2.2.6 3.9 2 4.8 4.1-1.3 2.5-3.9 4.1-6.8 4.1l-1.4 1.6-1.1-1.9c-1.5-.4-2.8-1.2-3.8-2.4l-3.7 2.1.8-3.5Z"/>
+  <path class="capture-fish-gill" d="M17 11.2q-1 1.8 0 3.6"/>
+  <circle class="capture-fish-eye" cx="19.8" cy="11.9" r=".82"/>`;
+
+export const clusterFishSymbol = `<svg class="map-cluster-fish" viewBox="5.5 5.5 18.5 14" aria-hidden="true">${captureFish}</svg>`;
+
 /** Reuse the same capture symbol on the map and in the review legend. */
 export function captureBadge(status) {
   const state = Object.hasOwn(glyphs, status) ? status : 'pending';
   return `<svg class="capture-badge" data-status="${state}" viewBox="0 0 50 36" aria-hidden="true">
     <ellipse class="capture-fish-disc" cx="19.5" cy="15" rx="18.3" ry="13.45"/>
-    <g transform="translate(.7 -1.6) scale(1.3)">
-      <path class="capture-fish" d="M6.3 9.5 10 11.6c1.6-1.7 3.4-2.7 5.2-2.9l1.9-2 1.2 2.2c2.2.6 3.9 2 4.8 4.1-1.3 2.5-3.9 4.1-6.8 4.1l-1.4 1.6-1.1-1.9c-1.5-.4-2.8-1.2-3.8-2.4l-3.7 2.1.8-3.5Z"/>
-      <path class="capture-fish-gill" d="M17 11.2q-1 1.8 0 3.6"/>
-      <circle class="capture-fish-eye" cx="19.8" cy="11.9" r=".82"/>
-    </g>
+    <g transform="translate(.7 -1.6) scale(1.3)">${captureFish}</g>
     <circle class="capture-status-disc" cx="39.9" cy="25.2" r="9.1"/>
     <path class="capture-status-glyph" d="${glyphs[state]}" transform="translate(6.95 10.2) translate(32.9 15) scale(.93) translate(-32.9 -15)"/>
   </svg>`;
