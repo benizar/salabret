@@ -1242,7 +1242,8 @@ def test_remove_manual_create_export_and_static_ui(client: TestClient) -> None:
     assert ".seed-feed-disc" in styles.text
     assert ".state.is-pending" in styles.text
     assert "background: var(--doubt)" in styles.text
-    assert "captureBadge(humanReviewStatus(properties))" in script.text
+    markers = client.get("/static/capture-markers.js")
+    assert markers.status_code == 200 and "captureBadge(status, heading)" in markers.text
     symbols = client.get("/static/review-symbols.js")
     assert symbols.status_code == 200 and 'class="capture-status-glyph"' in symbols.text
     assert "--selection: #00C5FF" in styles.text

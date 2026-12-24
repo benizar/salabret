@@ -39,26 +39,28 @@
         <svg id="overview-comparison-frame" class="comparison-frame" aria-hidden="true" focusable="false" hidden>
           <rect class="comparison-extent"/><path class="comparison-crosshair"/>
         </svg>
-        <nav class="overview-view-controls map-view-controls leaflet-bar" aria-label="Controls del mapa de context">
-          <button id="toggle-comparison-frame" class="map-view-button" type="button" aria-label="Marques de calibratge" aria-controls="overview-comparison-frame" aria-pressed="true" title="Amaga les marques de calibratge">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="1"/><path d="M12 9v6m-3-3h6"/></svg>
-          </button>
-        </nav>
-        <div class="comparison-controls">
-          <label>
-            Escala
-            <select id="overview-scale" aria-label="Escala del context respecte del detall" title="Quantes vegades mostra el context més terreny per píxel que el detall">
-              <option value="1">1×</option>
-              <option value="2">2×</option>
-              <option value="4" selected>4×</option>
-              <option value="6">6×</option>
-              <option value="8">8×</option>
-            </select>
-          </label>
-          <label>
-            Ortofoto
-            <select id="comparison-basemap" aria-label="Ortofoto del mapa esquerre"><option value="">Mateixa ortofoto</option></select>
-          </label>
+        <div class="overview-toolbar">
+          <div class="comparison-controls">
+            <label>
+              Escala
+              <select id="overview-scale" aria-label="Escala del context respecte del detall" title="Quantes vegades mostra el context més terreny per píxel que el detall">
+                <option value="1">1×</option>
+                <option value="2">2×</option>
+                <option value="4" selected>4×</option>
+                <option value="6">6×</option>
+                <option value="8">8×</option>
+              </select>
+            </label>
+            <label>
+              Ortofoto
+              <select id="comparison-basemap" aria-label="Ortofoto del mapa esquerre"><option value="">Mateixa ortofoto</option></select>
+            </label>
+          </div>
+          <nav class="overview-view-controls map-view-controls leaflet-bar" aria-label="Controls del mapa de context">
+            <button id="toggle-comparison-frame" class="map-view-button" type="button" aria-label="Marques de calibratge" aria-controls="overview-comparison-frame" aria-pressed="true" title="Amaga les marques de calibratge">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="1"/><path d="M12 9v6m-3-3h6"/></svg>
+            </button>
+          </nav>
         </div>
       </div>
       <div class="review-detail">

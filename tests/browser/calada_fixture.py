@@ -77,10 +77,11 @@ def fixture(root: Path) -> WebConfig:
     review.accept('masks', 'accepted', expected_version=1)
     workspace = out / 'review.gpkg'
     with fiona.open(workspace, 'w', driver='GPKG', layer='origins', crs='EPSG:25831',
-                    schema={'geometry': 'Point', 'properties': {'sample_id': 'str'}}) as dst:
-        for x in (350000, 350012):
+                    schema={'geometry': 'Point',
+                            'properties': {'sample_id': 'str', 'source_seed_id': 'str'}}) as dst:
+        for seed_id, x in (('seed-original', 350000), ('seed-nearer', 350012)):
             dst.write({'geometry': {'type': 'Point', 'coordinates': (x, 4550000)},
-                       'properties': {'sample_id': 'prepared'}})
+                       'properties': {'sample_id': 'prepared', 'source_seed_id': seed_id}})
     with fiona.open(workspace, 'w', driver='GPKG', layer='chip_bounds', crs='EPSG:25831',
                      schema={'geometry': 'Polygon', 'properties': {'chip_id': 'str'}}) as dst:
         for x in (349950, 350050):

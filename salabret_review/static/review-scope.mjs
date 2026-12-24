@@ -2,23 +2,38 @@ import {metadata} from './model-evidence.mjs';
 
 const ids = value => (Array.isArray(value) ? value : String(value ?? '').split(','))
   .map(id => String(id).trim()).filter(Boolean);
-const values = (properties, fields) => fields.flatMap(field => ids(properties[field]));
+export const lineageIds = (properties, fields) => fields.flatMap(field => ids(properties[field]));
 const intersects = (known, candidates) => candidates.some(id => known.has(id));
 const detectionLayers = new Set(['detections', 'proposal_masks']);
 const masksAndInstallations = new Set(['masks', 'sample_installations', 'installations']);
+
+/** Collect the recorded samples for a capture, including chip and retry lineage. */
+export function sampleIdsFor(feature) {
+  const properties = metadata(feature);
+  const retry = properties.roi_retry;
+  return [...new Set([
+    ...(Array.isArray(properties.source_sample_ids) ? properties.source_sample_ids : []),
+    ...(properties.sample_id ? [properties.sample_id] : []),
+    ...(Array.isArray(properties.source_chip_refs)
+      ? properties.source_chip_refs.map(value => String(value).split(':', 1)[0])
+      : []),
+    ...(Array.isArray(retry?.source_sample_ids) ? retry.source_sample_ids : []),
+    ...(retry?.retry_sample_id ? [retry.retry_sample_id] : []),
+  ].map(String))];
+}
 
 /** Match recorded lineage; a nearby seed is not necessarily a source of this mask. */
 export function evidenceForCapture(item, sampleIds) {
   const mask = metadata(item);
   const samples = new Set(sampleIds);
-  const fids = new Set(values(mask, ['source_fid', 'source_fids']));
-  const seeds = new Set(values(mask, ['source_seed_id', 'source_seed_ids']));
+  const fids = new Set(lineageIds(mask, ['source_fid', 'source_fids']));
+  const seeds = new Set(lineageIds(mask, ['source_seed_id', 'source_seed_ids']));
   const chips = new Set([...ids(mask.source_chip_refs), ...ids(mask.roi_retry?.source_chip_refs)]);
-  const detections = new Set(values(mask, ['detection_id', 'detection_ids', 'source_detection_ids', 'source_proposal_detection_ids']));
-  const consensus = new Set(values(mask, ['consensus_id', 'consensus_ids']));
-  const masks = new Set(values(mask, ['mask_id', 'mask_ids', 'source_mask_ids', '_review_item_id']));
-  const parts = new Set(values(mask, ['part_id', 'part_ids', '_review_item_id']));
-  const installations = new Set(values(mask, ['installation_id', 'installation_ids']));
+  const detections = new Set(lineageIds(mask, ['detection_id', 'detection_ids', 'source_detection_ids', 'source_proposal_detection_ids']));
+  const consensus = new Set(lineageIds(mask, ['consensus_id', 'consensus_ids']));
+  const masks = new Set(lineageIds(mask, ['mask_id', 'mask_ids', 'source_mask_ids', '_review_item_id']));
+  const parts = new Set(lineageIds(mask, ['part_id', 'part_ids', '_review_item_id']));
+  const installations = new Set(lineageIds(mask, ['installation_id', 'installation_ids']));
   return (layer, feature) => {
     const row = metadata(feature);
     if (layer === 'roi_retry_seeds' || layer === 'roi_retry_fragments') {
@@ -36,17 +51,17 @@ export function evidenceForCapture(item, sampleIds) {
     }
     if (masksAndInstallations.has(layer)) {
       const links = [
-        [masks, values(row, ['mask_id', 'mask_ids', 'source_mask_ids'])],
-        [parts, values(row, ['part_id', 'part_ids'])],
+        [masks, lineageIds(row, ['mask_id', 'mask_ids', 'source_mask_ids'])],
+        [parts, lineageIds(row, ['part_id', 'part_ids'])],
         [installations, ids(row.installation_id)],
-        [consensus, values(row, ['consensus_id', 'consensus_ids'])],
+        [consensus, lineageIds(row, ['consensus_id', 'consensus_ids'])],
       ].filter(([known, candidates]) => known.size && candidates.length);
       if (links.length) return links.some(([known, candidates]) => intersects(known, candidates));
     }
     if (layer === 'origins' && fids.size && row.source_fid != null) {
       return intersects(fids, ids(row.source_fid));
     }
-    return intersects(samples, values(row, ['sample_id', 'source_sample_ids']))
-      || intersects(seeds, values(row, ['source_seed_id', 'source_seed_ids']));
+    return intersects(samples, lineageIds(row, ['sample_id', 'source_sample_ids']))
+      || intersects(seeds, lineageIds(row, ['source_seed_id', 'source_seed_ids']));
   };
 }

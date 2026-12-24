@@ -8,11 +8,12 @@ import {mapCoverage} from './map-coverage.js';
 import {referenceCatalogChanged} from './reference-maps.js';
 import {splitter} from './split-pane.js';
 import {workspaceActions} from './workspace-actions.js';
-import {evidenceForCapture} from './review-scope.mjs';
+import {evidenceForCapture, sampleIdsFor} from './review-scope.mjs';
 import {geometryHandles, rectangleInView} from './geometry-handles.js';
 import {geometryCut} from './geometry-cut.js';
 import {geometryPilot} from './geometry-pilot.js';
 import {geometryPresets} from './geometry-presets.js';
+import {captureMarkers} from './capture-markers.js';
 import {captureBadge} from './review-symbols.js';
 
 (() => {
@@ -25,6 +26,7 @@ import {captureBadge} from './review-symbols.js';
 
   const {map, overviewMap, originIcon, reviewStatusLayer, reviewStatusClusters, reviewDisplayGroup, geometryProposalLayer,
     sampleScopedEvidence, evidenceGroups, overviewCoverage, layerControl} = createReviewMap(L);
+  const markers = captureMarkers(L, map, reviewStatusLayer, reviewStatusClusters);
   for (const badge of document.querySelectorAll(".decision-legend [data-badge]")) {
     badge.innerHTML = captureBadge(badge.dataset.badge);
   }
@@ -92,7 +94,6 @@ import {captureBadge} from './review-symbols.js';
     style: {color: selectionColor, weight: 4, fill: false},
   });
   let collectionLayer = null;
-  const reviewStatusMarkers = [];
   let overviewCollectionLayer = null;
   let overviewOriginals = null;
   let originalsRequest = null;
@@ -276,22 +277,6 @@ import {captureBadge} from './review-symbols.js';
     parcelHighlight.remove().clearLayers();
     selectedItemIds = new Set(current() ? [itemId(current())] : []);
   };
-  const sampleIdsFor = (feature) => {
-    const properties = metadata(feature);
-    const retry = properties.roi_retry;
-    return [...new Set([
-      ...(Array.isArray(properties.source_sample_ids)
-        ? properties.source_sample_ids
-        : []),
-      ...(properties.sample_id ? [properties.sample_id] : []),
-      ...(Array.isArray(properties.source_chip_refs)
-        ? properties.source_chip_refs.map((value) => String(value).split(":", 1)[0])
-        : []),
-      ...(Array.isArray(retry?.source_sample_ids) ? retry.source_sample_ids : []),
-      ...(retry?.retry_sample_id ? [retry.retry_sample_id] : []),
-    ].map(String))];
-  };
-
   async function deriveMissingGrades(features) {
     const missing = features.filter((feature) => {
       const properties = metadata(feature);
@@ -560,29 +545,7 @@ import {captureBadge} from './review-symbols.js';
         },
       },
     ).addTo(reviewDisplayGroup);
-    reviewStatusLayer.clearLayers();
-    reviewStatusClusters?.clearLayers();
-    reviewStatusMarkers.length = 0;
-    collectionLayer.eachLayer((layer) => {
-      const properties = metadata(layer.feature);
-      const icon = L.divIcon({
-        className: "review-status-marker",
-        iconSize: [50, 36],
-        iconAnchor: [19.5, 15],
-        html: captureBadge(humanReviewStatus(properties)),
-      });
-      reviewStatusMarkers.push(L.marker(
-        layer.getCenter?.() || layer.getBounds().getCenter(),
-        {
-          icon,
-          pane: "reviewStatus",
-          interactive: false,
-          keyboard: false,
-          pmIgnore: true,
-          reviewItemId: itemId(layer.feature),
-        },
-      ));
-    });
+    markers.rebuild(collectionLayer);
     rebuildOverviewCollectionLayer();
     if (mode === "edit") beginSelectedEdit();
   }
@@ -623,35 +586,7 @@ import {captureBadge} from './review-symbols.js';
       if (active) activeReference = layer;
     });
     activeReference?.bringToFront();
-    const addToClusters = [];
-    const removeFromClusters = [];
-    const showIndividually = [];
-    for (const marker of reviewStatusMarkers) {
-      const id = marker.options.reviewItemId;
-      const selected = selectedItemIds.has(id);
-      const active = selected && id === activeId;
-      const visible = !outsideCaptureScope(id);
-      const clustered = Boolean(reviewStatusClusters) && visible && !selected;
-      if (reviewStatusClusters && reviewStatusClusters.hasLayer(marker) !== clustered) {
-        (clustered ? addToClusters : removeFromClusters).push(marker);
-      }
-      const icon = marker.options.icon;
-      const className = [
-        "review-status-marker",
-        selected && "review-marker-selected",
-        active && "review-marker-active",
-      ].filter(Boolean).join(" ");
-      if (icon.options.className !== className) {
-        icon.options.className = className;
-        marker.setIcon(icon);
-        marker.setZIndexOffset(active ? 20000 : selected ? 10000 : 0);
-      }
-      if (clustered || !visible) reviewStatusLayer.removeLayer(marker);
-      else if (!reviewStatusLayer.hasLayer(marker)) showIndividually.push(marker);
-    }
-    if (removeFromClusters.length) reviewStatusClusters.removeLayers(removeFromClusters);
-    if (addToClusters.length) reviewStatusClusters.addLayers(addToClusters);
-    showIndividually.forEach(marker => reviewStatusLayer.addLayer(marker));
+    markers.show({selectedIds: selectedItemIds, activeId, visible: id => !outsideCaptureScope(id)});
   }
 
   async function request(url, options = {}) {
@@ -1095,6 +1030,7 @@ import {captureBadge} from './review-symbols.js';
       ].filter(Boolean).join(" · ");
     }
     coverage.setSources(paths);
+    if (paths.origins) markers.loadOrigins(() => request(paths.origins));
   }
 
   function fitCoverage() {

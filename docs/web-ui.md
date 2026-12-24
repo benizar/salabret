@@ -42,8 +42,8 @@ vegades més terreny per píxel. **Ortofoto** tria de manera independent el
 mateix fons que a la dreta o un altre WMS del catàleg.
 
 El rectangle roig de l’esquerra delimita la zona visible a la dreta i la
-creu en marca el centre. Usa **Marques de calibratge**, el primer botó de la
-barra superior esquerra, per mostrar-los o amagar-los. **Vista anterior**
+creu en marca el centre. Usa **Marques de calibratge**, davall de l’extrem
+esquerre del menú d’**Escala** i **Ortofoto**, per mostrar-los o amagar-los. **Vista anterior**
 recupera l’enquadrament anterior amb l’ortofoto de comparació que tingues triada.
 
 La segona data ajuda a interpretar ombres, reflexos o parts tapades. Les cobertes
@@ -165,8 +165,11 @@ En posar el punter sobre un control d’edició o enfocar-lo amb el teclat,
 es mostra una ajuda breu. En mode fosc, el blau del logo marca la pestanya
 activa i els controls seleccionats; el verd de la xarxa destaca accions
 principals com **Accepta**.
-Al mapa, les captures porten un peix amb el símbol de revisió al distintiu
-de la dreta; les llavors de l’eixida es mostren com a grànuls de pinso.
+Al mapa, les captures porten un peix amb el distintiu de revisió vora la
+boca; les llavors de l’eixida es mostren com a grànuls de pinso.
+El peix apunta a la llavor vinculada més pròxima segons la procedència
+registrada. El distintiu es mou amb el peix i es manté dret. Les captures
+sense una llavor vinculada conserven l’orientació habitual.
 Les captures seleccionades tenen una vora blava i la icona activa es dibuixa
 davant de les altres. En allunyar el mapa, les icones pròximes s’agrupen amb
 un recompte: els grups de captures porten un peix sobre fons verd fosc i

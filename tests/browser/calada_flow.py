@@ -395,7 +395,10 @@ def exercise(browser: webdriver.Chrome) -> None:
                 new URL(tile.src).searchParams.get('layers') === 'ok'));
     """))
     assert by_id('split-view').get_attribute('aria-pressed') == 'true'
-    assert marks.rect['y'] - overview.rect['y'] < 20
+    controls = browser.find_element(By.CSS_SELECTOR, '.comparison-controls').rect
+    assert abs(marks.rect['x'] - controls['x']) <= 2
+    assert abs(marks.rect['y'] - controls['y'] - controls['height']) <= 2
+    assert controls['y'] - overview.rect['y'] < 20
     scale = Select(by_id('overview-scale'))
     dates = Select(by_id('comparison-basemap'))
     assert dates.first_selected_option.text == 'Mateixa ortofoto'
@@ -570,6 +573,7 @@ def exercise_mask_metadata(browser: webdriver.Chrome) -> None:
         'properties': {
             'sample_id': 'prepared',
             'source_fids': [1],
+            'source_seed_ids': ['seed-original'],
             'source_chip_refs': ['prepared:chip-350050'],
             'representative_prompt_model': 'solarseg',
             'representative_prompt_score': 0.858,
@@ -627,6 +631,16 @@ def exercise_mask_metadata(browser: webdriver.Chrome) -> None:
         'counts': ['2', '2'], 'captureLabel': '2 captures · Acosta el mapa',
         'fishVisible': True, 'fishDecorative': True, 'seedFish': False,
     }, clusters
+    # The fish points southwest at its recorded seed, even with both pellets clustered.
+    wait.until(lambda _: browser.execute_script("""
+        const active = document.querySelector('#map .review-marker-active');
+        const fish = active?.querySelector('.capture-orientation')?.getCTM();
+        const badge = active?.querySelector('.capture-decision')?.getCTM();
+        if (!fish || !badge) return false;
+        const heading = Math.atan2(fish.b, fish.a) * 180 / Math.PI;
+        return heading > 128 && heading < 145 && badge.a > 0
+            && Math.abs(badge.b) < 0.001 && Math.abs(badge.c) < 0.001;
+    """))
     assert browser.find_element(By.CSS_SELECTOR, '#map .review-marker-active').is_displayed()
     selected_before_zoom = current_capture()
     selected_url = f'{project_url}/api/workspaces/{workspace}/collections/masks/items/{selected_before_zoom}'

@@ -3,6 +3,7 @@ import test from 'node:test';
 import {enrichReviewModelEvidence, reviewModelContributions} from '../../../salabret_review/static/model-evidence.mjs';
 import {automaticReviewGrade, humanReviewStatus} from '../../../salabret_review/static/review-status.mjs';
 import {evidenceForCapture} from '../../../salabret_review/static/review-scope.mjs';
+import {captureDirections} from '../../../salabret_review/static/capture-orientation.mjs';
 
 test('a legacy mask retains its generator; validator evidence does not become a human decision', () => {
   const item = {properties:{representative_mask_id:'m', source_mask_ids:['m'], source_detection_ids:['d'],
@@ -33,4 +34,33 @@ test('capture scope uses recorded seeds and chips rather than adjacent features'
   assert(!own('proposal_masks', feature({sample_id:'here', detection_id:'d2'})));
   assert(own('installations', feature({source_mask_ids:'mask-a,mask-b'})));
   assert(!own('roi_bounds', feature({sample_id:'elsewhere'})));
+});
+
+const origin = (lng, lat, properties) => ({
+  geometry: {type: 'Point', coordinates: [lng, lat]}, properties,
+});
+const project = ([lat, lng]) => ({x: lng, y: -lat});
+
+test('capture headings prefer seed lineage and choose the closest of its matches', () => {
+  const heading = captureDirections([
+    origin(0, 3, {source_seed_id: 'north', source_fid: 5, sample_id: 'one'}),
+    origin(-5, 0, {source_seed_id: 'west', sample_id: 'two'}),
+    origin(0, -1, {source_seed_id: 'unrelated', source_fid: 0, sample_id: 'one'}),
+  ], project);
+  assert.equal(heading({source_seed_ids: ['west', 'north'], source_fid: 0}, ['one', 'two'], [0, 0]), -90);
+  assert.equal(heading({source_seed_id: 'west'}, ['one', 'two'], [0, 0]), 180);
+  assert.equal(heading({source_fid: 0}, ['one'], [0, 0]), 90);
+  assert.equal(heading({source_seed_id: 'missing'}, ['one'], [0, 0]), 0);
+  assert.equal(heading({_review_manually_created: true, source_seed_id: 'west'}, [], [0, 0]), 0);
+});
+
+test('legacy headings use the recorded sample and follow the shorter path across the dateline', () => {
+  const heading = captureDirections([
+    origin(-178, 0, {sample_id: 'linked'}),
+    origin(179, 1, {sample_id: 'elsewhere'}),
+  ], project, 360);
+  assert.equal(heading({}, ['linked'], [0, 179]), 0);
+  assert.equal(heading({}, ['linked'], [0, -177]), 180);
+  assert.equal(heading({}, ['linked'], [0, -178]), 0);
+  assert.equal(heading({}, [], [0, -177]), 0);
 });
