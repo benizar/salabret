@@ -61,7 +61,7 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
     "geometry-action", "geometry-tools", "manual-tools", "simplify-target", "vertex-limit", "vertex-slider",
     "vertex-minimum", "save-geometry", "accept-geometry", "undo-geometry", "restore-geometry", "save-group-geometry",
     "shape-preview",
-    "cancel-geometry", "geometry-save-actions", "geometry-feedback", "reshape-tools", "magic-shape", "transform-tools", "split-geometry", "new-capture",
+    "cancel-geometry", "geometry-save-actions", "geometry-feedback", "reshape-tools", "magic-shape", "transform-tools", "split-geometry", "new-capture", "trim-capture",
     "review-save-controls", "review-save-status", "review-save",
     "geometry-title", "geometry-hint", "geometry-vertices", "geometry-handles",
     "geometry-handle-rotate", "geometry-freehand",
@@ -217,7 +217,11 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
   const distributedReview = () => assignedReview(currentCollection()?.review_policy);
   const sharedPool = () => currentCollection()?.review_policy === GENEROUS_REVIEW;
   let reviewPool = null;
+  let reviewMembers = [];
   const poolParticipant = () => reviewPool?.reviewers.find(
+    person => person.reviewer_id === activeReviewer?.reviewer_id,
+  );
+  const canAuthorCapture = () => !managedReview() || reviewMembers.some(
     person => person.reviewer_id === activeReviewer?.reviewer_id,
   );
   const strategyPicker = reviewStrategyPicker((policy, reviewerIds, batchSize) => {
@@ -796,6 +800,7 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
     if (collection !== currentCollection()) return;
     collection.review_policy = workflowSummary.policy;
     reviewPool = workflowSummary.policy === GENEROUS_REVIEW ? workflowSummary : null;
+    reviewMembers = workflowSummary.reviewers;
     strategyPicker.update(workflowSummary);
   }
 
@@ -903,8 +908,8 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
     }
     const index = items.findIndex(item => itemId(item) === (draft.pausedEdit?.itemId ?? draft.reference));
     if (index >= 0) position = index;
-    if (draft.mode === "create" && (poolParticipant() || !ui.draw.disabled)) {
-      if (sharedPool()) {
+    if (draft.mode === "create" && canAuthorCapture()) {
+      if (draft.pausedEdit || managedReview()) {
         resetSelection();
         startGeometryEdit();
         startCaptureDraft({reference: allItems.find(item => itemId(item) === draft.reference), resume: draft.pausedEdit});
@@ -1415,7 +1420,7 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
       || (mode === "edit" && ((managedReview() && !sharedPool()) || cut.pending || transformHandles.dragging));
     const editing = mode === "edit";
     const creating = mode === "create";
-    const authoring = Boolean(poolParticipant());
+    const authoring = canAuthorCapture();
     const singleGeometry = editingLayers.length === 1;
     const canAcceptDraft = creating && singleGeometry && !busy && !drawingDraft
       && !cut.pending && !transformHandles.dragging && (!cut.drawing || cut.selectedPart);
@@ -1453,9 +1458,8 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
         || (distributedReview() && selectedItems().some(selected => !actionableAssignment(selected)))))
       || mode === "create"
     ));
-    ui.draw.hidden = sharedPool();
-    ui.draw.disabled = busy || proposalTriage || !geometryReady || distributedReview()
-      || (managedReview() && !activeReviewer)
+    ui.draw.hidden = managedReview();
+    ui.draw.disabled = busy || proposalTriage || !geometryReady || managedReview()
       || !map.pm || !collectionId() || mode === "edit";
     pilot.sync({
       editing, busy, suspended: Boolean(pausedEdit), available: singleGeometry, pixelSize: pixelSizeM, id: itemId(item),
@@ -1480,24 +1484,26 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
     for (const button of ui["transform-tools"].querySelectorAll("[data-transform]")) {
       button.disabled = !singleGeometry;
     }
-    const canTrim = authoring && (creating ? singleGeometry && !drawingDraft : editing && selectedCount === 1);
+    const canTrim = Boolean(pausedEdit) && singleGeometry && !drawingDraft;
     const canSplit = singleGeometry && !creating && !managedReview();
     ui["manual-tools"].hidden = !canAdjust && !canSplit && !creating && !multiple && !(editing && authoring);
     ui["manual-tools"].disabled = busy || multiple;
     ui["simplify-target"].hidden = !canAdjust && !multiple;
     ui["new-capture"].hidden = !editing || !authoring;
-    ui["new-capture"].disabled = busy || transformHandles.dragging;
+    ui["new-capture"].disabled = busy || cut.drawing || transformHandles.dragging;
+    ui["trim-capture"].hidden = !editing || !authoring || selectedCount !== 1;
+    ui["trim-capture"].disabled = busy || cut.drawing || cut.cuts.length > 0 || transformHandles.dragging;
     ui["geometry-freehand"].hidden = !creating && !(editing && authoring);
     ui["geometry-freehand"].disabled = busy || transformHandles.dragging || cut.drawing || cut.cuts.length > 0;
     ui["geometry-freehand"].querySelector("span").textContent = drawingDraft ? "Torna al contorn provisional" : "Dibuixa a mà";
     ui["geometry-freehand"].title = drawingDraft ? "Torna al contorn provisional sense acabar el dibuix"
       : "Dibuixa un contorn propi al mapa";
-    ui["accept-geometry"].hidden = managedReview() && !(sharedPool() && (editing || creating));
+    ui["accept-geometry"].hidden = managedReview() && !pausedEdit && !(sharedPool() && editing);
     ui["accept-geometry"].title = pausedEdit ? "Accepta la captura nova i torna a la revisió"
       : sharedPool()
       ? "Desa el contorn, accepta la captura i continua la revisió"
       : "Desa, accepta i passa a editar la captura següent";
-    ui["save-geometry"].hidden = !managedReview() || sharedPool();
+    ui["save-geometry"].hidden = !managedReview() || sharedPool() || Boolean(pausedEdit);
     ui["geometry-save-actions"].hidden = editing && !managedReview();
     const changingGeometry = busy || transformHandles.dragging || !editingLayers.length;
     ui["undo-geometry"].disabled = changingGeometry
@@ -1510,7 +1516,7 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
     ui["split-geometry"].disabled = busy || transformHandles.dragging || (!canTrim && !canSplit);
     ui["split-geometry"].setAttribute("aria-pressed", String(cut.drawing));
     ui["split-geometry"].querySelector("span").textContent = cut.drawing
-      ? "Atura el tall" : cut.cuts.length ? "Continua tallant" : authoring ? "Retalla" : "Parteix la captura";
+      ? "Atura el tall" : cut.cuts.length ? "Continua tallant" : pausedEdit ? "Retalla" : "Parteix la captura";
     ui["split-geometry"].title = cut.drawing ? "Atura l’eina i conserva els talls previsualitzats"
       : "Afig vèrtexs amb clic esquerre i acaba la línia amb clic dret";
     ui["save-geometry"].disabled = ui["accept-geometry"].disabled =
@@ -1559,7 +1565,7 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
     });
     ui.edit.setAttribute("aria-pressed", String(editing || Boolean(pausedEdit)));
     ui["edit-label"].textContent = multiple ? "Edició múltiple"
-      : editing || pausedEdit ? "Edició activa" : managedReview() && !sharedPool() ? "Proposa edició" : "Edita";
+      : editing || pausedEdit ? "Edició activa" : "Edita";
     ui["geometry-title"].textContent = creating ? "Crea una captura"
       : multiple ? `Ajusta ${editingLayers.length} captures` : "Ajusta la captura";
     ui.edit.title = pausedEdit ? "Torna a la captura en revisió"
@@ -2485,9 +2491,6 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
   }
 
   ui["split-geometry"].addEventListener("click", () => {
-    if (sharedPool() && mode === "edit") {
-      startCaptureDraft({geometry: selectedContour(), tool: "clone"});
-    }
     if (cut.drawing) {
       cut.stop();
       resumeGeometryInput();
@@ -2548,7 +2551,7 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
   function beginSelectedEdit() {
     setMessage();
     setNotice("geometry-feedback");
-    if (sharedPool() && selectedItems().some(item => !actionableAssignment(item))) {
+    if (managedReview() && selectedItems().some(item => !actionableAssignment(item))) {
       showGeometryHint();
       return;
     }
@@ -2594,7 +2597,7 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
     const nextId = advance ? nextUnselectedItemId() : undefined;
     if (mode === "create") {
       if (pausedEdit && cut.drawing && !cut.selectedPart) return;
-      saveDraft(!managed || sharedPool(), pausedEdit ? undefined : nextId);
+      saveDraft(!managed || Boolean(pausedEdit), pausedEdit ? undefined : nextId);
       return;
     }
     if (cut.cuts.length) {
@@ -2761,6 +2764,10 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
   }
 
   ui["new-capture"].addEventListener("click", () => startCaptureDraft());
+  ui["trim-capture"].addEventListener("click", () => {
+    startCaptureDraft({geometry: selectedContour(), tool: "clone"});
+    ui["split-geometry"].click();
+  });
   ui.draw.addEventListener("click", () => {
     if (mode === "create") openGeometryPanel(ui.draw);
     else startCaptureDraft();
@@ -3105,7 +3112,7 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
       return;
     }
     if (typing || busy) return;
-    if (mode === "edit" && poolParticipant() && (event.ctrlKey || event.metaKey)
+    if (mode === "edit" && canAuthorCapture() && (event.ctrlKey || event.metaKey)
         && !event.altKey && !event.shiftKey && !cut.drawing && !transformHandles.dragging) {
       const key = event.key.toLowerCase();
       const scope = geometryDraftKey();

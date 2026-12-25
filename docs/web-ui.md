@@ -164,6 +164,11 @@ la ronda:
 El mode local sense ronda continua disponible. L’estratègia, les cues i
 les decisions es guarden al `review.gpkg` i viatgen amb el paquet Salabret.
 
+Les eines d’**Edita** i de creació són les mateixes en local i en les
+revisions d’equip. L’estratègia determina qui pot decidir sobre una captura
+existent. Les persones participants poden afegir captures noves ja
+acceptades sense alterar els lots ni els vots de les captures existents.
+
 El servidor actualitza automàticament `review_items` i `review_history` i
 intenta consolidar el WAL. **Sincronitza ara** força aquesta operació;
 si un lector extern el manté ocupat, l’avís continua visible. El WAL forma

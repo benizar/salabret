@@ -19,6 +19,9 @@ from httpx import Response
 from shapely.geometry import Polygon, box, mapping, shape
 
 from salabret_review import create_app
+from salabret_review.review_workflow import (
+    ALL_REVIEW_POLICY, DISTRIBUTED_REVIEW_POLICY, MANAGED_REVIEW_POLICY,
+)
 
 
 @pytest.fixture
@@ -30,6 +33,36 @@ def client(tmp_path: Path):
             yield test_client
     except TypeError as error:
         pytest.skip(f"Incompatible optional FastAPI/httpx versions: {error}")
+
+
+@pytest.mark.parametrize("policy", [
+    DISTRIBUTED_REVIEW_POLICY, ALL_REVIEW_POLICY, MANAGED_REVIEW_POLICY,
+])
+def test_authoring_a_new_capture_does_not_change_the_review_roster(
+    client: TestClient, policy: str,
+) -> None:
+    """Only participants can add accepted captures, independently of existing votes."""
+    from salabret_review import ImportItem, ReviewService
+
+    service = ReviewService(client.app.state.repository)
+    service.create_collection("Captures", collection_id="masks", working_crs="EPSG:4326")
+    service.import_items("masks", [
+        ImportItem(f"mask-{index}", box(index, 41, index + 0.001, 41.001))
+        for index in range(3)
+    ], source_crs="EPSG:4326")
+    reviewers = [service.create_reviewer(name, enroll=False).reviewer_id
+                 for name in ("Ada", "Bernat", "Carla", "David")]
+    service.configure_review_workflow("masks", reviewers[:3], policy=policy)
+    assignments = service.repository.list_assignments("masks")
+    endpoint = "/api/collections/masks/items/manual"
+    payload = {"geometry": mapping(box(2.1, 41, 2.101, 41.001)), "crs": "EPSG:4326", "accept": True}
+    assert client.post(endpoint, headers={"X-Reviewer-ID": reviewers[3]}, json=payload).status_code == 409
+    response = client.post(endpoint, headers={"X-Reviewer-ID": reviewers[0]}, json=payload)
+    assert response.status_code == 201
+    item_id = response.json()["properties"]["_proposal_materialized_item_id"]
+    assert service.repository.get_item("masks", item_id).review_state == "reviewed"
+    assert service.repository.list_assignments("masks") == assignments
+    assert [item.item_id for item in service.active_items("masks")] == [item_id]
 
 
 def test_legacy_roi_evidence_uses_recorded_context_bounds(tmp_path: Path) -> None:

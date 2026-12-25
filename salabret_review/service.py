@@ -35,7 +35,7 @@ from .repository import (
     VersionConflictError,
 )
 from .review_workflow import (
-    ALL_REVIEW_POLICY, GENEROUS_REVIEW_POLICY, MANAGED_REVIEW_POLICY, QUEUE_REVIEW_POLICIES,
+    ALL_REVIEW_POLICY, MANAGED_REVIEW_POLICY, QUEUE_REVIEW_POLICIES,
 )
 
 
@@ -852,12 +852,10 @@ class ReviewService:
         tools: Sequence[str] = (),
         operator: str | None = None,
     ) -> GeometryProposal:
-        """Store an attributed contribution, optionally accepting it in the shared pool."""
+        """Store an attributed contribution, optionally accepting the new capture."""
         collection = self.repository.get_collection(collection_id)
         if collection.review_policy == "single":
             raise ValueError("Geometry proposals require independent review")
-        if accept and collection.review_policy != GENEROUS_REVIEW_POLICY:
-            raise ValueError("En una ronda independent, la captura nova es presenta com a proposta.")
         normalized = _transform_geometry(
             geometry,
             geometry_crs,

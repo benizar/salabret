@@ -6,7 +6,9 @@ import json
 import sqlite3
 from typing import Any, Sequence
 from ..models import GeometryProposal
-from ..review_workflow import ASSIGNED_REVIEW_POLICIES, GENEROUS_REVIEW_POLICY
+from ..review_workflow import (
+    ASSIGNED_REVIEW_POLICIES, GENEROUS_REVIEW_POLICY, QUEUE_REVIEW_POLICIES,
+)
 
 from .base import ItemNotFoundError, ReviewRepositoryError, VersionConflictError, _now
 from .items import ItemStore
@@ -21,7 +23,7 @@ class GeometryStore(ItemStore):
         reviewer_id: str,
         proposals: Sequence[dict[str, Any]],
     ) -> list[GeometryProposal]:
-        """Store proposals and materialize shared-pool contributions in one transaction."""
+        """Store proposals and materialize new captures in one transaction when needed."""
         if not proposals:
             raise ValueError("At least one geometry proposal is required")
         timestamp = _now()
@@ -40,10 +42,14 @@ class GeometryStore(ItemStore):
                 SELECT r.display_name, EXISTS (
                     SELECT 1 FROM gr_review_pool_members m
                     WHERE m.collection_id = ? AND m.reviewer_id = r.reviewer_id
-                ) AS pool_member
+                ) AS pool_member, EXISTS (
+                    SELECT 1 FROM gr_review_assignments a
+                    WHERE a.collection_id = ? AND a.reviewer_id = r.reviewer_id
+                      AND a.state != 'cancelled'
+                ) AS assigned_member
                 FROM gr_reviewers r WHERE r.reviewer_id = ? AND r.active = 1
                 """,
-                (collection_id, reviewer_id),
+                (collection_id, collection_id, reviewer_id),
             ).fetchone()
             if reviewer is None:
                 raise ItemNotFoundError(f"Reviewer not found: {reviewer_id}")
@@ -52,13 +58,13 @@ class GeometryStore(ItemStore):
                 kind = str(proposal["kind"])
                 source_item_id = proposal.get("source_item_id")
                 base_item_version = proposal.get("base_item_version")
-                pool_capture = shared_pool and kind == "new"
                 accept = proposal.get("accept", False)
-                if accept and not pool_capture:
-                    raise ReviewRepositoryError("Només es poden acceptar captures noves en la revisió A estall.")
-                if pool_capture and not reviewer["pool_member"]:
-                    raise ReviewRepositoryError("Només les participants de la revisió A estall poden afegir captures.")
-                if distributed and not pool_capture:
+                new_capture = kind == "new" and (shared_pool or accept)
+                if accept and (kind != "new" or policy["review_policy"] not in QUEUE_REVIEW_POLICIES):
+                    raise ReviewRepositoryError("L’acceptació directa només està disponible per a captures noves.")
+                if new_capture and not reviewer["pool_member" if shared_pool else "assigned_member"]:
+                    raise ReviewRepositoryError("Només les persones participants poden afegir captures.")
+                if distributed and not new_capture:
                     if kind != "edit":
                         raise ReviewRepositoryError("La revisió repartida treballa amb captures existents.")
                     assignment = connection.execute(
@@ -111,7 +117,7 @@ class GeometryStore(ItemStore):
                     ),
                 )
                 materialized_item_id = None
-                if pool_capture:
+                if new_capture:
                     suffix = proposal_id.removeprefix("proposal-")
                     materialized_item_id = f"contribution-{suffix}"
                     contribution = {
@@ -168,7 +174,7 @@ class GeometryStore(ItemStore):
                     ),
                 )
                 proposal_ids.append(proposal_id)
-        if shared_pool and any(proposal["kind"] == "new" for proposal in proposals):
+        if any(proposal["kind"] == "new" and (shared_pool or proposal.get("accept")) for proposal in proposals):
             self._sync_after_mutation()
         return self.list_geometry_proposals(
             collection_id,
