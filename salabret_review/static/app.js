@@ -63,7 +63,7 @@ import {captureBadge} from './review-symbols.js';
     "cancel-geometry", "geometry-save-actions", "geometry-feedback", "reshape-tools", "magic-shape", "transform-tools", "split-geometry",
     "review-save-controls", "review-save-status", "review-save",
     "geometry-title", "geometry-hint", "geometry-vertices", "geometry-handles",
-    "geometry-handle-rotate", "geometry-freehand",
+    "geometry-freehand",
     "geometry-pilot", "geometry-pilot-pixels",
     "proposal-section", "proposal-mode", "proposal-list",
     "toggle-mask-summary", "active-mask-summary", "active-mask-data",
@@ -133,7 +133,8 @@ import {captureBadge} from './review-symbols.js';
   let preferredTransformation = null;
   try {
     const saved = window.localStorage.getItem(transformationPreference);
-    if (["vertices", "scale", "rotate"].includes(saved)) preferredTransformation = saved;
+    if (saved === "vertices") preferredTransformation = saved;
+    if (saved === "scale" || saved === "rotate") preferredTransformation = "scale";
   } catch { /* Keep the choice in this tab if storage is unavailable. */ }
   let drawingDraft = false;
   let draftReference = null;
@@ -159,11 +160,6 @@ import {captureBadge} from './review-symbols.js';
       recordGeometryTool(layer, tool);
       resetSimplification();
       rememberGeometryStep();
-      updateButtons();
-    },
-    modeChanged(rotating) {
-      geometryInput = rotating ? "rotate" : "scale";
-      rememberTransformation();
       updateButtons();
     },
     moving(layer, active) {
@@ -1328,8 +1324,7 @@ import {captureBadge} from './review-symbols.js';
     ui["transform-tools"].disabled = busy || !canAdjust;
     ui["geometry-vertices"].setAttribute("aria-pressed", String(singleGeometry && geometryInput === "vertices"));
     ui["geometry-handles"].setAttribute("aria-pressed", String(singleGeometry && geometryInput === "scale"));
-    ui["geometry-handle-rotate"].setAttribute("aria-pressed", String(singleGeometry && geometryInput === "rotate"));
-    ui["geometry-handles"].disabled = ui["geometry-handle-rotate"].disabled = !singleGeometry;
+    ui["geometry-handles"].disabled = !singleGeometry;
     for (const button of ui["transform-tools"].querySelectorAll("[data-transform]")) {
       button.disabled = !singleGeometry;
     }
@@ -2040,8 +2035,8 @@ import {captureBadge} from './review-symbols.js';
   function resumeGeometryInput() {
     if (editingLayers.length !== 1 || drawingDraft || cut.drawing || cut.cuts.length) return;
     const [layer] = editingLayers;
-    if (geometryInput === "scale" || geometryInput === "rotate") {
-      transformHandles.show(layer, {rotate: geometryInput === "rotate"});
+    if (geometryInput === "scale") {
+      transformHandles.show(layer);
     } else if (geometryInput === "vertices") {
       layer.pm.enable(geometryOptions);
       transformHandles.show(layer, {onlyCenter: true});
@@ -2083,9 +2078,10 @@ import {captureBadge} from './review-symbols.js';
     ui["vertex-minimum"].textContent = min;
   }
 
-  function setLayerGeometry(layer, geometry) {
+  function setLayerGeometry(layer, geometry, orientation) {
     const depth = geometry.type === "MultiPolygon" ? 2 : 1;
     layer.setLatLngs(L.GeoJSON.coordsToLatLngs(geometry.coordinates, depth));
+    transformHandles.setOrientation(layer, orientation);
   }
 
   function resetSimplification(base = editingLayers[0]?.toGeoJSON(false).geometry, preferred) {
@@ -2112,6 +2108,7 @@ import {captureBadge} from './review-symbols.js';
     const layers = editingLayers.map(layer => ({
       geometry: JSON.stringify(layer.toGeoJSON(false).geometry),
       tools: [...(geometryToolsByLayer.get(layer) || [])],
+      orientation: transformHandles.orientation(layer),
     }));
     const previous = geometryHistory.at(-1);
     const cutPreview = cut.snapshot();
@@ -2126,8 +2123,8 @@ import {captureBadge} from './review-symbols.js';
   function showGeometryStep(step, feedback) {
     pauseGeometryInput();
     editingLayers.forEach((layer, index) => {
-      const {geometry, tools} = step.layers[index];
-      setLayerGeometry(layer, JSON.parse(geometry));
+      const {geometry, tools, orientation} = step.layers[index];
+      setLayerGeometry(layer, JSON.parse(geometry), orientation);
       geometryToolsByLayer.set(layer, [...tools]);
     });
     cut.restore(editingLayers[0], step.cutPreview);
@@ -2246,7 +2243,7 @@ import {captureBadge} from './review-symbols.js';
     button.addEventListener("click", () => previewGeometry(button.dataset.transform));
   });
   for (const [id, input] of [
-    ["geometry-vertices", "vertices"], ["geometry-handles", "scale"], ["geometry-handle-rotate", "rotate"],
+    ["geometry-vertices", "vertices"], ["geometry-handles", "scale"],
   ]) {
     ui[id].addEventListener("click", () => {
       pauseGeometryInput();
@@ -2530,6 +2527,7 @@ import {captureBadge} from './review-symbols.js';
     if (!drawingDraft || mode !== "create") return;
     const [draft] = editingLayers;
     draft.setLatLngs(event.layer.getLatLngs());
+    transformHandles.setOrientation(draft);
     map.removeLayer(event.layer);
     recordGeometryTool(draft, "freehand");
     endDraftDrawing();
