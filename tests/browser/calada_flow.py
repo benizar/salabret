@@ -835,17 +835,22 @@ def exercise_mask_metadata(browser: webdriver.Chrome) -> None:
         margin.send_keys(Keys.CONTROL, 'a')
         margin.send_keys(str(pixels), Keys.TAB)
 
+    def click_geometry_action(name: str) -> None:
+        button = by_id(name)
+        browser.execute_script("arguments[0].scrollIntoView({block: 'center'})", button)
+        button.click()
+
     active_mask = lambda: browser.find_element(By.CSS_SELECTOR, '#map path.review-mask-active')
     set_margin(0)
     magic.click()
     wait.until(lambda _: by_id('shape-preview').text)
     magic_width = active_mask().size['width']
-    by_id('restore-geometry').click()
+    click_geometry_action('restore-geometry')
     set_margin(8)
     magic.click()
     wait.until(lambda _: by_id('shape-preview').text.endswith('+ 8 px') and slider.is_enabled())
     assert active_mask().size['width'] > magic_width
-    by_id('restore-geometry').click()
+    click_geometry_action('restore-geometry')
     set_margin(0)
     magic.click()
     wait.until(lambda _: by_id('shape-preview').text and slider.is_enabled())
@@ -858,12 +863,12 @@ def exercise_mask_metadata(browser: webdriver.Chrome) -> None:
     angle.click()
     wait.until(lambda _: limit.get_property('value') == '6' and slider.is_enabled())
     angle_width = active_mask().size['width']
-    by_id('undo-geometry').click()
+    click_geometry_action('undo-geometry')
     set_margin(-1)
     angle.click()
     wait.until(lambda _: by_id('shape-preview').text.endswith('− 1 px') and slider.is_enabled())
     assert active_mask().size['width'] < angle_width
-    by_id('undo-geometry').click()
+    click_geometry_action('undo-geometry')
     set_margin(0)
     angle.click()
     wait.until(lambda _: limit.get_property('value') == '6' and slider.is_enabled())
@@ -1359,7 +1364,7 @@ def exercise_mask_metadata(browser: webdriver.Chrome) -> None:
     assert 'conservats en aquesta pestanya' in by_id('review-save-status').text
     ActionChains(browser).move_to_element_with_offset(by_id('map'), 0, -85).click().perform()
     begin_multi()
-    by_id('undo-geometry').click()
+    click_geometry_action('undo-geometry')
     assert sorted(path.get_dom_attribute('d') for path in bulk_paths()) == before
     by_id('split-view').click()
     Select(by_id('overview-scale')).select_by_value('1')
@@ -1395,7 +1400,7 @@ def exercise_mask_metadata(browser: webdriver.Chrome) -> None:
     saved_path = active_path()
     browser.find_element(By.CSS_SELECTOR, '.geometry-handle-center').send_keys(Keys.ARROW_RIGHT)
     wait.until(lambda _: active_path() != saved_path and by_id('undo-geometry').is_enabled())
-    by_id('restore-geometry').click()
+    click_geometry_action('restore-geometry')
     assert active_path() == saved_path
     browser.find_element(By.CSS_SELECTOR, '.geometry-handle-center').send_keys(Keys.ARROW_RIGHT)
     wait.until(lambda _: active_path() != saved_path)
@@ -1403,7 +1408,7 @@ def exercise_mask_metadata(browser: webdriver.Chrome) -> None:
     wait.until(lambda _: 'Esborrany recuperat' in by_id('geometry-feedback').text
                and by_id('restore-geometry').is_enabled())
     recovered_path = active_path()
-    by_id('restore-geometry').click()
+    click_geometry_action('restore-geometry')
     assert active_path() != recovered_path
     wait.until(lambda _: by_id('review-save-status').text == 'Tot desat')
     print('OK: edició múltiple, marge, desfer, desament i sincronització')
