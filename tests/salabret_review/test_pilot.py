@@ -110,3 +110,46 @@ def test_pilot_shares_map_context_with_scoped_assignments(tmp_path: Path) -> Non
         assert vote.status_code == 404
         decision = client.get(base + "/review-queue", headers=headers).json()["features"][0]
         assert decision["properties"]["_review_own_decision"] is None
+
+
+def test_pilot_can_propose_new_capture_and_accept_its_edited_contour(tmp_path: Path) -> None:
+    """Keep the original proposal and confirm the assigned edit and vote atomically."""
+    workspace = tmp_path / "pilot.gpkg"
+    service, (ada, bernat) = generous_workspace(workspace)
+    origin = "https://pilot.example.ts.net:8443"
+    config = tmp_path / "access.yaml"
+    config.write_text(yaml.safe_dump({
+        "origin": origin, "collection": "masks", "reviewers": {"ada@example.test": ada, "bernat@example.test": bernat},
+    }))
+    with TestClient(create_pilot_app(workspace, config)) as client:
+        author = {"Tailscale-User-Login": "ada@example.test", "Origin": origin}
+        reviewer = {"Tailscale-User-Login": "bernat@example.test", "Origin": origin}
+        workspace_id = client.get("/api/workspaces", headers=author).json()[0]["workspace_id"]
+        base = f"/api/workspaces/{workspace_id}/collections/masks"
+        original = box(349980, 4550000, 349985, 4550005)
+        body = {"geometry": mapping(original), "crs": "EPSG:25831"}
+        assert client.post(base + "/items/manual", json={**body, "accept": True}, headers=author).status_code == 422
+        proposed = client.post(base + "/items/manual", json=body, headers=author)
+        assert proposed.status_code == 201
+        proposal = proposed.json()["properties"]
+        item_id = proposal["_proposal_materialized_item_id"]
+        assert proposal["_proposal_state"] == "submitted"
+        assert service.repository.get_item("masks", item_id).review_state == "pending"
+
+        claimed = client.post(base + "/review-queue/claim", headers=reviewer).json()["features"]
+        own, other = claimed
+        assert own["id"] == item_id
+        edited = box(349980, 4550000, 349986, 4550006)
+        edit = {"item_id": item_id, "version": 1, "assignment_version": 1, "geometry": mapping(edited)}
+        payload = {"items": [edit], "accept": True, "crs": "EPSG:25831"}
+        invalid = {"item_id": other["id"], "version": 2, "assignment_version": 1}
+        assert client.put(base + "/items/batch/geometry", headers=reviewer,
+                          json={**payload, "items": [edit, invalid]}).status_code == 409
+        assert service.repository.get_item("masks", item_id).geometry.equals(original)
+        accepted = client.put(base + "/items/batch/geometry", headers=reviewer, json=payload)
+        assert accepted.status_code == 200
+        item = service.repository.get_item("masks", item_id)
+        assert item.review_state == "reviewed" and item.geometry.equals(edited)
+        assert item.properties["review_contribution_reviewer_id"] == ada
+        original_proposal, = service.repository.list_geometry_proposals("masks")
+        assert original_proposal.state == "accepted" and original_proposal.geometry.equals(original)

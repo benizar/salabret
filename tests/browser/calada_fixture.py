@@ -19,7 +19,7 @@ from salabret_pipeline.gis_outputs.metadata import write_run_metadata
 from salabret_review import GeoPackageReviewRepository, ImportItem, ReviewService
 from rasterio.shutil import copy as raster_copy
 from rasterio.transform import from_origin
-from shapely.geometry import box
+from shapely.geometry import Polygon, box
 
 from salabret_web.app import create_web_app
 from salabret_web.config import DraftPreset, InputRoot, ReferenceMap, WebConfig
@@ -126,7 +126,7 @@ def fixture(root: Path) -> WebConfig:
     portable_review.import_items('masks', [
         ImportItem('lot-oest', box(350000, 4550000, 350005, 4550005)),
         ImportItem('lot-est', box(350010, 4550000, 350015, 4550005)),
-        ImportItem('lot-seguent', box(350020, 4550000, 350025, 4550005)),
+        ImportItem('lot-seguent', Polygon([(350020, 4550000), (350025, 4550000), (350023, 4550005)])),
     ], source_crs='EPSG:25831')
     write_run_metadata(portable, portable.with_name('run.yaml'), {
         'run': {'run_id': 'calada-portatil', 'completed_at': '2026-12-01T10:00:00Z',

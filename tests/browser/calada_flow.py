@@ -380,6 +380,15 @@ def exercise(browser: webdriver.Chrome) -> None:
     wait.until(lambda _: comparison_marks_fit())
     ActionChains(browser).double_click(divider).perform()
     assert overview.rect['width'] == start_width
+    divider.send_keys(Keys.HOME)
+    wait.until(lambda _: js("""
+        const bounds = document.getElementById('overview-map').getBoundingClientRect();
+        return ['.comparison-controls', '#overview-scale', '#comparison-basemap'].every(selector => {
+            const rect = document.querySelector(selector).getBoundingClientRect();
+            return rect.width > 0 && rect.left >= bounds.left && rect.right <= bounds.right;
+        });
+    """))
+    ActionChains(browser).double_click(divider).perform()
     responsive_actions()
     if not by_id('review-basemap').is_displayed():
         legend.send_keys(Keys.ENTER)
@@ -953,10 +962,12 @@ def exercise_mask_metadata(browser: webdriver.Chrome) -> None:
     wait.until(lambda _: not by_id('message').text)
     assert by_id('undo-geometry').is_enabled()
     by_id('geometry-title').send_keys('d')
+    assert not by_id('doubt-dialog').is_displayed()
+    by_id('geometry-title').send_keys('?')
     wait.until(lambda _: by_id('doubt-dialog').is_displayed())
     browser.switch_to.active_element.send_keys(Keys.ESCAPE)
     assert not by_id('doubt-dialog').is_displayed() and by_id('undo-geometry').is_enabled()
-    by_id('geometry-title').send_keys('d')
+    by_id('geometry-title').send_keys('?')
     by_id('doubt-dialog').find_element(By.CSS_SELECTOR, '[value=documentation]').click()
     wait.until(lambda _: current_capture() == 'accepted' and by_id('undo').is_enabled())
     item_url = f'{project_url}/api/workspaces/{workspace}/collections/masks/items/mask-with-evidence'
@@ -1438,7 +1449,26 @@ def exercise_portable_calada(browser: webdriver.Chrome) -> None:
     assert by_id('counter').text == '2 pendents de 3 captures'
     Select(by_id('status-filter')).select_by_value('accepted')
     wait.until(lambda _: by_id('current-id').text == 'lot-est')
-    print('OK: Motivada mostra tota la cua i reserva automàticament la següent tasca')
+    Select(by_id('status-filter')).select_by_value('all')
+    wait.until(lambda _: by_id('draw').is_enabled())
+    by_id('draw').click()
+    by_id('save-geometry').click()
+    wait.until(lambda _: by_id('counter').text == '3 pendents de 4 captures')
+    by_id('goto-input').clear()
+    by_id('goto-input').send_keys('lot-seguent', Keys.ENTER)
+    wait.until(lambda _: by_id('current-id').text == 'lot-seguent' and by_id('edit').is_enabled())
+    by_id('edit').click()
+    margin = by_id('geometry-pilot-pixels')
+    margin.send_keys(Keys.CONTROL, 'a')
+    margin.send_keys('0', Keys.TAB)
+    browser.find_element(By.CSS_SELECTOR, '#reshape-tools [data-shape="rectangle"]').click()
+    wait.until(lambda _: by_id('shape-preview').text == 'Rectangle')
+    assert by_id('accept').is_enabled() and by_id('accept-geometry').is_displayed()
+    by_id('accept-geometry').click()
+    wait.until(lambda _: by_id('counter').text == '2 pendents de 4 captures'
+               and not browser.find_elements(By.CSS_SELECTOR, '.geometry-handle-center'))
+    assert not by_id('geometry-action').is_displayed()
+    print('OK: Motivada reserva automàticament, admet captures noves i confirma autoformes en una acció')
 
 
 if __name__ == '__main__':

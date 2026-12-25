@@ -13,12 +13,14 @@ def distributed_geometry(
     assignment: sqlite3.Row,
     decision: str,
     timestamp: str,
+    *,
+    use_saved_edit: bool = True,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Resolve the latest own edit and close the other drafts in the same vote."""
     collection_id, item_id = current["collection_id"], current["item_id"]
     reviewer_id = assignment["reviewer_id"]
     proposal = None
-    if decision == "include":
+    if decision == "include" and use_saved_edit:
         proposal = connection.execute(
             """
             SELECT * FROM gr_geometry_proposals
@@ -34,6 +36,18 @@ def distributed_geometry(
         ).fetchone()
     changes: dict[str, Any] = {}
     audit: dict[str, Any] = {}
+    new_proposal = connection.execute(
+        """
+        UPDATE gr_geometry_proposals
+        SET state = ?, materialized_item_version = ?, resolved_at = ?
+        WHERE proposal_id = ? AND collection_id = ? AND materialized_item_id = ?
+          AND kind = 'new' AND state = 'submitted'
+        """,
+        ("accepted" if decision == "include" else "rejected", current["version"] + 1,
+         timestamp, current["source_id"], collection_id, item_id),
+    )
+    if new_proposal.rowcount:
+        audit["new_proposal_id"] = current["source_id"]
     if proposal is not None:
         proposal_id = proposal["proposal_id"]
         connection.execute(

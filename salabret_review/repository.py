@@ -10,6 +10,7 @@ from typing import Any, Sequence
 from .models import ReviewItem
 from .review_workflow import (
     ASSIGNED_REVIEW_POLICIES,
+    GENEROUS_REVIEW_POLICY,
     INDEPENDENT_REVIEW_POLICIES,
     MANAGED_REVIEW_POLICY,
 )
@@ -48,6 +49,7 @@ class GeoPackageReviewRepository(ReviewQueues):
         removal_reason: str | None,
         follow_up_category: str | None,
         note: str | None,
+        geometry_edits: dict[str, dict[str, Any]] | None = None,
     ) -> list[tuple[ReviewItem, dict[str, Any]]]:
         """Finalize one assigned review or resolve a completed independent roster."""
         if not submissions:
@@ -75,6 +77,8 @@ class GeoPackageReviewRepository(ReviewQueues):
             policy = collection["review_policy"]
             if policy not in INDEPENDENT_REVIEW_POLICIES:
                 raise ValueError("This collection does not use independent review")
+            if geometry_edits and (policy != GENEROUS_REVIEW_POLICY or decision != "include"):
+                raise ValueError("L’acceptació directa de contorns només està disponible en la revisió Motivada.")
             distributed = policy in ASSIGNED_REVIEW_POLICIES
             deferred = distributed and decision == "uncertain"
             reviewer = connection.execute(
@@ -123,6 +127,9 @@ class GeoPackageReviewRepository(ReviewQueues):
                     raise ReviewRepositoryError(
                         f"Candidate geometry changed after assignment: {item_id}"
                     )
+                direct_edit = (geometry_edits or {}).get(item_id)
+                if direct_edit is not None and direct_edit["expected_version"] != current["version"]:
+                    raise VersionConflictError(direct_edit["expected_version"], current["version"])
                 connection.execute(
                     """
                     UPDATE gr_review_assignments
@@ -243,10 +250,18 @@ class GeoPackageReviewRepository(ReviewQueues):
                 properties.pop("review_follow_up_note", None)
                 geometry_changes, geometry_audit = {}, {}
                 if distributed:
+                    has_new_contour = direct_edit is not None and "geometry_wkb" in direct_edit
                     geometry_changes, geometry_audit = distributed_geometry(
                         connection, current, assignment, decision, timestamp,
+                        use_saved_edit=not has_new_contour,
                     )
                     geometry_audit["deciding_assignment_id"] = int(assignment["assignment_id"])
+                    if has_new_contour:
+                        properties["area_m2"] = direct_edit["area_m2"]
+                        geometry_changes.update(
+                            geometry_wkb=direct_edit["geometry_wkb"], sort_key=direct_edit["sort_key"],
+                        )
+                        geometry_audit.update(direct_edit["audit"])
                 self._update_item(
                     connection,
                     collection_id,
@@ -287,6 +302,7 @@ class GeoPackageReviewRepository(ReviewQueues):
         removal_reason: str | None = None,
         follow_up_category: str | None = None,
         note: str | None = None,
+        geometry_edits: dict[str, dict[str, Any]] | None = None,
     ) -> list[tuple[ReviewItem, dict[str, Any]]]:
         """Submit independent decisions and resolve agreement atomically."""
         if self.get_collection(collection_id).review_policy in INDEPENDENT_REVIEW_POLICIES:
@@ -298,7 +314,10 @@ class GeoPackageReviewRepository(ReviewQueues):
                 removal_reason=removal_reason,
                 follow_up_category=follow_up_category,
                 note=note,
+                geometry_edits=geometry_edits,
             )
+        if geometry_edits:
+            raise ValueError("L’acceptació directa de contorns requereix la revisió Motivada.")
         if not submissions:
             raise ValueError("At least one review assignment is required")
         item_ids = [str(value.get("item_id", "")) for value in submissions]

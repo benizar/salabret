@@ -153,6 +153,8 @@ la ronda:
   La revisió reserva captures automàticament en entrar i en acabar la feina
   assignada. Les captures que encara no et corresponen es poden consultar.
   Els dubtes es mantenen a la cua pròpia i les decisions anteriors es conserven.
+  **Proposa nova** afig una captura pendent; **Desa i accepta** confirma
+  alhora el contorn editat i la decisió de la captura assignada.
 
 El mode local sense ronda continua disponible. L’estratègia, les cues i
 les decisions es guarden al `review.gpkg` i viatgen amb el paquet Salabret.

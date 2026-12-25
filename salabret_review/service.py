@@ -811,6 +811,35 @@ class ReviewService:
             proposals,
         )
 
+    def accept_pool_geometries(
+        self,
+        collection_id: str,
+        reviewer_id: str,
+        edits: Sequence[tuple[str, int, int, BaseGeometry | None]],
+        *,
+        geometry_crs: str,
+        tools_by_item: dict[str, tuple[str, ...]],
+        operator: str | None = None,
+    ) -> dict[str, Any]:
+        """Accept assigned Motivada captures and their edited contours in one transaction."""
+        collection = self.repository.get_collection(collection_id)
+        submissions, geometries = [], {}
+        for item_id, version, assignment_version, contour in edits:
+            edit: dict[str, Any] = {"expected_version": version}
+            if contour is not None:
+                geometry = _transform_geometry(contour, geometry_crs, collection.working_crs)
+                edit.update(
+                    geometry_wkb=to_wkb(geometry), sort_key=_sort_key(geometry, item_id),
+                    area_m2=_area_m2(geometry, collection.working_crs),
+                    audit=geometry_audit_payload(tools_by_item[item_id], operator),
+                )
+            geometries[item_id] = edit
+            submissions.append({"item_id": item_id, "assignment_version": assignment_version})
+        self.repository.submit_reviews(
+            collection_id, reviewer_id, submissions, decision="include", geometry_edits=geometries,
+        )
+        return self.reviewer_feature_collection(collection_id, reviewer_id)
+
     def propose_new_geometry(
         self,
         collection_id: str,
@@ -833,17 +862,19 @@ class ReviewService:
         )
         attributes = dict(properties or {})
         attributes["area_m2"] = _area_m2(normalized, collection.working_crs)
+        proposal_id = f"proposal-{uuid.uuid4().hex}"
         return self.repository.create_geometry_proposals(
             collection_id,
             reviewer_id,
             [
                 {
-                    "proposal_id": f"proposal-{uuid.uuid4().hex}",
+                    "proposal_id": proposal_id,
                     "kind": "new",
                     "source_item_id": None,
                     "base_item_version": None,
                     "geometry_wkb": to_wkb(normalized),
                     "properties": attributes,
+                    "sort_key": _sort_key(normalized, proposal_id),
                     "payload": geometry_audit_payload(tools, operator),
                 }
             ],
@@ -879,6 +910,7 @@ class ReviewService:
                         "_proposal_kind": proposal.kind,
                         "_proposal_state": proposal.state,
                         "_proposal_source_item_id": proposal.source_item_id,
+                        "_proposal_materialized_item_id": proposal.materialized_item_id,
                         "_proposal_base_item_version": proposal.base_item_version,
                         "_proposal_reviewer_id": proposal.reviewer_id,
                         "_proposal_reviewer_name": proposal.reviewer_name,

@@ -22,7 +22,7 @@ from .repository import (
     ReviewRepositoryError,
     VersionConflictError,
 )
-from .review_workflow import MANAGED_REVIEW_POLICY
+from .review_workflow import GENEROUS_REVIEW_POLICY, MANAGED_REVIEW_POLICY
 from .service import ReviewService
 from .shape_catalog import load_shape_catalog
 from .workspace import (
@@ -76,15 +76,15 @@ def _reviewer_json(reviewer) -> dict[str, Any]:
     }
 
 
-def _version(payload: dict[str, Any]) -> int:
-    if "version" not in payload:
-        raise ValueError("version is required")
+def _version(payload: dict[str, Any], key: str = "version") -> int:
+    if key not in payload:
+        raise ValueError(f"{key} is required")
     try:
-        version = int(payload["version"])
+        version = int(payload[key])
     except (TypeError, ValueError) as error:
-        raise ValueError("version must be an integer") from error
+        raise ValueError(f"{key} must be an integer") from error
     if version < 1:
-        raise ValueError("version must be at least 1")
+        raise ValueError(f"{key} must be at least 1")
     return version
 
 
@@ -655,7 +655,22 @@ def _create_application(
             },
             "operator": getattr(request.state, "session_actor", None),
         }
-        if repository.get_collection(collection_id).review_policy != "single":
+        policy = repository.get_collection(collection_id).review_policy
+        if policy == GENEROUS_REVIEW_POLICY and accept:
+            return service.accept_pool_geometries(
+                collection_id,
+                request_reviewer_id(request),
+                [
+                    (
+                        item_id, version, _version(raw_item, "assignment_version"),
+                        _geometry(raw_item) if "geometry" in raw_item else None,
+                    )
+                    for (item_id, version), raw_item in zip(selected, raw_items, strict=True)
+                ],
+                geometry_crs=str(payload["crs"]),
+                **audit,
+            )
+        if policy != "single":
             if accept or decision["review_action"]:
                 raise ValueError("En una ronda independent, cal presentar la proposta geomètrica i votar per separat.")
             proposals = service.propose_geometry_edits(

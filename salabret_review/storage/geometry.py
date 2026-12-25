@@ -6,7 +6,7 @@ import json
 import sqlite3
 from typing import Any, Sequence
 from ..models import GeometryProposal
-from ..review_workflow import ASSIGNED_REVIEW_POLICIES
+from ..review_workflow import ASSIGNED_REVIEW_POLICIES, GENEROUS_REVIEW_POLICY
 
 from .base import ItemNotFoundError, ReviewRepositoryError, VersionConflictError, _now
 from .items import ItemStore
@@ -21,7 +21,7 @@ class GeometryStore(ItemStore):
         reviewer_id: str,
         proposals: Sequence[dict[str, Any]],
     ) -> list[GeometryProposal]:
-        """Persist reviewer-attributed geometry proposals without mutating items."""
+        """Store proposals and enqueue new captures in Motivada without accepting them."""
         if not proposals:
             raise ValueError("At least one geometry proposal is required")
         timestamp = _now()
@@ -34,9 +34,16 @@ class GeometryStore(ItemStore):
             if policy is None:
                 raise ItemNotFoundError(f"Collection not found: {collection_id}")
             distributed = policy["review_policy"] in ASSIGNED_REVIEW_POLICIES
+            shared_pool = policy["review_policy"] == GENEROUS_REVIEW_POLICY
             reviewer = connection.execute(
-                "SELECT 1 FROM gr_reviewers WHERE reviewer_id = ? AND active = 1",
-                (reviewer_id,),
+                """
+                SELECT r.display_name, EXISTS (
+                    SELECT 1 FROM gr_review_pool_members m
+                    WHERE m.collection_id = ? AND m.reviewer_id = r.reviewer_id
+                ) AS pool_member
+                FROM gr_reviewers r WHERE r.reviewer_id = ? AND r.active = 1
+                """,
+                (collection_id, reviewer_id),
             ).fetchone()
             if reviewer is None:
                 raise ItemNotFoundError(f"Reviewer not found: {reviewer_id}")
@@ -45,7 +52,10 @@ class GeometryStore(ItemStore):
                 kind = str(proposal["kind"])
                 source_item_id = proposal.get("source_item_id")
                 base_item_version = proposal.get("base_item_version")
-                if distributed:
+                pool_capture = shared_pool and kind == "new"
+                if pool_capture and not reviewer["pool_member"]:
+                    raise ReviewRepositoryError("Només les participants de la revisió Motivada poden proposar captures.")
+                if distributed and not pool_capture:
                     if kind != "edit":
                         raise ReviewRepositoryError("La revisió repartida treballa amb captures existents.")
                     assignment = connection.execute(
@@ -97,6 +107,33 @@ class GeometryStore(ItemStore):
                         timestamp,
                     ),
                 )
+                materialized_item_id = None
+                if pool_capture:
+                    suffix = proposal_id.removeprefix("proposal-")
+                    materialized_item_id = f"contribution-{suffix}"
+                    contribution = {
+                        "proposal_id": proposal_id, "reviewer_id": reviewer_id,
+                        "reviewer_name": reviewer["display_name"], "kind": "new",
+                    }
+                    self._insert_item(connection, collection_id, {
+                        "item_id": materialized_item_id, "geometry_wkb": proposal["geometry_wkb"],
+                        "properties": {
+                            **proposal.get("properties", {}),
+                            "review_contribution": contribution,
+                            "review_contribution_reviewer_id": reviewer_id,
+                            "review_contribution_reviewer_name": reviewer["display_name"],
+                        },
+                        "source_id": proposal_id, "decision": "include", "review_state": "pending",
+                        "sort_key": proposal["sort_key"],
+                    }, "new_proposal_materialized", timestamp)
+                    connection.execute(
+                        """
+                        UPDATE gr_geometry_proposals
+                        SET materialized_item_id = ?, materialized_item_version = 1
+                        WHERE proposal_id = ?
+                        """,
+                        (materialized_item_id, proposal_id),
+                    )
                 connection.execute(
                     """
                     INSERT INTO gr_audit_events (
@@ -106,7 +143,7 @@ class GeometryStore(ItemStore):
                     """,
                     (
                         collection_id,
-                        source_item_id,
+                        source_item_id or materialized_item_id,
                         (
                             "geometry_edit_proposed"
                             if kind == "edit"
@@ -125,6 +162,8 @@ class GeometryStore(ItemStore):
                     ),
                 )
                 proposal_ids.append(proposal_id)
+        if shared_pool and any(proposal["kind"] == "new" for proposal in proposals):
+            self._sync_after_mutation()
         return self.list_geometry_proposals(
             collection_id,
             proposal_ids=proposal_ids,
