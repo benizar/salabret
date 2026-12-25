@@ -1235,7 +1235,7 @@ def test_remove_manual_create_export_and_static_ui(client: TestClient) -> None:
     assert "completeBoxSelection" in script.text
     assert "/items/batch/geometry" in script.text
     assert '"X-Reviewer-ID"' in script.text
-    assert 'managedReview() ? "review-queue" : "items"' in script.text
+    assert 'managedReview() && activeReviewer ? "review-queue" : "items"' in script.text
     assert "/reviews/batch" in script.text
     assert "loadWorkflowSummary" in script.text
     assert "Acceptades per mi" in script.text

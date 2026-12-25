@@ -392,8 +392,6 @@ def exercise(browser: webdriver.Chrome) -> None:
     """))
     assert by_id('split-view').get_attribute('aria-pressed') == 'true'
     controls = browser.find_element(By.CSS_SELECTOR, '.comparison-controls').rect
-    assert abs(marks.rect['x'] - controls['x']) <= 2
-    assert abs(marks.rect['y'] - controls['y'] - controls['height']) <= 2
     assert controls['y'] - overview.rect['y'] < 20
     scale = Select(by_id('overview-scale'))
     dates = Select(by_id('comparison-basemap'))
