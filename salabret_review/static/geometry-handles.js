@@ -87,16 +87,20 @@ export function geometryHandles(L, map, {changed, moving}) {
     return Object.fromEntries(Object.entries(local).map(([name, point]) => [name, toMap(point)]));
   }
 
-  function drawFrame(points, toLatLng = point => map.unproject(point), grabbed) {
+  function drawFrame(points, {zoom = map.getZoom(), grabbed} = {}) {
+    const toLatLng = point => map.unproject(point, zoom);
     if (!centerOnly) frame.setLatLngs([...corners, corners[0]].map(position => toLatLng(points[position])));
     for (const [position, marker] of handles) {
       if (position !== grabbed) marker.setLatLng(toLatLng(points[position]));
       const element = marker.getElement();
       if (element && opposite[position]) {
         const {x, y} = points[position].subtract(points.center);
-        const direction = Math.round(Math.atan2(y, x) / (Math.PI / 4));
+        const angle = Math.atan2(y, x);
+        const direction = Math.round(angle / (Math.PI / 4));
         element.style.cursor = resizeCursors[(direction + 4) % 4];
-        element.querySelector('svg').style.rotate = `${orientations.get(layer)}rad`;
+        // The corner glyph is drawn along the north-east diagonal; the edge glyph is horizontal.
+        const offset = edgeAxes[position] ? 0 : Math.PI / 4;
+        element.querySelector('svg').style.rotate = `${angle + offset}rad`;
       }
     }
   }
@@ -141,7 +145,10 @@ export function geometryHandles(L, map, {changed, moving}) {
     }
     const move = point => map.unproject(transform(point), zoom);
     layer.setLatLngs(mapVertices(vertices, move));
-    drawFrame(framePoints, move, handle);
+    const movedFrame = Object.fromEntries(
+      Object.entries(framePoints).map(([name, point]) => [name, transform(point)]),
+    );
+    drawFrame(movedFrame, {zoom, grabbed: handle});
   }
 
   function iconPath(position) {
