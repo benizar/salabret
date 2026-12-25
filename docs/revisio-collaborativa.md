@@ -12,7 +12,7 @@ calades i capes poden veure els col·laboradors.
 |---|---|---|
 | Individual, web local o Tauri | GeoPackage local | Perfils locals de **Persones** |
 | Pilot privat amb equip reduït | Còpia GeoPackage, amb un únic procés de Revisió | Identitats Tailscale autoritzades per campanya |
-| Equip a la mateixa xarxa o remot | Revisió en PostGIS, amb una única API | Comptes autenticats i membres per campanya |
+| Equip a la mateixa xarxa o remot | API de Revisió; GeoPackage al pilot, PostGIS en la fase de concurrència | Comptes autenticats i membres per campanya |
 | Tasques sense connexió, més endavant | Assignacions emeses pel servidor; retorn de propostes versionades | Paquets GeoPackage de treball, sense fusió directa de fitxers |
 
 Tauri pot empaquetar el client i el servei local per al primer mode o obrir la
@@ -62,8 +62,12 @@ el mode autenticat per a col·laboradors.
 
 4. Obri l’origen HTTPS des d’un dispositiu autoritzat. Revisió mostra
    el conjunt de captures i reserva feina automàticament. Per a un segon
-   compte, cal donar-li accés a la tailnet i afegir el seu perfil a
-   `access.yaml`. Reinicia el pilot quan canvies el fitxer d’accés.
+   compte, cal donar-li accés a la tailnet i vincular a `access.yaml` un
+   perfil actiu que ja forme part de la revisió publicada. Lleva la vinculació
+   per revocar el compte: el canvi s’aplica a partir de la petició següent
+   i conserva les seues assignacions, decisions i autoria. `reviewers: {}`
+   revoca tothom. Els canvis d’origen, col·lecció o catàleg WMS es fan amb
+   el pilot aturat i s’apliquen en arrancar-lo de nou.
 
 El pilot accepta una sola col·lecció i identitats provisionades explícitament.
 La resta del workbench, l’exportació i l’administració no estan muntats a
@@ -145,19 +149,23 @@ i si la ronda ja ha estat resolta.
    i objectius Make. Verificar primer en local que el servei només exposa
    rutes de Revisió i les dades publicades. Després, validar dues identitats
    de la tailnet, la revocació d’accés i l’assignació disjunta de lots.
-2. **PostGIS i importació.** Afegir serveis de Revisió, migracions i PostGIS al
+2. **Comptes i permisos.** Estabilitzar el registre de membres, les altes i les
+   revocacions per campanya mantenint el GeoPackage. Per a accés públic,
+   integrar un proveïdor OIDC i comprovar els permisos i l’aïllament abans de
+   publicar cap campanya.
+3. **PostGIS i importació.** Afegir serveis de Revisió, migracions i PostGIS al
    Compose del mode servidor. Importar des d’una còpia coherent del GeoPackage
    i comprovar IDs, geometries, versions, assignacions, propostes i recompte
    d’esdeveniments abans de publicar. Declarar una única font de veritat per
    campanya compartida. Generar instantànies GeoPackage versionades,
    periòdiques i a demanda, per continuar en local. Verificar el trasllat
    en tots dos sentits abans de substituir l’emmagatzematge d’una campanya.
-3. **Prova en un servidor.** Reutilitzar el mateix Compose en un VPS, per
+4. **Prova en un servidor.** Reutilitzar el mateix Compose en un VPS, per
    exemple DigitalOcean, amb proxy HTTPS, secrets fora del repositori,
    volums persistents i PostGIS en una xarxa privada. Programar còpies fora
    del VPS i provar-ne la restauració; fixar objectius de recuperació abans
    de treballar amb dades de producció.
-4. **Tauri i treball desconnectat.** Empaquetar el mode local i permetre que el
+5. **Tauri i treball desconnectat.** Empaquetar el mode local i permetre que el
    mateix client entre a Revisió remota. Si cal revisió sense xarxa, emetre
    paquets assignats amb un identificador i una versió base; incorporar el
    retorn com a propostes i tramitar els conflictes al servidor.

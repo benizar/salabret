@@ -168,3 +168,42 @@ def test_pilot_can_propose_new_capture_and_accept_its_edited_contour(tmp_path: P
         assert service.repository.workflow_summary("masks")["pending_count"] == 6
         claimed = client.post(base + "/review-queue/claim", headers=author).json()["features"]
         assert direct_id not in {feature["id"] for feature in claimed}
+
+
+def test_pilot_reloads_account_grants_and_revocations(tmp_path: Path) -> None:
+    """Recheck the private identity map and pool membership without restarting."""
+    workspace = tmp_path / "pilot.gpkg"
+    service, (ada, bernat) = generous_workspace(workspace)
+    outsider = service.create_reviewer("Carla", enroll=False).reviewer_id
+    origin = "https://pilot.example.ts.net:8443"
+    config = tmp_path / "access.yaml"
+
+    def grant(accounts: dict[str, str]) -> None:
+        replacement = config.with_suffix(".tmp")
+        replacement.write_text(yaml.safe_dump({
+            "origin": origin, "collection": "masks", "reviewers": accounts,
+        }))
+        replacement.replace(config)
+
+    grant({"ada@example.test": ada, "bernat@example.test": bernat})
+    ada_headers = {"Tailscale-User-Login": "ada@example.test", "Origin": origin}
+    bernat_headers = {"Tailscale-User-Login": "bernat@example.test", "Origin": origin}
+    carla_headers = {"Tailscale-User-Login": "carla@example.test", "Origin": origin}
+    with TestClient(create_pilot_app(workspace, config)) as client:
+        workspace_id = client.get("/api/workspaces", headers=ada_headers).json()[0]["workspace_id"]
+        claim = f"/api/workspaces/{workspace_id}/collections/masks/review-queue/claim"
+        assert client.post(claim, headers=ada_headers).json()["claimed"] == 2
+        grant({"bernat@example.test": bernat, "carla@example.test": outsider})
+        assert client.get("/api/workspaces", headers=ada_headers).status_code == 401
+        assert client.post(claim, headers=ada_headers).status_code == 401
+        assert client.get("/api/workspaces", headers=carla_headers).status_code == 401
+        assert client.get("/api/workspaces", headers=bernat_headers).status_code == 200
+        assert len(service.repository.reviewer_queue("masks", ada)) == 2
+        service.add_review_pool_member("masks", outsider)
+        assert client.get("/api/workspaces", headers=carla_headers).status_code == 200
+        config.write_text("reviewers: [")
+        assert client.get("/api/workspaces", headers=carla_headers).status_code == 401
+        grant({})
+        assert client.post(claim, headers=bernat_headers).status_code == 401
+        grant({"ada@example.test": ada})
+        assert client.post(claim, headers=ada_headers).json()["claimed"] == 0

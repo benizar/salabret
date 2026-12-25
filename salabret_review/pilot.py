@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import logging
 import re
 from pathlib import Path
+from threading import Lock
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -24,6 +26,23 @@ _COLLECTION_WRITES = {
     ("POST", "geometry-preview/batch"),
     ("PUT", "items/batch/geometry"),
 }
+_LOGGER = logging.getLogger(__name__)
+
+
+def _reviewer_accounts(config: object) -> dict[str, str]:
+    if not isinstance(config, dict) or not isinstance(config.get("reviewers"), dict):
+        raise ValueError("El fitxer d’accés ha d’incloure un mapa de revisors.")
+    reviewers = config["reviewers"]
+    if any(
+        not isinstance(login, str) or not login.strip()
+        or not isinstance(reviewer, str) or not reviewer.strip()
+        for login, reviewer in reviewers.items()
+    ):
+        raise ValueError("Vincula cada compte Tailscale amb un identificador de revisor.")
+    accounts = {login.strip().casefold(): reviewer for login, reviewer in reviewers.items()}
+    if len(accounts) != len(reviewers) or len(set(accounts.values())) != len(accounts):
+        raise ValueError("Cada compte necessita un perfil de revisor diferent.")
+    return accounts
 
 
 def _approved_wms(entry: object) -> dict[str, Any]:
@@ -56,18 +75,9 @@ def create_pilot_app(workspace: Path, access: Path) -> Any:
     if url.scheme != "https" or not url.hostname or url.username or url.path or url.query or url.fragment:
         raise ValueError("Indica l’origen HTTPS complet de Tailscale Serve, sense camí.")
     collection_id = config.get("collection")
-    reviewers = config.get("reviewers")
     if not isinstance(collection_id, str) or not re.fullmatch(r"[a-zA-Z0-9_-]+", collection_id):
         raise ValueError("Indica quina col·lecció es comparteix.")
-    if not isinstance(reviewers, dict) or not reviewers or any(
-        not isinstance(login, str) or not login.strip()
-        or not isinstance(reviewer, str) or not reviewer.strip()
-        for login, reviewer in reviewers.items()
-    ):
-        raise ValueError("Vincula almenys un compte Tailscale a un identificador de revisor.")
-    accounts = {login.casefold(): reviewer for login, reviewer in reviewers.items()}
-    if len(set(accounts.values())) != len(reviewers):
-        raise ValueError("Cada compte necessita un perfil de revisor diferent.")
+    accounts = _reviewer_accounts(config)
     references = config.get("reference_maps", [])
     if not isinstance(references, list):
         raise ValueError("Els WMS de referència s’han de declarar com una llista.")
@@ -88,6 +98,33 @@ def create_pilot_app(workspace: Path, access: Path) -> Any:
     workspace_id = app.state.catalog.list_workspaces()[0].workspace_id
     prefix = f"/api/workspaces/{workspace_id}"
     collection_prefix = f"/collections/{collection_id}/"
+    access_lock = Lock()
+    file_revision: tuple[int, ...] | None = None
+
+    def active_identity(login: str) -> tuple[str, str] | None:
+        nonlocal accounts, file_revision
+        with access_lock:
+            try:
+                status = access.stat()
+            except OSError:
+                return None
+            revision = (status.st_dev, status.st_ino, status.st_mtime_ns, status.st_ctime_ns, status.st_size)
+            if revision != file_revision:
+                try:
+                    updated = yaml.safe_load(access.read_text(encoding="utf-8"))
+                    changed = _reviewer_accounts(updated)
+                    if updated.get("origin") != origin or updated.get("collection") != collection_id:
+                        raise ValueError("Han canviat l’origen o la col·lecció publicats.")
+                except (OSError, ValueError, yaml.YAMLError):
+                    _LOGGER.warning("El pilot ha tancat l’accés: revisa el fitxer d’identitats.")
+                    changed = {}
+                accounts = changed
+                file_revision = revision
+            reviewer = accounts.get(login)
+        if reviewer is None:
+            return None
+        name = repo.active_pool_reviewer_name(collection_id, reviewer)
+        return (reviewer, name) if name is not None else None
 
     def private_json(content: Any, status_code: int = 200) -> JSONResponse:
         return JSONResponse(content, status_code=status_code, headers={"Cache-Control": "no-store"})
@@ -95,9 +132,10 @@ def create_pilot_app(workspace: Path, access: Path) -> Any:
     @app.middleware("http")
     async def review_access(request: Request, call_next: Any) -> Any:
         login = request.headers.get("Tailscale-User-Login", "").strip().casefold()
-        reviewer = accounts.get(login)
-        if reviewer is None:
+        identity = await run_in_threadpool(active_identity, login) if login else None
+        if identity is None:
             return private_json({"detail": "Cal un compte Tailscale autoritzat."}, status_code=401)
+        reviewer, reviewer_name = identity
         path = request.scope["path"]
         method = request.method
         read = method in {"GET", "HEAD"}
@@ -113,7 +151,7 @@ def create_pilot_app(workspace: Path, access: Path) -> Any:
             }])
         endpoint = path.removeprefix(prefix) if path.startswith(prefix + "/") else ""
         if read and endpoint == "/reviewers":
-            return private_json([{"reviewer_id": reviewer, "display_name": active[reviewer]}])
+            return private_json([{"reviewer_id": reviewer, "display_name": reviewer_name}])
         if read and endpoint == "/collections":
             return private_json([{
                 "collection_id": collection_id, "name": collection.name, "purpose": "mask_output",

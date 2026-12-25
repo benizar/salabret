@@ -66,6 +66,19 @@ class PoolStore(ItemStore):
             ).fetchone()
         return {"capture_count": total, "pending_count": pending}
 
+    def active_pool_reviewer_name(self, collection_id: str, reviewer_id: str) -> str | None:
+        """Resolve the current display name only for an active member of this pool."""
+        with self._connection() as connection:
+            row = connection.execute(
+                """
+                SELECT r.display_name FROM gr_review_pool_members AS m
+                JOIN gr_reviewers AS r USING (reviewer_id)
+                WHERE m.collection_id = ? AND m.reviewer_id = ? AND r.active = 1
+                """,
+                (collection_id, reviewer_id),
+            ).fetchone()
+        return row["display_name"] if row is not None else None
+
     def add_pool_member(self, collection_id: str, reviewer_id: str) -> None:
         """Let an additional active reviewer help without redistributing any batches."""
         with self._connection(write=True) as connection:
