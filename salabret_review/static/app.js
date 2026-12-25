@@ -212,7 +212,7 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
     currentCollection()?.review_policy !== "single"
   );
   const distributedReview = () => assignedReview(currentCollection()?.review_policy);
-  const claimButton = document.getElementById('claim-review-batch');
+  const sharedPool = () => currentCollection()?.review_policy === GENEROUS_REVIEW;
   let reviewPool = null;
   const strategyPicker = reviewStrategyPicker((policy, reviewerIds, batchSize) => {
     if (busy || !collectionId() || !confirmReviewerChange()) return;
@@ -225,15 +225,6 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
       await loadItems();
     }, "Repartint les captures…");
   });
-  claimButton.addEventListener('click', () => guarded(async () => {
-    const result = await request(workspaceApi(`/collections/${encodeURIComponent(collectionId())}/review-queue/claim`), {
-      method: 'POST',
-    });
-    await loadWorkflowSummary();
-    ui['status-filter'].value = 'pending';
-    await loadItems();
-    setMessage(result.claimed ? 'Ja pots continuar revisant la cua.' : 'Ara mateix no hi ha captures noves per a tu.');
-  }, 'Assignant el següent lot…'));
   const reviewerStore = () => window.SalabretSession?.current && location.pathname === '/review' ? sessionStorage : localStorage;
   const reviewerStorageKey = () => `salabret-reviewer:${workspaceId()}${location.pathname === '/review' && window.SalabretSession?.current ? ':' + window.SalabretSession.current.id : ''}`;
   function populateModelFilter(preferredModel = ui["model-filter"].value) {
@@ -289,6 +280,7 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
   const isPending = (feature) => managedReview()
     ? metadata(feature)._review_assignment_state === "assigned"
     : metadata(feature)._review_state === "pending";
+  const isPoolWork = (feature) => isPending(feature) && !metadata(feature)._review_own_decision;
   function pendingForModel() {
     const model = ui["model-filter"].value;
     return allItems.filter((item) => {
@@ -303,7 +295,6 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
     selectedItemIds = new Set(current() ? [itemId(current())] : []);
   };
   async function deriveMissingGrades(features) {
-    if (pilotReviewerId) return; // The pilot only publishes the reviewer's captures and limited map evidence.
     const missing = features.filter((feature) => {
       const properties = metadata(feature);
       return !properties.automatic_consensus_grade
@@ -346,7 +337,7 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
 
   function matchesReviewFilter(properties, status) {
     if (status === "all") return true;
-    if (!managedReview()) return humanReviewStatus(properties) === status;
+    if (!managedReview() || sharedPool()) return humanReviewStatus(properties) === status;
     const ownDecision = properties._review_own_decision;
     const ownContribution = properties.review_contribution_reviewer_id
       === activeReviewer?.reviewer_id;
@@ -382,7 +373,7 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
   }
 
   function filteredItems() {
-    if (managedReview()) return allItems.filter(item => matchesFilters(item));
+    if (managedReview() && !sharedPool()) return allItems.filter(item => matchesFilters(item));
     const filter = ui["status-filter"];
     const selected = filter.value;
     const counts = {all: 0};
@@ -656,7 +647,7 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
 
   function configureStatusFilter() {
     const previous = ui["status-filter"].value;
-    const options = managedReview()
+    const options = managedReview() && !sharedPool()
       ? [
         ["pending", "Per revisar"],
         ["accepted", "Acceptades per mi"],
@@ -809,6 +800,18 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
     await loadGeometryProposals();
   }
 
+  async function loadPoolCaptures(queue = null) {
+    const participant = reviewPool?.reviewers.find(person => person.reviewer_id === activeReviewer?.reviewer_id);
+    const hasWork = queue ? queue.some(isPoolWork) : participant?.states?.pending > 0;
+    const reserve = participant && reviewPool.unclaimed > 0 && !hasWork;
+    const path = `/collections/${encodeURIComponent(collectionId())}/review-queue`;
+    const result = reserve
+      ? await request(workspaceApi(`${path}/claim?include_context=true`), {method: "POST"})
+      : await request(workspaceApi(`${path}?include_context=true`));
+    if (reserve) await refreshWorkflowSummary();
+    return result.features || [];
+  }
+
   function setNotice(id, value = "") {
     window.clearTimeout(noticeTimers.get(id));
     ui[id].textContent = value;
@@ -941,15 +944,24 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
   }
 
   let checkingProgress = false;
+  let poolViewPending = false;
   window.setInterval(async () => {
     if (!activeWorkspace || document.hidden || busy || activeWrites || checkingProgress) return;
     checkingProgress = true;
     try {
       if (!saveState || saveState.layers_pending || saveState.wal_pending) await refreshSaveStatus();
       if (reviewPool) {
+        const collection = currentCollection();
+        const previous = reviewPool;
         await refreshWorkflowSummary();
+        if (!reviewPool || collection !== currentCollection()) return;
+        poolViewPending ||= previous.pending_count !== reviewPool.pending_count
+          || previous.capture_count !== reviewPool.capture_count;
+        if (poolViewPending && !busy && mode === null) {
+          await loadItems(itemId(current()) || null, {fitRoi: false, resetHistory: false});
+          poolViewPending = false;
+        }
         renderReviewCounter();
-        updateClaimButton();
       }
     } catch { /* The next visible refresh retries transient network errors. */ }
     finally { checkingProgress = false; }
@@ -1122,7 +1134,9 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
     evidenceLayers = layers;
     const paths = Object.fromEntries(viewportLayers.filter(name => layers.includes(name))
       .map(name => [name, workspaceApi(`/evidence/${name}`)]));
-    if (unified) paths.source_seeds = `/api/control/review-source-seeds/${encodeURIComponent(workspaceId())}`;
+    if (!paths.source_seeds && unified) {
+      paths.source_seeds = `/api/control/review-source-seeds/${encodeURIComponent(workspaceId())}`;
+    }
     for (const name of Object.keys(evidenceGroups)) {
       if (!layers.includes(name) && !paths[name]) removeEvidence(name);
     }
@@ -1354,7 +1368,8 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
     ui["current-id"].textContent = properties._review_item_id;
     ui["current-id"].title = properties._review_item_id;
     const humanLabel = humanReviewLabel(properties);
-    ui.state.textContent = humanLabel.charAt(0).toUpperCase() + humanLabel.slice(1);
+    const readOnly = sharedPool() && reviewStatus === "pending" && !actionableAssignment(item);
+    ui.state.textContent = `${humanLabel.charAt(0).toUpperCase()}${humanLabel.slice(1)}${readOnly ? " · només consulta" : ""}`;
     ui.state.className = `state${
       reviewStatus === "removed"
         ? " is-removed"
@@ -1389,18 +1404,7 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
     });
   }
 
-  function updateClaimButton() {
-    const enrolled = reviewPool?.reviewers.some(
-      person => person.reviewer_id === activeReviewer?.reviewer_id,
-    );
-    const hasWork = allItems.some(item => isPending(item) && !metadata(item)._review_own_decision);
-    claimButton.hidden = !enrolled || hasWork || !reviewPool?.unclaimed;
-    claimButton.disabled = busy || mode !== null;
-    claimButton.textContent = allItems.length ? "Continua revisant" : "Comença a revisar";
-  }
-
   function updateButtons() {
-    updateClaimButton();
     const item = current();
     const selectedCount = selectionSize();
     const disabled = !item || selectedCount === 0 || busy || mode === "create"
@@ -1562,7 +1566,7 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
     overviewOriginals = originalsRequest = null;
     updateButtons();
     setMessage();
-    if (managedReview() && !activeReviewer) {
+    if (managedReview() && !sharedPool() && !activeReviewer) {
       allItems = [];
       items = [];
       position = 0;
@@ -1573,21 +1577,17 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
       setMessage("Selecciona el teu nom per carregar la teua cua de revisió.");
       return;
     }
-    const document = await request(
-      workspaceApi(
-        `/collections/${encodeURIComponent(loadingCollectionId)}/${
-          managedReview() ? "review-queue" : "items"
-        }`,
-      ),
-    );
-    allItems = document.features || [];
+    const path = `/collections/${encodeURIComponent(loadingCollectionId)}`;
+    allItems = sharedPool() && activeReviewer
+      ? await loadPoolCaptures()
+      : (await request(workspaceApi(`${path}/${managedReview() && activeReviewer ? "review-queue" : "items"}`))).features || [];
     allItems.forEach(normalizeLegacyAutomaticGrade);
     await Promise.all([deriveMissingGrades(allItems), refreshUndoTarget()]);
     populateModelFilter();
     items = filteredItems();
-    const preferredPosition = items.findIndex(
-      (item) => metadata(item)._review_item_id === preferredItemId,
-    );
+    const preferredPosition = preferredItemId
+      ? items.findIndex(item => itemId(item) === preferredItemId)
+      : sharedPool() ? items.findIndex(isPoolWork) : -1;
     position = preferredPosition >= 0 ? preferredPosition : 0;
     resetSelection();
     if (resetHistory) {
@@ -1603,6 +1603,14 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
 
   function move(offset) {
     if (!items.length) return;
+    if (sharedPool() && isPoolWork(current())) {
+      const tasks = items.filter(isPoolWork);
+      if (tasks.length > 1) {
+        const index = (tasks.indexOf(current()) + offset + tasks.length) % tasks.length;
+        selectItem(items.indexOf(tasks[index]), {moveMap: true});
+        return;
+      }
+    }
     selectItem((position + offset + items.length) % items.length, {moveMap: true});
   }
 
@@ -1733,14 +1741,15 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
           }),
         },
       );
-      allItems = document.features || [];
+      await loadWorkflowSummary();
+      allItems = sharedPool() ? await loadPoolCaptures(document.features) : document.features || [];
       allItems.forEach(normalizeLegacyAutomaticGrade);
       await deriveMissingGrades(allItems);
       populateModelFilter();
       selectedItemIds.clear();
-      await loadWorkflowSummary();
+      const next = sharedPool() && allItems.find(item => isPoolWork(item) && matchesFilters(item));
       applyFilters({
-        preferredItemId: null,
+        preferredItemId: next ? itemId(next) : null,
         fallbackPosition: position,
         moveMap: true,
       });
@@ -3062,6 +3071,7 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
     canonicalUrl.searchParams.set("project", ui.project.value);
     if (!unified) canonicalUrl.searchParams.delete('workspace');
     if (!unified) document.getElementById('status-project-name').textContent = activeGroup.label;
+    if (pilotReviewerId) document.title = `Salabret · ${activeGroup.label}`;
     window.history.replaceState(null, "", canonicalUrl);
     await Promise.all([loadReviewers(), refreshSaveStatus()]);
     collections = (await request(workspaceApi("/collections")))

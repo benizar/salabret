@@ -126,6 +126,7 @@ def fixture(root: Path) -> WebConfig:
     portable_review.import_items('masks', [
         ImportItem('lot-oest', box(350000, 4550000, 350005, 4550005)),
         ImportItem('lot-est', box(350010, 4550000, 350015, 4550005)),
+        ImportItem('lot-seguent', box(350020, 4550000, 350025, 4550005)),
     ], source_crs='EPSG:25831')
     write_run_metadata(portable, portable.with_name('run.yaml'), {
         'run': {'run_id': 'calada-portatil', 'completed_at': '2026-12-01T10:00:00Z',

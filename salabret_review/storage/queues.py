@@ -31,11 +31,15 @@ class ReviewQueues(RoundStore, GeometryStore):
         self,
         collection_id: str,
         reviewer_id: str,
+        *,
+        include_context: bool = False,
     ) -> list[tuple[ReviewItem, dict[str, Any]]]:
-        """Return every item assigned to one reviewer with scoped workflow state."""
+        """Return the reviewer's assignments and, in Motivada, optional map context."""
         collection = self.get_collection(collection_id)
         if collection.review_policy not in QUEUE_REVIEW_POLICIES:
             raise ValueError("This collection does not use managed review")
+        if include_context and collection.review_policy != GENEROUS_REVIEW_POLICY:
+            raise ValueError("La vista de tota la cua només està disponible en la revisió Motivada.")
         reviewer = self.get_reviewer(reviewer_id)
         if not reviewer.active:
             raise ValueError("The selected reviewer is inactive")
@@ -56,6 +60,8 @@ class ReviewQueues(RoundStore, GeometryStore):
         for item in items.values():
             own = own_by_item.get(item.item_id)
             if own is None:
+                if include_context:
+                    queue.append((item, {}))
                 continue
             item_assignments = by_item[item.item_id]
             if collection.review_policy in INDEPENDENT_REVIEW_POLICIES:

@@ -11,12 +11,11 @@ import yaml
 
 from .app import create_app
 from .review_workflow import GENEROUS_REVIEW_POLICY
-from .service import ReviewService
-from .workspace import evidence_coverage, workspace_pixel_size
+from .workspace import EVIDENCE_LAYERS
 
 
-_EVIDENCE = {"origins", "roi_bounds", "cadastral_parcels"}
-_COLLECTION_READS = {"review-queue", "geometry-proposals"}
+_EVIDENCE = {*EVIDENCE_LAYERS, "layers", "coverage"}
+_COLLECTION_READS = {"review-queue", "geometry-proposals", "original-geometries"}
 _COLLECTION_WRITES = {
     ("POST", "review-queue/claim"),
     ("POST", "reviews/batch"),
@@ -77,7 +76,6 @@ def create_pilot_app(workspace: Path, access: Path) -> Any:
 
     app = create_app(workspace)
     repo = app.state.repository
-    service = ReviewService(repo)
     collection = repo.get_collection(collection_id)
     if collection.review_policy != GENEROUS_REVIEW_POLICY:
         raise ValueError("Configura la revisió Motivada abans de publicar el pilot.")
@@ -125,19 +123,6 @@ def create_pilot_app(workspace: Path, access: Path) -> Any:
             summary = await run_in_threadpool(repo.workflow_summary, collection_id)
             summary["reviewers"] = [p for p in summary["reviewers"] if p["reviewer_id"] == reviewer]
             return private_json(summary)
-        if read and endpoint == collection_prefix + "original-geometries":
-            def assigned_originals() -> dict[str, Any]:
-                ids = {item.item_id for item, _ in repo.reviewer_queue(collection_id, reviewer)}
-                return service.original_feature_collection(collection_id, assigned_ids=ids)
-
-            return private_json(await run_in_threadpool(assigned_originals))
-        if read and endpoint == "/evidence/coverage":
-            def public_coverage() -> dict[str, Any]:
-                with repo.read_gis_layers():
-                    return {**evidence_coverage(repo.path, allowed_layers=_EVIDENCE),
-                            "pixel_size_m": workspace_pixel_size(repo.path)}
-
-            return private_json(await run_in_threadpool(public_coverage))
         within_collection = endpoint.startswith(collection_prefix)
         action = endpoint.removeprefix(collection_prefix) if within_collection else ""
         evidence = endpoint.startswith("/evidence/") and endpoint.removeprefix("/evidence/") in _EVIDENCE

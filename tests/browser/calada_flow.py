@@ -1425,22 +1425,26 @@ def exercise_portable_calada(browser: webdriver.Chrome) -> None:
     wait.until(lambda _: not by_id('review-strategy-form').is_displayed()
                and by_id('reviewer').is_enabled())
     by_id('reviewer-dialog').find_element(By.CSS_SELECTOR, 'header button').click()
-    assert by_id('counter').text == '2 pendents de 2 captures'
-    by_id('claim-review-batch').click()
-    wait.until(lambda _: by_id('current-id').text == 'lot-oest')
+    assert by_id('counter').text == '3 pendents de 3 captures'
+    assert not browser.find_elements(By.ID, 'claim-review-batch')
+    wait.until(lambda _: by_id('current-id').text == 'lot-oest' and by_id('accept').is_enabled())
     by_id('reviewer-menu').click()
     Select(by_id('reviewer')).select_by_visible_text('Ada')
     wait.until(lambda _: by_id('current-id').text != 'lot-oest' and by_id('reviewer').is_enabled())
     by_id('reviewer-dialog').find_element(By.CSS_SELECTOR, 'header button').click()
-    by_id('claim-review-batch').click()
+    wait.until(lambda _: by_id('current-id').text == 'lot-est' and by_id('accept').is_enabled())
+    assert len(browser.find_elements(By.CSS_SELECTOR, '#map path.review-mask')) == 3
+    by_id('goto-input').send_keys('lot-oest', Keys.ENTER)
+    wait.until(lambda _: by_id('current-id').text == 'lot-oest' and not by_id('accept').is_enabled())
+    by_id('goto-input').clear()
+    by_id('goto-input').send_keys('lot-est', Keys.ENTER)
     wait.until(lambda _: by_id('current-id').text == 'lot-est' and by_id('accept').is_enabled())
     by_id('accept').click()
-    wait.until(lambda _: not by_id('accept').is_enabled()
-               and by_id('status-filter').is_enabled())
-    assert by_id('counter').text == '1 pendent de 2 captures'
-    Select(by_id('status-filter')).select_by_visible_text('Acceptades per mi')
+    wait.until(lambda _: by_id('current-id').text == 'lot-seguent' and by_id('accept').is_enabled())
+    assert by_id('counter').text == '2 pendents de 3 captures'
+    Select(by_id('status-filter')).select_by_value('accepted')
     wait.until(lambda _: by_id('current-id').text == 'lot-est')
-    print('OK: revisió Motivada amb progrés de tota la cua i reserves disjuntes')
+    print('OK: Motivada mostra tota la cua i reserva automàticament la següent tasca')
 
 
 if __name__ == '__main__':

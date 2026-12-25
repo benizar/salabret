@@ -149,10 +149,10 @@ la ronda:
   tercera només intervé si cal adjudicar. Els rols roten.
 - **Independent de tot l’equip**: cada persona revisa totes les captures;
   la ronda es resol per majoria quan el grup acaba.
-- **Motivada**: tothom veu les captures pendents sobre el total. **Comença
-  a revisar** i **Continua revisant** reserven captures de la cua comuna
-  perquè dues persones no revisen les mateixes. Els dubtes es mantenen a
-  la cua pròpia i les decisions anteriors es conserven.
+- **Motivada**: tothom veu totes les captures i els pendents sobre el total.
+  La revisió reserva captures automàticament en entrar i en acabar la feina
+  assignada. Les captures que encara no et corresponen es poden consultar.
+  Els dubtes es mantenen a la cua pròpia i les decisions anteriors es conserven.
 
 El mode local sense ronda continua disponible. L’estratègia, les cues i
 les decisions es guarden al `review.gpkg` i viatgen amb el paquet Salabret.

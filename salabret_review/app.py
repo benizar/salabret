@@ -402,20 +402,23 @@ def _create_application(
         return repository.workflow_summary(collection_id)
 
     @app.post("/api/collections/{collection_id}/review-queue/claim")
-    def claim_batch(collection_id: str, request: Request) -> dict[str, Any]:
-        return service.claim_review_batch(collection_id, request_reviewer_id(request))
+    def claim_batch(collection_id: str, request: Request, include_context: bool = False) -> dict[str, Any]:
+        return service.claim_review_batch(
+            collection_id, request_reviewer_id(request), include_context=include_context,
+        )
 
     @app.post("/api/collections/{collection_id}/workflow/participants")
     def add_workflow_participant(collection_id: str, payload: dict[str, Any] = Body(...)) -> dict[str, Any]:
         return service.add_review_pool_member(collection_id, str(payload.get("reviewer_id", "")))
 
     @app.get("/api/collections/{collection_id}/review-queue")
-    def reviewer_queue(collection_id: str, request: Request) -> JSONResponse:
+    def reviewer_queue(collection_id: str, request: Request, include_context: bool = False) -> JSONResponse:
         reviewer_id = request_reviewer_id(request)
         return JSONResponse(
             content=service.reviewer_feature_collection(
                 collection_id,
                 reviewer_id,
+                include_context=include_context,
             )
         )
 

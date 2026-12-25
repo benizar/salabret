@@ -22,6 +22,7 @@ from salabret_masks import MaskRecord, load_masks
 
 EVIDENCE_LAYERS = (
     "origins",
+    "source_seeds",
     "cadastral_parcels",
     "candidate_buildings",
     "spatial_context",
@@ -172,6 +173,7 @@ def evidence_feature_collection(
         raise ValueError(f"Evidence layer is not available: {layer}")
     return _vector_view(
         workspace_path, layer, bbox_wgs84, sample_ids=sample_ids, limit=limit,
+        seed_only=layer == "source_seeds",
     )
 
 
@@ -182,13 +184,9 @@ def source_seed_view(
     return _vector_view(path, layer, bounds, seed_only=True, limit=25_000)
 
 
-def evidence_coverage(
-    workspace_path: Path, *, allowed_layers: set[str] | None = None,
-) -> dict[str, object]:
+def evidence_coverage(workspace_path: Path) -> dict[str, object]:
     """Describe prepared seeds, regions of interest, and chips with or without masks."""
     layers = list_evidence_layers(workspace_path)
-    if allowed_layers is not None:
-        layers = [layer for layer in layers if layer in allowed_layers]
     extents = []
     counts = {}
     for layer in ("origins", "roi_bounds", "chip_bounds"):
@@ -201,7 +199,7 @@ def evidence_coverage(
                     source.crs_wkt or source.crs, "EPSG:4326", always_xy=True,
                 )
                 extents.append(transformer.transform_bounds(*source.bounds))
-    if "roi_bounds" not in layers and (allowed_layers is None or "roi_bounds" in allowed_layers):
+    if "roi_bounds" not in layers:
         recorded = [polygon.bounds for _, polygon in _recorded_rois(workspace_path)]
         if recorded:
             layers.append("roi_bounds")

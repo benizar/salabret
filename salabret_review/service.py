@@ -163,12 +163,14 @@ class ReviewService:
             batch_size=batch_size,
         )
 
-    def claim_review_batch(self, collection_id: str, reviewer_id: str) -> dict[str, Any]:
+    def claim_review_batch(
+        self, collection_id: str, reviewer_id: str, *, include_context: bool = False,
+    ) -> dict[str, Any]:
         """Return the number claimed and the reviewer's up-to-date queue."""
         claimed = self.repository.claim_review_batch(collection_id, reviewer_id)
         return {
             "claimed": len(claimed),
-            **self.reviewer_feature_collection(collection_id, reviewer_id),
+            **self.reviewer_feature_collection(collection_id, reviewer_id, include_context=include_context),
         }
 
     def add_review_pool_member(self, collection_id: str, reviewer_id: str) -> dict[str, Any]:
@@ -180,9 +182,11 @@ class ReviewService:
         self,
         collection_id: str,
         reviewer_id: str,
+        *,
+        include_context: bool = False,
     ) -> dict[str, Any]:
-        """Serialize one reviewer's queue without exposing peer decisions."""
-        queue = self.repository.reviewer_queue(collection_id, reviewer_id)
+        """Serialize the queue, attaching private assignment details only to owned captures."""
+        queue = self.repository.reviewer_queue(collection_id, reviewer_id, include_context=include_context)
         document = self.feature_collection(
             collection_id,
             [item for item, _details in queue],
@@ -191,6 +195,8 @@ class ReviewService:
         for feature in document["features"]:
             properties = feature["properties"]
             details = details_by_id[str(properties["_review_item_id"])]
+            if not details:
+                continue
             if (
                 details["policy"] == ALL_REVIEW_POLICY
                 and properties.get("review_contribution_reviewer_id")
@@ -1011,9 +1017,7 @@ class ReviewService:
             working_crs=collection.working_crs,
         )
 
-    def original_feature_collection(
-        self, collection_id: str, *, assigned_ids: set[str] | None = None,
-    ) -> dict[str, Any]:
+    def original_feature_collection(self, collection_id: str) -> dict[str, Any]:
         """Serialize the immutable reference contours for the comparison map."""
         collection = self.repository.get_collection(collection_id)
         source = _crs(collection.working_crs)
@@ -1031,14 +1035,11 @@ class ReviewService:
                         geometry if transformer is None
                         else transform_geometry(transformer.transform, geometry)
                     ),
-                    "properties": {"review_item_ids": related if assigned_ids is None else [
-                        entry for entry in related if entry in assigned_ids
-                    ]},
+                    "properties": {"review_item_ids": related},
                 }
                 for item_id, geometry, related in self.repository.list_original_geometries(
                     collection_id,
                 )
-                if assigned_ids is None or not assigned_ids.isdisjoint(related)
             ],
         }
 

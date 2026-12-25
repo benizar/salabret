@@ -45,10 +45,12 @@ el mode autenticat per a col·laboradors.
      operadora@example.org: reviewer-abcd1234
    ```
 
-   Declara `reference_maps` com una llista de fons WMS amb `url` HTTPS
-   pública, `layer`, `label`, `year` i `attribution`. El primer és el fons
-   inicial; la resta es poden triar també al mapa esquerre. El navegador
-   consulta el WMS; el pilot no munta l’ortofoto d’inferència.
+   Copia el catàleg WMS local a `reference_maps` i indica a `wms` el fons
+   de referència (`url` HTTPS pública, `layer`, `label`, `year` i `attribution`).
+   Usa `label` a l’arrel del fitxer per incloure la referència al títol de la
+   campanya. El navegador consulta els WMS; el pilot no munta l’ortofoto
+   d’inferència. Per publicar també totes les llavors de la font, incorpora'n
+   els punts a la capa `source_seeds` del GeoPackage compartit.
 
 3. Executa `make review-pilot PILOT_DIR=/ruta/al/pilot`. El contenidor només
    munta el directori del pilot i escolta a `review.sock`, sense port TCP.
@@ -58,9 +60,9 @@ el mode autenticat per a col·laboradors.
    sudo tailscale serve --bg --https=8443 unix:/ruta/al/pilot/review.sock
    ```
 
-4. Obri l’origen HTTPS des d’un dispositiu autoritzat. **Comença a revisar**
-   reserva captures de manera atòmica. Un segon compte pot reservar un lot
-   diferent; cal donar-li accés a la tailnet i afegir el seu perfil a
+4. Obri l’origen HTTPS des d’un dispositiu autoritzat. Revisió mostra
+   el conjunt de captures i reserva feina automàticament. Per a un segon
+   compte, cal donar-li accés a la tailnet i afegir el seu perfil a
    `access.yaml`. Reinicia el pilot quan canvies el fitxer d’accés.
 
 El pilot accepta una sola col·lecció i identitats provisionades explícitament.

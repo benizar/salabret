@@ -4,8 +4,9 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
+import fiona
 import yaml
-from shapely.geometry import box
+from shapely.geometry import Point, box, mapping
 
 pytest.importorskip("fastapi")
 pytest.importorskip("httpx")
@@ -53,10 +54,13 @@ def test_generous_reserves_disjoint_batches_and_leaves_existing_decisions(tmp_pa
     assert service.repository.get_item("masks", "mask-0").review_state == "reviewed"
 
 
-def test_pilot_rejects_spoofing_and_exposes_only_its_review_queue(tmp_path: Path) -> None:
-    """The pilot trusts the mapped proxy identity, not browser-supplied reviewer IDs."""
+def test_pilot_shares_map_context_with_scoped_assignments(tmp_path: Path) -> None:
+    """Map context is shared without giving reviewers write access to peer assignments."""
     workspace = tmp_path / "pilot.gpkg"
     _, (ada, bernat) = generous_workspace(workspace)
+    with fiona.open(workspace, "w", layer="source_seeds", driver="GPKG", crs="EPSG:4326",
+                    schema={"geometry": "Point", "properties": {}}) as seeds:
+        seeds.write({"geometry": mapping(Point(1, 41)), "properties": {}})
     origin = "https://pilot.example.ts.net:8443"
     config = tmp_path / "access.yaml"
     config.write_text(yaml.safe_dump({
@@ -74,6 +78,9 @@ def test_pilot_rejects_spoofing_and_exposes_only_its_review_queue(tmp_path: Path
         assert collection["wms"]["layer"] == "ortofoto-2024"
         assert [entry["year"] for entry in collection["reference_maps"]] == [2024, 2025]
         base = f"/api/workspaces/{workspace_id}/collections/masks"
+        evidence = f"/api/workspaces/{workspace_id}/evidence"
+        assert "source_seeds" in client.get(evidence + "/coverage", headers=headers).json()["layers"]
+        assert len(client.get(evidence + "/source_seeds", headers=headers).json()["features"]) == 1
         assert client.get("/api/control/projects", headers=headers).status_code == 404
         assert client.get(base + "/items", headers=headers).status_code == 404
         assert client.get(base + "/export.geojson", headers=headers).status_code == 404
@@ -85,8 +92,21 @@ def test_pilot_rejects_spoofing_and_exposes_only_its_review_queue(tmp_path: Path
         assert claim.status_code == 200 and claim.json()["claimed"] == 2
         assert {item["properties"]["_review_reviewer_id"] for item in claim.json()["features"]} == {ada}
         originals = client.get(base + "/original-geometries", headers=headers).json()["features"]
-        assert {item["id"] for item in originals} == {item["id"] for item in claim.json()["features"]}
-        peer = client.get(base + "/review-queue", headers={
-            "Tailscale-User-Login": "bernat@example.test", "X-Reviewer-ID": ada,
+        assert {item["id"] for item in originals} == {f"mask-{i}" for i in range(7)}
+        peer_headers = {"Tailscale-User-Login": "bernat@example.test", "X-Reviewer-ID": ada, "Origin": origin}
+        peer = client.get(base + "/review-queue?include_context=true", headers=peer_headers)
+        assert len(peer.json()["features"]) == 7
+        assert all("_review_assignment_id" not in item["properties"] for item in peer.json()["features"])
+        visible = client.post(base + "/review-queue/claim?include_context=true", headers=peer_headers).json()
+        owned = {item["id"] for item in visible["features"] if "_review_assignment_id" in item["properties"]}
+        assert len(owned) == 2 and owned.isdisjoint(item["id"] for item in claim.json()["features"])
+        foreign_item = claim.json()["features"][0]
+        vote = client.post(base + "/reviews/batch", headers=peer_headers, json={
+            "decision": "include", "items": [{
+                "item_id": foreign_item["id"],
+                "assignment_version": foreign_item["properties"]["_review_assignment_version"],
+            }],
         })
-        assert peer.json()["features"] == []
+        assert vote.status_code == 404
+        decision = client.get(base + "/review-queue", headers=headers).json()["features"][0]
+        assert decision["properties"]["_review_own_decision"] is None
