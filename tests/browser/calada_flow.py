@@ -1,6 +1,7 @@
 """Exercise the complete first view with real saves, preflights and a local preparation."""
 
 import json
+from math import dist
 import tempfile
 from pathlib import Path
 from urllib.request import Request, urlopen
@@ -1192,15 +1193,33 @@ def exercise_mask_metadata(browser: webdriver.Chrome) -> None:
     assert center.rect['x'] == before_key['x'] + 2
     assert center.rect['y'] == before_key['y'] - 1
     assert map_pane.value_of_css_property('transform') == map_position
-    by_id('geometry-handle-rotate').click()
-    assert by_id('geometry-handle-rotate').get_attribute('aria-pressed') == 'true'
-    assert not browser.find_element(By.CSS_SELECTOR, '.geometry-handle-e').is_displayed()
+    def handle_position(name: str) -> tuple[float, float]:
+        marker = browser.find_element(By.CSS_SELECTOR, f'.geometry-handle-{name}')
+        box = marker.rect
+        return box['x'] + box['width'] / 2, box['y'] + box['height'] / 2
+
+    rotation_handle = browser.find_element(By.CSS_SELECTOR, '.geometry-handle-rotate')
+    assert rotation_handle.is_displayed()
+    assert dist(handle_position('rotate'), handle_position('center')) < 80
     before_rotate = draft().get_dom_attribute('d')
-    ActionChains(browser).drag_and_drop_by_offset(corner(), 20, 35).perform()
+    ActionChains(browser).drag_and_drop_by_offset(rotation_handle, 35, 18).perform()
     assert draft().get_dom_attribute('d') != before_rotate
-    by_id('geometry-handles').click()
     assert by_id('geometry-handles').get_attribute('aria-pressed') == 'true'
-    assert browser.find_element(By.CSS_SELECTOR, '.geometry-handle-e').is_displayed()
+    west, east_point = handle_position('w'), handle_position('e')
+    north_point, south = handle_position('n'), handle_position('s')
+    width = dist(west, east_point)
+    height = dist(north_point, south)
+    assert abs(east_point[1] - west[1]) > 12
+    along = [round((target - origin) / width * 25) for origin, target in zip(west, east_point)]
+    east = browser.find_element(By.CSS_SELECTOR, '.geometry-handle-e')
+    ActionChains(browser).drag_and_drop_by_offset(east, *along).perform()
+    assert abs(dist(west, handle_position('w'))) <= 2
+    assert abs(dist(handle_position('w'), handle_position('e')) - width - 25) <= 3
+    assert abs(dist(handle_position('n'), handle_position('s')) - height) <= 2
+    by_id('undo-geometry').send_keys(Keys.CONTROL, 'z')
+    assert dist(handle_position('e'), east_point) <= 2
+    by_id('undo-geometry').send_keys(Keys.CONTROL, 'z')
+    assert draft().get_dom_attribute('d') == before_rotate
     browser.execute_script("arguments[0].scrollIntoView({block: 'center'})", by_id('geometry-freehand'))
     by_id('geometry-freehand').click()
     assert 'Marca els vèrtexs' in by_id('geometry-hint').text
@@ -1242,15 +1261,15 @@ def exercise_mask_metadata(browser: webdriver.Chrome) -> None:
     by_id('accept').click()
     wait.until(lambda _: current_capture() == 'pilot-target')
     assert by_id('geometry-vertices').get_attribute('aria-pressed') == 'true'
-    by_id('geometry-handle-rotate').click()
+    by_id('geometry-handles').click()
     by_id('edit').click()
+    browser.execute_script("localStorage.setItem('salabret.review.transformation', 'rotate')")
     browser.refresh()
     wait.until(lambda _: by_id('edit').is_enabled())
     by_id('edit').click()
-    assert by_id('geometry-handle-rotate').get_attribute('aria-pressed') == 'true'
-    assert browser.find_element(By.CSS_SELECTOR, '.geometry-handle-ne').is_displayed()
-    browser.find_element(By.CSS_SELECTOR, '.geometry-handle-center').send_keys(Keys.ENTER)
     assert by_id('geometry-handles').get_attribute('aria-pressed') == 'true'
+    assert browser.find_element(By.CSS_SELECTOR, '.geometry-handle-ne').is_displayed()
+    assert browser.find_element(By.CSS_SELECTOR, '.geometry-handle-rotate').is_displayed()
     by_id('edit').click()
     by_id('edit').click()
     assert by_id('geometry-handles').get_attribute('aria-pressed') == 'true'
@@ -1293,7 +1312,7 @@ def exercise_mask_metadata(browser: webdriver.Chrome) -> None:
     def begin_multi() -> None:
         wait.until(lambda _: by_id('selection-count').get_property('textContent') == '2 seleccionades')
         assert by_id('geometry-title').text == 'Ajusta 2 captures'
-        for control in ('geometry-vertices', 'geometry-handles', 'geometry-handle-rotate',
+        for control in ('geometry-vertices', 'geometry-handles',
                         'mirror-geometry', 'split-geometry', 'vertex-slider', 'geometry-pilot'):
             assert by_id(control).is_displayed() and not by_id(control).is_enabled()
         assert not browser.find_elements(By.CSS_SELECTOR, '.geometry-handle-center')

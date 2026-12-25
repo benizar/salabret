@@ -90,7 +90,7 @@ A **Autoformes**, les envolupants es calculen a partir de la captura activa. La
 convexa ompli els entrants del contorn; la còncava en pot conservar. El
 resultat es pot simplificar amb el mateix lliscador.
 **Transformacions** recorda en este navegador l’última opció d’**Edita**:
-**Vèrtexs**, **Reescala**, **Gira** o cap d’activada. **Vèrtexs** mostra els
+**Vèrtexs**, **Reescala i gira amb tiradors** o cap d’activada. **Vèrtexs** mostra els
 punts editables i, si edites una sola captura, el tirador central per moure
 la figura sencera. A la dreta, les simetries s’apliquen una vegada per clic.
 En crear o editar, **Desfer** (`Ctrl+Z`, `⌘Z` al Mac) recupera
@@ -246,9 +246,9 @@ limitat en vistes estretes. Pots triar una plantilla a **Autoformes**.
 **Forma màgica** està disponible quan edites una captura existent.
 Tant en crear com en editar, arrossega el tirador central o usa les fletxes per
 moure la captura. Les cantonades reescalen proporcionalment; el tirador del
-mig de cada vora canvia només l’amplada o l’alçada, amb la vora oposada fixa.
-Fes doble clic al centre o prem **Gira** en **Transformacions** per girar-la
-des d’una cantonada. **Vèrtexs** torna
+mig de cada vora canvia només l’amplada o l’alçada segons els eixos orientats
+del contorn, amb la vora oposada fixa. El tirador redó vora el centre gira
+la figura i el marc alhora. **Vèrtexs** torna
 a l’edició punt per punt; **Dibuixa a mà** permet substituir el rectangle per un contorn propi.
 La captura provisional només passa al GeoPackage si la deses.
 

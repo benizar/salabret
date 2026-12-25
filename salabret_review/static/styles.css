@@ -440,14 +440,9 @@ dd { margin: 0; overflow-wrap: anywhere; }
   border-radius:3px;background:#172832;color:#fff;box-shadow:0 1px 3px #000b;}
 .geometry-handle[hidden] {display:none;}
 .geometry-handle svg {width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.7;}
-.geometry-handle-nw,.geometry-handle-se {cursor:nwse-resize;}
-.geometry-handle-sw,.geometry-handle-ne {cursor:nesw-resize;}
-.geometry-handle-e,.geometry-handle-w {cursor:ew-resize;}
-.geometry-handle-n,.geometry-handle-s {cursor:ns-resize;}
 :is(.geometry-handle-sw,.geometry-handle-ne,.geometry-handle-n,.geometry-handle-s) svg {transform:rotate(90deg);}
-.geometry-handle:not(.geometry-handle-center).is-rotating svg {transform:none;}
-.geometry-handle.is-rotating {border-radius:50%;border-color:#f9c64b;cursor:grab;}
-.geometry-handle-center,.geometry-handle-center.is-rotating {border-radius:50%;cursor:move;}
+.geometry-handle-rotate {border-radius:50%;border-color:#f9c64b;cursor:grab;}
+.geometry-handle-center {border-radius:50%;cursor:move;}
 .geometry-handle:focus-visible {outline:2px solid #f9c64b;}
 .review-draft {filter:drop-shadow(0 0 1px #111);}
 .geometry-cut-source {display:none;}
