@@ -79,11 +79,11 @@ def create_pilot_app(workspace: Path, access: Path) -> Any:
     repo = app.state.repository
     collection = repo.get_collection(collection_id)
     if collection.review_policy != GENEROUS_REVIEW_POLICY:
-        raise ValueError("Configura la revisió Motivada abans de publicar el pilot.")
+        raise ValueError("Configura la revisió A estall abans de publicar el pilot.")
     _, members, _ = repo.review_pool(collection_id)
     active = {person.reviewer_id: person.display_name for person in repo.list_reviewers()}
     if set(accounts.values()) - (members & active.keys()):
-        raise ValueError("Els perfils publicats han de ser participants actius de la revisió Motivada.")
+        raise ValueError("Els perfils publicats han de ser participants actius de la revisió A estall.")
     label = str(config.get("label") or collection.name)
     workspace_id = app.state.catalog.list_workspaces()[0].workspace_id
     prefix = f"/api/workspaces/{workspace_id}"

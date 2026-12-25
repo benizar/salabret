@@ -23,7 +23,7 @@ export function geometryPilot({toggle, pixels, shapes}, {preview, update}) {
     },
     sync(next) {
       state = next;
-      if (!state.editing) {
+      if (!state.editing && !state.suspended) {
         enabled = false;
         shape = defaultShape;
         attemptedId = undefined;

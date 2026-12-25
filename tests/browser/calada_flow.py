@@ -1421,7 +1421,7 @@ def exercise_portable_calada(browser: webdriver.Chrome) -> None:
     assert Select(by_id('review-strategy-select')).first_selected_option.text == 'Individual repartida'
     strategies = Select(by_id('review-strategy-select'))
     assert len(strategies.options) == 4
-    strategies.select_by_visible_text('Motivada')
+    strategies.select_by_visible_text('A estall')
     by_id('review-strategy-size').clear()
     by_id('review-strategy-size').send_keys('1')
     for checkbox in by_id('review-strategy-roster').find_elements(By.TAG_NAME, 'input'):
@@ -1430,7 +1430,7 @@ def exercise_portable_calada(browser: webdriver.Chrome) -> None:
     wait.until(lambda _: not by_id('review-strategy-form').is_displayed()
                and by_id('reviewer').is_enabled())
     by_id('reviewer-dialog').find_element(By.CSS_SELECTOR, 'header button').click()
-    assert by_id('counter').text == '3 pendents de 3 captures'
+    assert by_id('counter').text == '4 pendents de 4 captures'
     assert not browser.find_elements(By.ID, 'claim-review-batch')
     wait.until(lambda _: by_id('current-id').text == 'lot-oest' and by_id('accept').is_enabled())
     by_id('reviewer-menu').click()
@@ -1438,7 +1438,7 @@ def exercise_portable_calada(browser: webdriver.Chrome) -> None:
     wait.until(lambda _: by_id('current-id').text != 'lot-oest' and by_id('reviewer').is_enabled())
     by_id('reviewer-dialog').find_element(By.CSS_SELECTOR, 'header button').click()
     wait.until(lambda _: by_id('current-id').text == 'lot-est' and by_id('accept').is_enabled())
-    assert len(browser.find_elements(By.CSS_SELECTOR, '#map path.review-mask')) == 3
+    assert len(browser.find_elements(By.CSS_SELECTOR, '#map path.review-mask')) == 4
     by_id('goto-input').send_keys('lot-oest', Keys.ENTER)
     wait.until(lambda _: by_id('current-id').text == 'lot-oest' and not by_id('accept').is_enabled())
     by_id('goto-input').clear()
@@ -1446,16 +1446,11 @@ def exercise_portable_calada(browser: webdriver.Chrome) -> None:
     wait.until(lambda _: by_id('current-id').text == 'lot-est' and by_id('accept').is_enabled())
     by_id('accept').click()
     wait.until(lambda _: by_id('current-id').text == 'lot-seguent' and by_id('accept').is_enabled())
-    assert by_id('counter').text == '2 pendents de 3 captures'
+    assert by_id('counter').text == '3 pendents de 4 captures'
     Select(by_id('status-filter')).select_by_value('accepted')
     wait.until(lambda _: by_id('current-id').text == 'lot-est')
     Select(by_id('status-filter')).select_by_value('all')
-    wait.until(lambda _: by_id('draw').is_enabled())
-    by_id('draw').click()
-    by_id('save-geometry').click()
-    wait.until(lambda _: by_id('counter').get_property('textContent') == '3 pendents de 4 captures'
-               and by_id('work-tab').is_enabled())
-    by_id('work-tab').click()
+    assert not by_id('draw').is_displayed() and not by_id('new-capture').is_displayed()
     by_id('goto-input').clear()
     by_id('goto-input').send_keys('lot-seguent', Keys.ENTER)
     wait.until(lambda _: by_id('current-id').text == 'lot-seguent' and by_id('edit').is_enabled())
@@ -1471,10 +1466,70 @@ def exercise_portable_calada(browser: webdriver.Chrome) -> None:
                and by_id('geometry-pilot').is_enabled())
     by_id('geometry-pilot').click()
     assert rectangle.get_attribute('aria-pressed') == 'true'
+    def provisional_contour() -> str | None:
+        return browser.execute_script("""
+            const prefix = `salabret:draft:${arguments[0]}:masks:`;
+            const key = Object.keys(sessionStorage).find(key => key.startsWith(prefix));
+            return key ? JSON.parse(sessionStorage.getItem(key)).step.layers[0].geometry : null;
+        """, workspace)
+
+    edited_contour = provisional_contour()
+    assert edited_contour
+    by_id('new-capture').click()
+    assert by_id('geometry-title').text == 'Crea una captura'
+    assert by_id('accept').is_enabled() and by_id('accept-geometry').is_displayed()
+    by_id('cancel-geometry').click()
+    assert provisional_contour() == edited_contour
+
+    by_id('geometry-title').send_keys(Keys.CONTROL, 'c')
+    by_id('geometry-title').send_keys(Keys.CONTROL, 'v')
+    draft = lambda: browser.find_element(By.CSS_SELECTOR, '#map path.review-draft')
+    assert provisional_contour() == edited_contour
+    by_id('fit-current').click()
+    browser.find_element(By.CSS_SELECTOR, '#map .leaflet-control-zoom-out').click()
+    by_id('split-geometry').click()
+    x, top, bottom = browser.execute_script("""
+        const map = arguments[0].getBoundingClientRect();
+        const draft = arguments[1].getBoundingClientRect();
+        return [
+          Math.floor((draft.left + draft.right - map.left - map.right) / 2),
+          Math.floor(draft.top - (map.top + map.bottom) / 2 - 12),
+          Math.ceil(draft.bottom - (map.top + map.bottom) / 2 + 12)
+        ];
+    """, by_id('map'), draft())
+    for y in (top, bottom):
+        ActionChains(browser).move_to_element_with_offset(by_id('map'), x, y).click().perform()
+    ActionChains(browser).move_to_element_with_offset(by_id('map'), x, bottom).context_click().perform()
+    wait.until(lambda _: '2 peces' in by_id('geometry-feedback').text and by_id('accept').is_enabled())
+    by_id('accept').click()
+    wait.until(lambda _: by_id('counter').get_property('textContent') == '3 pendents de 5 captures'
+               and by_id('accept').is_enabled())
+    assert by_id('current-id').get_property('textContent') == 'lot-seguent'
+    assert provisional_contour() == edited_contour
+
+    by_id('geometry-freehand').click()
+    assert 'Marca els vèrtexs' in by_id('geometry-hint').text
+    for x, y in ((-40, -30), (40, -30), (40, 30), (-40, -30)):
+        ActionChains(browser).move_to_element_with_offset(by_id('map'), x, y).click().perform()
+    wait.until(lambda _: by_id('accept-geometry').is_enabled())
+    assert by_id('vertex-slider').get_attribute('max') == '3'
+    by_id('accept-geometry').click()
+    wait.until(lambda _: by_id('counter').get_property('textContent') == '3 pendents de 6 captures'
+               and by_id('accept').is_enabled())
+    assert provisional_contour() == edited_contour
+    with urlopen(f'{project_url}/api/workspaces/{workspace}/collections/masks/items') as response:
+        captures = json.load(response)['features']
+    created = [item for item in captures if item['properties']['_review_manually_created']]
+    assert len(created) == 2
+    assert {item['properties']['_review_state'] for item in created} == {'reviewed'}
+    assert {item['properties']['created_from_review_item_id'] for item in created} == {'lot-seguent'}
+    original, = (item for item in captures if item['id'] == 'lot-seguent')
+    assert original['properties']['_review_version'] == 1
+
     assert by_id('accept').is_enabled() and by_id('accept-geometry').is_displayed()
     by_id('accept-geometry').click()
-    wait.until(lambda _: by_id('counter').get_property('textContent') == '2 pendents de 4 captures'
-               and by_id('current-id').get_property('textContent').startswith('contribution-')
+    wait.until(lambda _: by_id('counter').get_property('textContent') == '2 pendents de 6 captures'
+               and by_id('current-id').get_property('textContent') == 'lot-final'
                and by_id('edit').get_attribute('aria-pressed') == 'true'
                and by_id('shape-preview').text == 'Rectangle + 2 px'
                and by_id('accept').is_enabled())
@@ -1491,10 +1546,10 @@ def exercise_portable_calada(browser: webdriver.Chrome) -> None:
     center_handle.send_keys(Keys.ARROW_RIGHT)
     wait.until(lambda _: by_id('undo-geometry').is_enabled())
     by_id('accept').click()
-    wait.until(lambda _: by_id('counter').get_property('textContent') == '1 pendent de 4 captures'
+    wait.until(lambda _: by_id('counter').get_property('textContent') == '1 pendent de 6 captures'
                and not browser.find_elements(By.CSS_SELECTOR, '.geometry-handle-center'))
     assert not by_id('geometry-action').is_displayed()
-    print('OK: Motivada manté el panell, l’autoforma i el marge entre captures')
+    print('OK: A estall accepta captures noves, reprén l’edició i conserva el pilot entre captures')
 
 
 if __name__ == '__main__':

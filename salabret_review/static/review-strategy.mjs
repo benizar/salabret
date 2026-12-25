@@ -19,7 +19,7 @@ const strategies = {
     description: 'Cada persona revisa totes les captures per separat. El resultat es resol per majoria.',
   },
   [GENEROUS_REVIEW]: {
-    label: 'Motivada',
+    label: 'A estall',
     description: 'Tothom revisa la mateixa cua. Les captures es reserven per lots per evitar repetir feina.',
   },
 };

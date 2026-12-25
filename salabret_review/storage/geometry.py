@@ -21,7 +21,7 @@ class GeometryStore(ItemStore):
         reviewer_id: str,
         proposals: Sequence[dict[str, Any]],
     ) -> list[GeometryProposal]:
-        """Store proposals and enqueue new captures in Motivada without accepting them."""
+        """Store proposals and materialize shared-pool contributions in one transaction."""
         if not proposals:
             raise ValueError("At least one geometry proposal is required")
         timestamp = _now()
@@ -53,8 +53,11 @@ class GeometryStore(ItemStore):
                 source_item_id = proposal.get("source_item_id")
                 base_item_version = proposal.get("base_item_version")
                 pool_capture = shared_pool and kind == "new"
+                accept = proposal.get("accept", False)
+                if accept and not pool_capture:
+                    raise ReviewRepositoryError("Només es poden acceptar captures noves en la revisió A estall.")
                 if pool_capture and not reviewer["pool_member"]:
-                    raise ReviewRepositoryError("Només les participants de la revisió Motivada poden proposar captures.")
+                    raise ReviewRepositoryError("Només les participants de la revisió A estall poden afegir captures.")
                 if distributed and not pool_capture:
                     if kind != "edit":
                         raise ReviewRepositoryError("La revisió repartida treballa amb captures existents.")
@@ -123,16 +126,19 @@ class GeometryStore(ItemStore):
                             "review_contribution_reviewer_id": reviewer_id,
                             "review_contribution_reviewer_name": reviewer["display_name"],
                         },
-                        "source_id": proposal_id, "decision": "include", "review_state": "pending",
+                        "source_id": proposal_id, "decision": "include",
+                        "review_state": "reviewed" if accept else "pending",
                         "sort_key": proposal["sort_key"],
                     }, "new_proposal_materialized", timestamp)
                     connection.execute(
                         """
                         UPDATE gr_geometry_proposals
-                        SET materialized_item_id = ?, materialized_item_version = 1
+                        SET materialized_item_id = ?, materialized_item_version = 1,
+                            state = ?, resolved_at = ?
                         WHERE proposal_id = ?
                         """,
-                        (materialized_item_id, proposal_id),
+                        (materialized_item_id, "accepted" if accept else "submitted",
+                         timestamp if accept else None, proposal_id),
                     )
                 connection.execute(
                     """
@@ -147,7 +153,7 @@ class GeometryStore(ItemStore):
                         (
                             "geometry_edit_proposed"
                             if kind == "edit"
-                            else "new_mask_proposed"
+                            else "new_mask_accepted" if accept else "new_mask_proposed"
                         ),
                         json.dumps(
                             {

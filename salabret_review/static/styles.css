@@ -490,7 +490,7 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .action-button svg { width: 20px; height: 20px; grid-row: 1 / 3; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.8; }
 .action-button .review-badge { width: 22px; height: 22px; }
 .action-button .validation-icon circle, .action-button .validation-icon path { fill: none; stroke: white; stroke-width: 1.8; }
-.action-button svg[hidden] { display: none; }
+.action-button[hidden], .action-button svg[hidden] { display: none; }
 .action-button kbd {
   align-self: start;
   justify-self: start;
@@ -540,7 +540,7 @@ dd { margin: 0; overflow-wrap: anywhere; }
   white-space: nowrap;
 }
 .map-actions.measuring nav { flex: 0 0 max-content; max-width: none; flex-wrap: nowrap; }
-.map-actions.compact .action-button {
+.map-actions.compact .action-button:not([hidden]) {
   display:grid;place-items:center;min-width:2.4rem;min-height:2.4rem;
   grid-template:none;padding:.25rem;
 }

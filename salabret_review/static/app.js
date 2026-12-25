@@ -61,7 +61,7 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
     "geometry-action", "geometry-tools", "manual-tools", "simplify-target", "vertex-limit", "vertex-slider",
     "vertex-minimum", "save-geometry", "accept-geometry", "undo-geometry", "restore-geometry", "save-group-geometry",
     "shape-preview",
-    "cancel-geometry", "geometry-save-actions", "geometry-feedback", "reshape-tools", "magic-shape", "transform-tools", "split-geometry",
+    "cancel-geometry", "geometry-save-actions", "geometry-feedback", "reshape-tools", "magic-shape", "transform-tools", "split-geometry", "new-capture",
     "review-save-controls", "review-save-status", "review-save",
     "geometry-title", "geometry-hint", "geometry-vertices", "geometry-handles",
     "geometry-handle-rotate", "geometry-freehand",
@@ -138,6 +138,8 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
   } catch { /* Keep the choice in this tab if storage is unavailable. */ }
   let drawingDraft = false;
   let draftReference = null;
+  let pausedEdit = null;
+  let copiedCapture = null;
   const geometryHistory = [];
   let parkedGeometryStep;
   const draftStyle = { color: selectionColor, weight: 3, fillOpacity: 0.12, className: "review-draft" };
@@ -150,6 +152,7 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
       updateButtons();
     },
     feedback: text => setNotice("geometry-feedback", text),
+    partLabel: count => `${count} ${pausedEdit ? "peces" : "captures"}`,
     applied(layer) {
       recordGeometryTool(layer, "split");
       rememberGeometryStep();
@@ -553,7 +556,7 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
         style: reviewItemStyle,
         onEachFeature: (feature, layer) => {
           layer.on("click", (event) => {
-            if (cut.drawing) return;
+            if (cut.drawing || drawingDraft) return;
             L.DomEvent.stopPropagation(event);
             if (suppressSelectionClick) return;
             const selected = items.findIndex(
@@ -869,6 +872,7 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
     try {
       sessionStorage.setItem(geometryDraftKey(), JSON.stringify({
         mode, reference: itemId(reference), initial: geometryHistory[0], step,
+        pausedEdit,
         targets: mode === "create" ? [] : editingLayers.map(({feature}) => (
           {id: itemId(feature), version: metadata(feature)._review_version}
         )),
@@ -897,10 +901,16 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
       setMessage("La versió d’alguna captura ha canviat i l’esborrany no s’ha aplicat.");
       return;
     }
-    const index = items.findIndex(item => itemId(item) === draft.reference);
+    const index = items.findIndex(item => itemId(item) === (draft.pausedEdit?.itemId ?? draft.reference));
     if (index >= 0) position = index;
-    if (draft.mode === "create" && !ui.draw.disabled) {
-      ui.draw.click();
+    if (draft.mode === "create" && (poolParticipant() || !ui.draw.disabled)) {
+      if (sharedPool()) {
+        resetSelection();
+        startGeometryEdit();
+        startCaptureDraft({reference: allItems.find(item => itemId(item) === draft.reference), resume: draft.pausedEdit});
+      } else {
+        ui.draw.click();
+      }
       geometryHistory[0] = draft.initial;
     } else if (draft.mode === "edit" && !ui.edit.disabled && available.length) {
       if (index < 0) position = items.indexOf(available[0]);
@@ -1404,6 +1414,11 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
     const disabled = !item || selectedCount === 0 || busy || mode === "create"
       || (mode === "edit" && ((managedReview() && !sharedPool()) || cut.pending || transformHandles.dragging));
     const editing = mode === "edit";
+    const creating = mode === "create";
+    const authoring = Boolean(poolParticipant());
+    const singleGeometry = editingLayers.length === 1;
+    const canAcceptDraft = creating && singleGeometry && !busy && !drawingDraft
+      && !cut.pending && !transformHandles.dragging && (!cut.drawing || cut.selectedPart);
     const draftChanged = editing && !busy && geometryDraftChanged();
     const proposalTriage = currentCollection()?.purpose === "proposal_triage";
     const geometryReady = collectionLayer && loadedCollectionId === collectionId();
@@ -1413,7 +1428,7 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
     const assignmentDisabled = disabled || selectedItems().some(
       (selected) => !actionableAssignment(selected),
     );
-    ui.accept.disabled = assignmentDisabled;
+    ui.accept.disabled = pausedEdit ? !canAcceptDraft : assignmentDisabled;
     ui.remove.disabled = ui["remove-confirm"].disabled = assignmentDisabled;
     ui["remove-cancel"].disabled = busy;
     if (!busy && removeTargets.length && (assignmentDisabled || !sameRemovalSelection())) {
@@ -1429,24 +1444,21 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
     ui.undo.querySelector("kbd").hidden = editing;
     if (editing) ui.undo.removeAttribute("aria-keyshortcuts");
     else ui.undo.setAttribute("aria-keyshortcuts", "Control+Z Meta+Z");
-    ui.edit.disabled = busy || (!editing && (
+    ui.edit.disabled = busy || (!editing && !pausedEdit && (
       proposalTriage
       || !geometryReady
       || !map.pm
       || (managedReview() && !activeReviewer)
-      || (distributedReview() && selectedItems().some(selected => !actionableAssignment(selected)))
-      || !item
-      || selectedCount === 0
+      || (!authoring && (!item || selectedCount === 0
+        || (distributedReview() && selectedItems().some(selected => !actionableAssignment(selected)))))
       || mode === "create"
     ));
-    ui.draw.disabled = busy || proposalTriage || !geometryReady
-      || (sharedPool() ? !poolParticipant() : distributedReview())
+    ui.draw.hidden = sharedPool();
+    ui.draw.disabled = busy || proposalTriage || !geometryReady || distributedReview()
       || (managedReview() && !activeReviewer)
       || !map.pm || !collectionId() || mode === "edit";
-    const singleGeometry = editingLayers.length === 1;
-    const creating = mode === "create";
     pilot.sync({
-      editing, busy, available: singleGeometry, pixelSize: pixelSizeM, id: itemId(item),
+      editing, busy, suspended: Boolean(pausedEdit), available: singleGeometry, pixelSize: pixelSizeM, id: itemId(item),
       pending: editing && singleGeometry && Boolean(
         item && isPending(item) && !metadata(item)._review_geometry_edited
           && !ownEditedItemIds.has(itemId(item)),
@@ -1468,20 +1480,24 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
     for (const button of ui["transform-tools"].querySelectorAll("[data-transform]")) {
       button.disabled = !singleGeometry;
     }
+    const canTrim = authoring && (creating ? singleGeometry && !drawingDraft : editing && selectedCount === 1);
     const canSplit = singleGeometry && !creating && !managedReview();
-    ui["manual-tools"].hidden = !canAdjust && !canSplit && !creating && !multiple;
+    ui["manual-tools"].hidden = !canAdjust && !canSplit && !creating && !multiple && !(editing && authoring);
     ui["manual-tools"].disabled = busy || multiple;
     ui["simplify-target"].hidden = !canAdjust && !multiple;
-    ui["geometry-freehand"].hidden = !creating;
-    ui["geometry-freehand"].disabled = busy;
+    ui["new-capture"].hidden = !editing || !authoring;
+    ui["new-capture"].disabled = busy || transformHandles.dragging;
+    ui["geometry-freehand"].hidden = !creating && !(editing && authoring);
+    ui["geometry-freehand"].disabled = busy || transformHandles.dragging || cut.drawing || cut.cuts.length > 0;
     ui["geometry-freehand"].querySelector("span").textContent = drawingDraft ? "Torna al contorn provisional" : "Dibuixa a mà";
     ui["geometry-freehand"].title = drawingDraft ? "Torna al contorn provisional sense acabar el dibuix"
       : "Dibuixa un contorn propi al mapa";
-    ui["accept-geometry"].hidden = managedReview() && !(sharedPool() && editing);
-    ui["accept-geometry"].title = sharedPool()
+    ui["accept-geometry"].hidden = managedReview() && !(sharedPool() && (editing || creating));
+    ui["accept-geometry"].title = pausedEdit ? "Accepta la captura nova i torna a la revisió"
+      : sharedPool()
       ? "Desa el contorn, accepta la captura i continua la revisió"
       : "Desa, accepta i passa a editar la captura següent";
-    ui["save-geometry"].hidden = !managedReview() || (sharedPool() && editing);
+    ui["save-geometry"].hidden = !managedReview() || sharedPool();
     ui["geometry-save-actions"].hidden = editing && !managedReview();
     const changingGeometry = busy || transformHandles.dragging || !editingLayers.length;
     ui["undo-geometry"].disabled = changingGeometry
@@ -1490,19 +1506,21 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
       || !(drawingDraft || cut.drawing || geometryHistory.length > 1);
     const restoreLabel = creating ? "Torna al contorn inicial" : "Torna a la forma original";
     ui["restore-geometry"].title = `${restoreLabel} (Ctrl+Maj+Z)`;
-    ui["split-geometry"].hidden = creating || managedReview() || !(singleGeometry || multiple);
-    ui["split-geometry"].disabled = busy || !canSplit;
+    ui["split-geometry"].hidden = !canTrim && (creating || managedReview() || !(singleGeometry || multiple));
+    ui["split-geometry"].disabled = busy || transformHandles.dragging || (!canTrim && !canSplit);
     ui["split-geometry"].setAttribute("aria-pressed", String(cut.drawing));
     ui["split-geometry"].querySelector("span").textContent = cut.drawing
-      ? "Atura el tall" : cut.cuts.length ? "Continua tallant" : "Parteix la captura";
+      ? "Atura el tall" : cut.cuts.length ? "Continua tallant" : authoring ? "Retalla" : "Parteix la captura";
     ui["split-geometry"].title = cut.drawing ? "Atura l’eina i conserva els talls previsualitzats"
       : "Afig vèrtexs amb clic esquerre i acaba la línia amb clic dret";
     ui["save-geometry"].disabled = ui["accept-geometry"].disabled =
       busy || !editingLayers.length || drawingDraft || cut.pending;
+    if (pausedEdit) ui["accept-geometry"].disabled = !canAcceptDraft;
     ui["save-group-geometry"].hidden = !multiple || (managedReview() && !sharedPool());
     ui["save-group-geometry"].disabled = !draftChanged;
     ui["actions-dismiss"].disabled = busy;
-    ui["actions-dismiss"].title = actions.isActive(ui["geometry-action"])
+    ui["actions-dismiss"].title = pausedEdit ? "Cancel·la la captura nova i torna a la revisió"
+      : actions.isActive(ui["geometry-action"])
       ? "Ix de l’edició sense desar" : "Tanca l’acció";
     ui["cancel-geometry"].disabled = busy;
     ui["multi-select"].disabled = !canChangeSelection();
@@ -1539,13 +1557,14 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
     [ui["work-tab"], ui["metadata-tab"]].forEach((tab) => {
       tab.disabled = busy || creating;
     });
-    ui.edit.setAttribute("aria-pressed", String(mode === "edit"));
+    ui.edit.setAttribute("aria-pressed", String(editing || Boolean(pausedEdit)));
     ui["edit-label"].textContent = multiple ? "Edició múltiple"
-      : editing ? "Edició activa" : managedReview() && !sharedPool() ? "Proposa edició" : "Edita";
+      : editing || pausedEdit ? "Edició activa" : managedReview() && !sharedPool() ? "Proposa edició" : "Edita";
     ui["geometry-title"].textContent = creating ? "Crea una captura"
       : multiple ? `Ajusta ${editingLayers.length} captures` : "Ajusta la captura";
-    ui.edit.title = mode === "edit" ? "Ix del mode d’edició" : "Activa el mode d’edició";
-    ui["draw-label"].textContent = creating ? "Eines de creació" : managedReview() ? "Proposa nova" : "Crea nova";
+    ui.edit.title = pausedEdit ? "Torna a la captura en revisió"
+      : editing ? "Ix del mode d’edició" : "Activa el mode d’edició";
+    ui["draw-label"].textContent = managedReview() ? "Proposa nova" : "Crea nova";
     ui.draw.title = ui["draw-label"].textContent;
     syncSelectionToolState();
     updateSaveStatus();
@@ -2052,8 +2071,11 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
     "follow-up": "Desant el seguiment pendent…",
   };
   function decide(action, details = {}, targets = selectedItems()) {
-    if (mode === "edit" && action === "accept" && (!managedReview() || sharedPool())) saveGeometry({advance: true});
-    else guarded(() => mutate(action, details, targets), decisionMessages[action]);
+    if (action === "accept" && (pausedEdit || (mode === "edit" && (!managedReview() || sharedPool())))) {
+      saveGeometry({advance: true});
+    } else {
+      guarded(() => mutate(action, details, targets), decisionMessages[action]);
+    }
   }
   ui.accept.addEventListener("click", () => decide("accept"));
   ui.undo.addEventListener("click", undoReview);
@@ -2175,12 +2197,17 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
 
   function stopGeometryEdit() {
     clearGeometryDraft();
+    pausedEdit = null;
     mode = null;
     if (actions.isActive(ui["geometry-action"])) actions.close(false);
   }
 
   function cancelGeometry() {
     if (!mode) return;
+    if (pausedEdit) {
+      resumePausedEdit();
+      return;
+    }
     const wasEditing = mode === "edit";
     stopGeometryEdit();
     setMessage();
@@ -2193,7 +2220,7 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
       ? "Marca els vèrtexs al mapa i tanca el polígon per previsualitzar-lo."
       : cut.drawing && cut.pending ? "Afig vèrtexs amb el clic esquerre i acaba la línia amb el clic dret."
       : cut.drawing ? "Tria una peça o comença la línia fora del contorn. Acaba amb el clic dret."
-      : cut.cuts.length ? "Revisa les peces abans de desar els talls."
+      : cut.cuts.length ? (pausedEdit ? "Tria la peça que vols conservar." : "Revisa les peces abans de desar els talls.")
       : editingLayers.length > 1 ? "Les autoformes s’apliquen a cada captura. Després de desar, fes clic en una captura per editar-la sola."
       : "";
   }
@@ -2458,6 +2485,9 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
   }
 
   ui["split-geometry"].addEventListener("click", () => {
+    if (sharedPool() && mode === "edit") {
+      startCaptureDraft({geometry: selectedContour(), tool: "clone"});
+    }
     if (cut.drawing) {
       cut.stop();
       resumeGeometryInput();
@@ -2483,7 +2513,7 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
     geometryHistory.pop();
     const step = geometryHistory.at(-1);
     const parts = step.cutPreview.parts.length;
-    showGeometryStep(step, parts ? `${parts} captures` : "Últim canvi desfet.");
+    showGeometryStep(step, parts ? `${parts} ${pausedEdit ? "peces" : "captures"}` : "Últim canvi desfet.");
   });
   ui["restore-geometry"].addEventListener("click", () => {
     if (drawingDraft) endDraftDrawing();
@@ -2494,7 +2524,7 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
   });
 
   ui["cancel-geometry"].addEventListener("click", () => {
-    const trigger = mode === "create" ? ui.draw : ui.edit;
+    const trigger = mode === "create" && !pausedEdit ? ui.draw : ui.edit;
     cancelGeometry();
     trigger.focus();
   });
@@ -2518,6 +2548,10 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
   function beginSelectedEdit() {
     setMessage();
     setNotice("geometry-feedback");
+    if (sharedPool() && selectedItems().some(item => !actionableAssignment(item))) {
+      showGeometryHint();
+      return;
+    }
     collectionLayer.eachLayer(layer => {
       const id = itemId(layer.feature);
       if (!selectedItemIds.has(id)) return;
@@ -2544,7 +2578,9 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
 
   ui.edit.addEventListener("click", () => {
     if (ui.edit.disabled) return;
-    if (mode === "edit") {
+    if (pausedEdit) {
+      resumePausedEdit();
+    } else if (mode === "edit") {
       if (actions.isActive(ui["remove-action"])) openGeometryPanel(ui.edit);
       else if (!geometryChangesPending()) cancelGeometry();
     } else {
@@ -2557,7 +2593,8 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
     const managed = managedReview();
     const nextId = advance ? nextUnselectedItemId() : undefined;
     if (mode === "create") {
-      saveDraft(!managed, nextId);
+      if (pausedEdit && cut.drawing && !cut.selectedPart) return;
+      saveDraft(!managed || sharedPool(), pausedEdit ? undefined : nextId);
       return;
     }
     if (cut.cuts.length) {
@@ -2656,29 +2693,77 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
     }, "Desant les captures del tall…");
   }
 
-  ui.draw.addEventListener("click", () => {
-    if (ui.draw.disabled) return;
-    const fresh = mode !== "create";
-    if (fresh) {
-      mode = "create";
-      draftReference = current();
-    }
+  function selectedContour() {
+    return editingLayers[0]?.toGeoJSON(false).geometry ?? current()?.geometry;
+  }
+
+  function startCaptureDraft({geometry, reference = current(), tool = "create_rectangle", resume} = {}) {
     const center = map.getCenter();
-    openGeometryPanel(ui.draw);
-    if (!fresh) return;
-    refreshPresets();
+    if (mode === "edit") {
+      pausedEdit = resume ?? {
+        itemId: itemId(current()),
+        selected: [...selectedItemIds],
+        versions: editingLayers.map(({feature}) => [itemId(feature), metadata(feature)._review_version]),
+        history: geometryHistory.slice(),
+        input: geometryInput,
+        center: [center.lat, center.lng],
+        zoom: map.getZoom(),
+      };
+      clearGeometryDraft();
+    }
+    mode = "create";
+    draftReference = reference;
+    if (pausedEdit) {
+      rebuildCollectionLayer();
+      if (!actions.isActive(ui["geometry-action"])) openGeometryPanel(ui.edit);
+      else if (ui["actions-panel"].hidden) ui["actions-tab"].click();
+    } else {
+      openGeometryPanel(ui.draw);
+      refreshPresets();
+    }
     map.invalidateSize({pan: false});
     map.panTo(center, {animate: false});
     const draft = L.polygon(rectangleInView(L, map), draftStyle).addTo(map);
+    if (geometry) setLayerGeometry(draft, geometry);
     draft.on(vertexEvents, recordVertexEdit);
     editingLayers = [draft];
     geometryInput = "scale";
     resumeGeometryInput();
     showGeometryHint();
-    recordGeometryTool(draft, "create_rectangle");
+    recordGeometryTool(draft, tool);
     resetSimplification();
     rememberGeometryStep();
     updateButtons();
+  }
+
+  function resumePausedEdit() {
+    const saved = pausedEdit;
+    clearGeometryDraft();
+    pausedEdit = null;
+    mode = "edit";
+    geometryInput = saved.input;
+    selectedItemIds = new Set(items.map(itemId).filter(id => saved.selected.includes(id)));
+    const index = items.findIndex(item => itemId(item) === saved.itemId);
+    if (index >= 0) position = index;
+    if (current()) selectedItemIds.add(itemId(current()));
+    beginSelectedEdit();
+    const sameTargets = saved.versions.length === editingLayers.length && editingLayers.every(
+      ({feature}, index) => saved.versions[index][0] === itemId(feature)
+        && saved.versions[index][1] === metadata(feature)._review_version,
+    );
+    if (sameTargets && saved.history.length) {
+      geometryHistory.splice(0, geometryHistory.length, ...saved.history);
+      showGeometryStep(geometryHistory.at(-1), "");
+    }
+    map.setView(saved.center, saved.zoom, {animate: false});
+    render();
+    return sameTargets;
+  }
+
+  ui["new-capture"].addEventListener("click", () => startCaptureDraft());
+  ui.draw.addEventListener("click", () => {
+    if (mode === "create") openGeometryPanel(ui.draw);
+    else startCaptureDraft();
   });
 
   function endDraftDrawing() {
@@ -2691,6 +2776,7 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
   }
 
   ui["geometry-freehand"].addEventListener("click", () => {
+    if (mode === "edit") startCaptureDraft();
     if (drawingDraft) {
       endDraftDrawing();
       return;
@@ -2717,7 +2803,7 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
 
   async function saveDraft(accept, nextId) {
     await guarded(async () => {
-      const geometry = editingLayers[0].toGeoJSON(false).geometry;
+      const geometry = cut.selectedPart ?? editingLayers[0].toGeoJSON(false).geometry;
       const reference = metadata(draftReference);
       pauseGeometryInput();
       let created;
@@ -2733,6 +2819,7 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
               source_sample_ids: sampleIdsFor(draftReference),
               source_chip_refs: Array.isArray(reference.source_chip_refs) ? reference.source_chip_refs : [],
               created_from_review_item_id: reference._review_item_id,
+              created_from_review_item_version: reference._review_version,
             },
           }),
         });
@@ -2740,8 +2827,20 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
         resumeGeometryInput();
         throw error;
       }
+      if (pausedEdit) {
+        let unchanged;
+        try {
+          await loadWorkflowSummary();
+          await loadItems(pausedEdit.itemId, {fitRoi: false, resetHistory: false});
+        } finally {
+          unchanged = resumePausedEdit();
+        }
+        setMessage(unchanged
+          ? "Captura nova desada i acceptada."
+          : "Captura nova acceptada. La captura en revisió ha canviat i s’ha recarregat.");
+        return;
+      }
       stopGeometryEdit();
-      if (sharedPool()) await loadWorkflowSummary();
       if (!managedReview() && !nextId && !matchesFilters(created)) {
         for (const id of ["status-filter", "model-filter", "grade-filter"]) ui[id].value = "all";
       }
@@ -2752,13 +2851,11 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
       if (nextId && current()) startGeometryEdit();
       if (managedReview()) {
         await loadGeometryProposals();
-        setMessage(sharedPool()
-          ? "Màscara nova incorporada a la cua com a proposta pendent."
-          : "Proposta de màscara nova desada per a la consolidació posterior.");
+        setMessage("Proposta de màscara nova desada per a la consolidació posterior.");
       } else if (accept && location.pathname === "/review") {
         window.SalabretFlow.refresh();
       }
-    }, managedReview() ? "Desant la proposta de màscara nova…" : "Desant la captura nova al GeoPackage…");
+    }, accept ? "Desant la captura nova al GeoPackage…" : "Desant la proposta de màscara nova…");
     if (!mode) ui.draw.focus({preventScroll: true});
   }
 
@@ -3008,6 +3105,22 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
       return;
     }
     if (typing || busy) return;
+    if (mode === "edit" && poolParticipant() && (event.ctrlKey || event.metaKey)
+        && !event.altKey && !event.shiftKey && !cut.drawing && !transformHandles.dragging) {
+      const key = event.key.toLowerCase();
+      const scope = geometryDraftKey();
+      if (key === "c" && selectionSize() === 1 && window.getSelection()?.isCollapsed) {
+        event.preventDefault();
+        copiedCapture = {scope, geometry: selectedContour(), reference: current()};
+        setMessage("Contorn copiat. Prem Ctrl+V per crear una captura nova.");
+        return;
+      }
+      if (key === "v" && copiedCapture?.scope === scope) {
+        event.preventDefault();
+        startCaptureDraft({...copiedCapture, tool: "clone"});
+        return;
+      }
+    }
     if (!removeTargets.length && event.key === "Enter" && !target.closest("a, button, summary")
         && !ui.accept.disabled) {
       event.preventDefault();

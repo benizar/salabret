@@ -128,7 +128,6 @@ def test_pilot_can_propose_new_capture_and_accept_its_edited_contour(tmp_path: P
         base = f"/api/workspaces/{workspace_id}/collections/masks"
         original = box(349980, 4550000, 349985, 4550005)
         body = {"geometry": mapping(original), "crs": "EPSG:25831"}
-        assert client.post(base + "/items/manual", json={**body, "accept": True}, headers=author).status_code == 422
         proposed = client.post(base + "/items/manual", json=body, headers=author)
         assert proposed.status_code == 201
         proposal = proposed.json()["properties"]
@@ -153,3 +152,19 @@ def test_pilot_can_propose_new_capture_and_accept_its_edited_contour(tmp_path: P
         assert item.properties["review_contribution_reviewer_id"] == ada
         original_proposal, = service.repository.list_geometry_proposals("masks")
         assert original_proposal.state == "accepted" and original_proposal.geometry.equals(original)
+
+        direct = client.post(base + "/items/manual", headers=author, json={
+            **body, "accept": True, "geometry_tools": ["clone", "split"],
+            "properties": {"created_from_review_item_id": item_id},
+        })
+        assert direct.status_code == 201
+        contribution = direct.json()["properties"]
+        direct_id = contribution["_proposal_materialized_item_id"]
+        assert contribution["_proposal_state"] == "accepted"
+        item = service.repository.get_item("masks", direct_id)
+        assert item.review_state == "reviewed" and item.geometry.equals(original)
+        assert item.properties["review_contribution_reviewer_id"] == ada
+        assert item.properties["created_from_review_item_id"] == item_id
+        assert service.repository.workflow_summary("masks")["pending_count"] == 6
+        claimed = client.post(base + "/review-queue/claim", headers=author).json()["features"]
+        assert direct_id not in {feature["id"] for feature in claimed}

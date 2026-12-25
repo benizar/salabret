@@ -502,14 +502,13 @@ def _create_application(
             "operator": getattr(request.state, "session_actor", None),
         }
         if repository.get_collection(collection_id).review_policy != "single":
-            if accept:
-                raise ValueError("En una ronda independent, la captura nova es presenta com a proposta.")
             proposal = service.propose_new_geometry(
                 collection_id,
                 request_reviewer_id(request),
                 _geometry(payload),
                 geometry_crs=str(payload["crs"]),
                 properties=dict(payload.get("properties") or {}),
+                accept=accept,
                 **audit,
             )
             return service.geometry_proposal_feature_collection(

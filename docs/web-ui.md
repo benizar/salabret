@@ -149,14 +149,17 @@ la ronda:
   tercera només intervé si cal adjudicar. Els rols roten.
 - **Independent de tot l’equip**: cada persona revisa totes les captures;
   la ronda es resol per majoria quan el grup acaba.
-- **Motivada**: tothom veu totes les captures i els pendents sobre el total.
+- **A estall**: tothom veu totes les captures i els pendents sobre el total.
   La revisió reserva captures automàticament en entrar i en acabar la feina
   assignada. Les captures que encara no et corresponen es poden consultar.
   Els dubtes es mantenen a la cua pròpia i les decisions anteriors es conserven.
-  **Proposa nova** afig una captura pendent; **Desa i accepta** confirma
-  alhora el contorn editat i la decisió de la captura assignada. En avançar,
-  el panell d’edició es manté obert i el pilot automàtic conserva l’autoforma
-  triada i el marge.
+  Dins d’**Edita**, **Crea nova** comença amb un rectangle editable;
+  `Ctrl+C` i `Ctrl+V` copien el contorn seleccionat en una captura nova.
+  **Dibuixa a mà** permet traçar-la al mapa i **Retalla** permet conservar
+  una peça del contorn provisional. **Accepta** desa la captura nova ja
+  validada i recupera l’edició i els canvis provisionals de la captura anterior.
+  En avançar a la següent captura assignada, el panell i el pilot automàtic
+  conserven l’autoforma triada i el marge.
 
 El mode local sense ronda continua disponible. L’estratègia, les cues i
 les decisions es guarden al `review.gpkg` i viatgen amb el paquet Salabret.

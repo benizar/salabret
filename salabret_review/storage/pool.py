@@ -45,7 +45,7 @@ class PoolStore(ItemStore):
                 "SELECT batch_size FROM gr_review_pools WHERE collection_id = ?", (collection_id,),
             ).fetchone()
             if pool is None:
-                raise ReviewRepositoryError("La col·lecció no té una revisió Motivada.")
+                raise ReviewRepositoryError("La col·lecció no té una revisió A estall.")
             members = connection.execute(
                 "SELECT reviewer_id FROM gr_review_pool_members WHERE collection_id = ?", (collection_id,),
             ).fetchall()
@@ -77,7 +77,7 @@ class PoolStore(ItemStore):
                 (collection_id, reviewer_id),
             ).fetchone()
             if row is None:
-                raise ReviewRepositoryError("Cal una revisió Motivada i un perfil de revisor actiu.")
+                raise ReviewRepositoryError("Cal una revisió A estall i un perfil de revisor actiu.")
             inserted = connection.execute(
                 "INSERT OR IGNORE INTO gr_review_pool_members VALUES (?, ?)", (collection_id, reviewer_id),
             )
@@ -104,7 +104,7 @@ class PoolStore(ItemStore):
                 (collection_id, reviewer_id),
             ).fetchone()
             if pool is None:
-                raise ReviewRepositoryError("La persona no forma part de la revisió Motivada.")
+                raise ReviewRepositoryError("La persona no forma part de la revisió A estall.")
             unfinished = connection.execute(
                 """
                 SELECT 1 FROM gr_review_assignments

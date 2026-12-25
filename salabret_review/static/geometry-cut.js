@@ -1,5 +1,5 @@
 /** Draw successive cuts on one selected preview part at a time. */
-export function geometryCut(L, map, color, {preview, isBusy, working, changed, feedback, applied}) {
+export function geometryCut(L, map, color, {preview, isBusy, working, changed, feedback, applied, partLabel}) {
   const container = map.getContainer();
   let source;
   let vertices = [];
@@ -69,7 +69,7 @@ export function geometryCut(L, map, color, {preview, isBusy, working, changed, f
       cuts = nextCuts;
       showParts();
       applied(source);
-      feedback(`${parts.length} captures`);
+      feedback(partLabel(parts.length));
     } catch (error) {
       feedback(error.message);
     } finally {
@@ -105,6 +105,7 @@ export function geometryCut(L, map, color, {preview, isBusy, working, changed, f
     get drawing() { return drawing; },
     get pending() { return vertices.length > 0; },
     get cuts() { return cuts; },
+    get selectedPart() { return parts[selected]; },
     snapshot() { return {cuts, parts, selected}; },
     get selectedBounds() {
       return pieces.getLayers().find(layer => layer.feature.properties.index === selected)?.getBounds();

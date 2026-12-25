@@ -78,7 +78,7 @@ class GeoPackageReviewRepository(ReviewQueues):
             if policy not in INDEPENDENT_REVIEW_POLICIES:
                 raise ValueError("This collection does not use independent review")
             if geometry_edits and (policy != GENEROUS_REVIEW_POLICY or decision != "include"):
-                raise ValueError("L’acceptació directa de contorns només està disponible en la revisió Motivada.")
+                raise ValueError("L’acceptació directa de contorns només està disponible en la revisió A estall.")
             distributed = policy in ASSIGNED_REVIEW_POLICIES
             deferred = distributed and decision == "uncertain"
             reviewer = connection.execute(
@@ -317,7 +317,7 @@ class GeoPackageReviewRepository(ReviewQueues):
                 geometry_edits=geometry_edits,
             )
         if geometry_edits:
-            raise ValueError("L’acceptació directa de contorns requereix la revisió Motivada.")
+            raise ValueError("L’acceptació directa de contorns requereix la revisió A estall.")
         if not submissions:
             raise ValueError("At least one review assignment is required")
         item_ids = [str(value.get("item_id", "")) for value in submissions]

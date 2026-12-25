@@ -127,6 +127,7 @@ def fixture(root: Path) -> WebConfig:
         ImportItem('lot-oest', box(350000, 4550000, 350005, 4550005)),
         ImportItem('lot-est', box(350010, 4550000, 350015, 4550005)),
         ImportItem('lot-seguent', Polygon([(350020, 4550000), (350025, 4550000), (350023, 4550005)])),
+        ImportItem('lot-final', box(350030, 4550000, 350035, 4550005)),
     ], source_crs='EPSG:25831')
     write_run_metadata(portable, portable.with_name('run.yaml'), {
         'run': {'run_id': 'calada-portatil', 'completed_at': '2026-12-01T10:00:00Z',

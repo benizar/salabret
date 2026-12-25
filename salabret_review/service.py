@@ -35,7 +35,7 @@ from .repository import (
     VersionConflictError,
 )
 from .review_workflow import (
-    ALL_REVIEW_POLICY, MANAGED_REVIEW_POLICY, QUEUE_REVIEW_POLICIES,
+    ALL_REVIEW_POLICY, GENEROUS_REVIEW_POLICY, MANAGED_REVIEW_POLICY, QUEUE_REVIEW_POLICIES,
 )
 
 
@@ -821,7 +821,7 @@ class ReviewService:
         tools_by_item: dict[str, tuple[str, ...]],
         operator: str | None = None,
     ) -> dict[str, Any]:
-        """Accept assigned Motivada captures and their edited contours in one transaction."""
+        """Accept assigned shared-pool captures and their edited contours atomically."""
         collection = self.repository.get_collection(collection_id)
         submissions, geometries = [], {}
         for item_id, version, assignment_version, contour in edits:
@@ -848,13 +848,16 @@ class ReviewService:
         *,
         geometry_crs: str,
         properties: dict[str, Any] | None = None,
+        accept: bool = False,
         tools: Sequence[str] = (),
         operator: str | None = None,
     ) -> GeometryProposal:
-        """Store one attributed new-mask proposal for later consolidation."""
+        """Store an attributed contribution, optionally accepting it in the shared pool."""
         collection = self.repository.get_collection(collection_id)
         if collection.review_policy == "single":
             raise ValueError("Geometry proposals require independent review")
+        if accept and collection.review_policy != GENEROUS_REVIEW_POLICY:
+            raise ValueError("En una ronda independent, la captura nova es presenta com a proposta.")
         normalized = _transform_geometry(
             geometry,
             geometry_crs,
@@ -876,6 +879,7 @@ class ReviewService:
                     "properties": attributes,
                     "sort_key": _sort_key(normalized, proposal_id),
                     "payload": geometry_audit_payload(tools, operator),
+                    "accept": accept,
                 }
             ],
         )[0]

@@ -29,9 +29,9 @@ revisa els atributs de les captures, llavors i ROI que compartiràs.
 `make up` i `make review` són els fluxos locals actuals; no constitueixen
 el mode autenticat per a col·laboradors.
 
-### Provar la revisió Motivada amb Tailscale Serve
+### Provar la revisió A estall amb Tailscale Serve
 
-1. A **Campanyes → Pla de revisió**, configura **Motivada** i afegeix les
+1. A **Campanyes → Pla de revisió**, configura **A estall** i afegeix les
    persones. Fes una còpia coherent del `review.gpkg` en un directori privat
    de prova (`chmod 700`). Treballa sobre aquesta còpia durant el pilot.
 2. Desa un `access.yaml` al mateix directori. Vincula cada login de Tailscale
@@ -129,7 +129,7 @@ o passar de Serve a OIDC conserva l’autoria històrica.
 Separar els rols d’administració/publicació, revisió i adjudicació. La
 col·lecció guarda l’estratègia: individual local, lots independents amb
 una persona per captura, revisió creuada amb adjudicació, revisió
-independent de tot l’equip o cua compartida **Motivada**. El GeoPackage portable conserva les
+independent de tot l’equip o cua compartida **A estall**. El GeoPackage portable conserva les
 assignacions, les propostes i les decisions; les credencials del servidor
 es gestionen a banda. Els vots creuats són privats mentre la ronda està
 oberta. Afegir la validació posterior com una ronda sobre una versió

@@ -34,12 +34,12 @@ class ReviewQueues(RoundStore, GeometryStore):
         *,
         include_context: bool = False,
     ) -> list[tuple[ReviewItem, dict[str, Any]]]:
-        """Return the reviewer's assignments and, in Motivada, optional map context."""
+        """Return reviewer assignments and, for the shared pool, optional map context."""
         collection = self.get_collection(collection_id)
         if collection.review_policy not in QUEUE_REVIEW_POLICIES:
             raise ValueError("This collection does not use managed review")
         if include_context and collection.review_policy != GENEROUS_REVIEW_POLICY:
-            raise ValueError("La vista de tota la cua només està disponible en la revisió Motivada.")
+            raise ValueError("La vista de tota la cua només està disponible en la revisió A estall.")
         reviewer = self.get_reviewer(reviewer_id)
         if not reviewer.active:
             raise ValueError("The selected reviewer is inactive")
