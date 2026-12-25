@@ -51,7 +51,7 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
     "draw", "edit-label", "draw-label", "work-tab", "metadata-tab", "actions-tab",
     "work-panel", "metadata-panel", "actions-panel", "actions-dismiss", "status-filter", "model-filter", "grade-filter",
     "current-id", "fit-current", "fit-roi", "fit-coverage", "coverage-counts", "coverage-status", "box-zoom",
-    "split-view", "overview-scale", "toggle-comparison-frame", "overview-comparison-frame",
+    "split-view", "overview-scale", "overview-comparison-frame",
     "previous-view", "busy", "goto-form", "goto-input", "goto-submit",
     "busy-label", "doubt", "doubt-dialog", "doubt-note", "doubt-description",
     "multi-select", "box-select", "selection-count",
@@ -1031,15 +1031,13 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
   }
 
   let comparisonFramePending = false;
-  let showComparisonMarks = true;
   function scheduleComparisonFrame() {
-    if (comparisonFramePending) return;
+    if (!splitViewEnabled || comparisonFramePending) return;
     comparisonFramePending = true;
     window.requestAnimationFrame(() => {
       comparisonFramePending = false;
+      if (!splitViewEnabled) return;
       const frame = ui["overview-comparison-frame"];
-      frame.toggleAttribute("hidden", !splitViewEnabled || !showComparisonMarks);
-      if (frame.hasAttribute("hidden")) return;
 
       const size = map.getSize();
       const project = point => overviewMap.latLngToContainerPoint(map.containerPointToLatLng(point));
@@ -1056,13 +1054,6 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
       );
     });
   }
-
-  ui["toggle-comparison-frame"].addEventListener("click", event => {
-    showComparisonMarks = !showComparisonMarks;
-    event.currentTarget.setAttribute("aria-pressed", String(showComparisonMarks));
-    event.currentTarget.title = showComparisonMarks ? "Amaga les marques de calibratge" : "Mostra les marques de calibratge";
-    scheduleComparisonFrame();
-  });
 
   map.on("moveend", syncComparisonFromDetail);
   map.on("move zoom resize", scheduleComparisonFrame);
