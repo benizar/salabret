@@ -798,6 +798,14 @@ def exercise_mask_metadata(browser: webdriver.Chrome) -> None:
     by_id('geometry-vertices').click()
     assert not vertex_markers()
     assert not browser.find_elements(By.CSS_SELECTOR, '.geometry-handle-center')
+    decision = lambda: browser.find_element(By.CSS_SELECTOR, '#map .review-marker-active .capture-decision')
+    assert decision().is_displayed()
+    by_id('geometry-handles').click()
+    assert browser.find_element(By.CSS_SELECTOR, '#map .geometry-handle-rotate').size['width'] == 24
+    assert not decision().is_displayed()
+    assert browser.find_element(By.CSS_SELECTOR, '#map .review-marker-active .capture-fish-disc').is_displayed()
+    by_id('geometry-handles').click()
+    assert decision().is_displayed()
     assert by_id('geometry-handles').value_of_css_property('background-color') != active_colour
     assert magic.value_of_css_property('background-color') != by_id('accept').value_of_css_property('background-color')
     assert magic.value_of_css_property('background-color') != active_colour

@@ -415,10 +415,10 @@ dd { margin: 0; overflow-wrap: anywhere; }
 #review-save-status[data-pending="true"] {color:var(--desk-fg);}
 #review-save {font-size:inherit;padding:.15rem .5rem;}
 .geometry-frame {stroke:#00c5ff;stroke-width:1.75;stroke-dasharray:4 4;filter:drop-shadow(0 0 1px #111);}
-.geometry-handle {display:grid;place-items:center;box-sizing:border-box;border:1px solid #00c5ff;
+.geometry-handle {display:grid;place-items:center;box-sizing:border-box;border:2px solid #00c5ff;
   border-radius:3px;background:#172832;color:#fff;box-shadow:0 1px 3px #000b;}
 .geometry-handle[hidden] {display:none;}
-.geometry-handle svg {width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.7;}
+.geometry-handle svg {width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.9;}
 :is(.geometry-handle-sw,.geometry-handle-ne,.geometry-handle-n,.geometry-handle-s) svg {transform:rotate(90deg);}
 .geometry-handle-rotate {border-radius:50%;border-color:#f9c64b;cursor:grab;}
 .geometry-handle-center {border-radius:50%;cursor:move;}
@@ -674,6 +674,7 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .review-marker-selected .capture-fish-disc { stroke-width: 2.1; }
 .review-marker-active .capture-fish-disc { stroke-width: 2.8; }
 .review-marker-active .capture-status-disc { stroke-width: 1.95; }
+#map.geometry-transforming .review-marker-active .capture-decision { visibility: hidden; }
 .review-badge { width: 24px; height: 24px; overflow: visible; filter: drop-shadow(0 1px 2px rgba(21, 34, 29, .65)); }
 .review-badge:is(.review-origin-edited,.review-origin-manual) circle { fill: var(--review-edit); stroke: white; stroke-width: 2; }
 .review-badge path { fill: none; stroke: white; stroke-linecap: round; stroke-linejoin: round; stroke-width: 2.4; }
