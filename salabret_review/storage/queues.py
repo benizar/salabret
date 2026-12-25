@@ -6,7 +6,8 @@ from typing import Any
 from ..models import ReviewAssignment, ReviewItem
 
 from ..review_workflow import (
-    DISTRIBUTED_REVIEW_POLICY,
+    ASSIGNED_REVIEW_POLICIES,
+    GENEROUS_REVIEW_POLICY,
     INDEPENDENT_REVIEW_POLICIES,
     MANAGED_REVIEW_POLICY,
     QUEUE_REVIEW_POLICIES,
@@ -158,8 +159,14 @@ class ReviewQueues(RoundStore, GeometryStore):
             }
         outcomes = self.list_outcomes(collection_id)
         assignments = self.list_assignments(collection_id)
+        assigned_review = collection.review_policy in ASSIGNED_REVIEW_POLICIES
+        member_ids = {assignment.reviewer_id for assignment in assignments}
+        pool: dict[str, int] = {}
+        if collection.review_policy == GENEROUS_REVIEW_POLICY:
+            size, member_ids, remaining = self.review_pool(collection_id)
+            pool = {"batch_size": size, "unclaimed": remaining}
         counts_by_reviewer: dict[str, dict[str, int]] = {}
-        if collection.review_policy == DISTRIBUTED_REVIEW_POLICY:
+        if assigned_review:
             for assignment in assignments:
                 state = _independent_state(assignment)
                 states = counts_by_reviewer.setdefault(assignment.reviewer_id, {})
@@ -174,10 +181,7 @@ class ReviewQueues(RoundStore, GeometryStore):
             enrolled_reviewers = [
                 reviewer
                 for reviewer in reviewers
-                if any(
-                    assignment.reviewer_id == reviewer.reviewer_id
-                    for assignment in assignments
-                )
+                if reviewer.reviewer_id in member_ids
             ]
             proposals = self.list_geometry_proposals(collection_id)
             rounds = [
@@ -211,19 +215,16 @@ class ReviewQueues(RoundStore, GeometryStore):
                 (round_state for round_state in rounds if round_state["round_no"] == 1),
                 None,
             )
-            latest_round_by_item = {
-                item_id: max(
-                    assignment.round_no
-                    for assignment in assignments
-                    if assignment.item_id == item_id
+            latest_round_by_item: dict[str, int] = {}
+            for assignment in assignments:
+                latest_round_by_item[assignment.item_id] = max(
+                    latest_round_by_item.get(assignment.item_id, 0), assignment.round_no,
                 )
-                for item_id in {assignment.item_id for assignment in assignments}
-            }
             outcome_rounds = {
                 (outcome.item_id, outcome.round_no) for outcome in outcomes
             }
             disagreement_count = 0
-            for item_id, round_no in latest_round_by_item.items():
+            for item_id, round_no in ({} if assigned_review else latest_round_by_item).items():
                 roster = [
                     assignment
                     for assignment in assignments
@@ -240,6 +241,7 @@ class ReviewQueues(RoundStore, GeometryStore):
             return {
                 "policy": collection.review_policy,
                 "configured": True,
+                **pool,
                 "reviewers": [
                     {
                         "reviewer_id": reviewer.reviewer_id,
@@ -260,8 +262,9 @@ class ReviewQueues(RoundStore, GeometryStore):
                 ],
                 "rounds": rounds,
                 "initial_round_complete": bool(initial_round)
+                and not pool.get("unclaimed")
                 and int(initial_round["open"]) == 0,
-                "item_count": len({
+                "item_count": pool.get("unclaimed", 0) + len({
                     assignment.item_id for assignment in assignments
                 }),
                 "assignment_count": len(assignments),
@@ -273,11 +276,10 @@ class ReviewQueues(RoundStore, GeometryStore):
                 ),
                 "finalized": len(outcomes),
                 "finalized_by_reviewer": (
-                    len(outcomes) if collection.review_policy == DISTRIBUTED_REVIEW_POLICY else 0
+                    len(outcomes) if assigned_review else 0
                 ),
                 "finalized_by_agreement": sum(
-                    collection.review_policy != DISTRIBUTED_REVIEW_POLICY
-                    and outcome.resolution == "agreement" for outcome in outcomes
+                    not assigned_review and outcome.resolution == "agreement" for outcome in outcomes
                 ),
                 "finalized_by_majority": sum(
                     outcome.resolution == "adjudication" for outcome in outcomes

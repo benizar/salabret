@@ -21,16 +21,53 @@ revisió individual.
 
 ## Connexió remota: mateix servei, accés privat o públic
 
-El pilot proposat és una còpia del resultat de Tarragona, amb un únic
-procés de Revisió que escriu al GeoPackage. El workbench i el servei del
-pilot han d’escoltar en punts d’accés separats. El túnel apunta només al
-del pilot, publicat en loopback a l’amfitrió si el client del túnel hi corre,
-o en una xarxa privada de Compose si els dos serveis hi corren. El pilot
-només munta les dades publicades i les capes d’evidència necessàries. La
-còpia manté els identificadors i la procedència; les respostes de l’API no
-inclouen rutes locals ni credencials de les fonts.
+El pilot usa una còpia de prova, amb un únic procés de Revisió que escriu
+al GeoPackage. El workbench i el pilot escolten en punts d’accés separats:
+Tailscale Serve apunta només al sòcol privat del pilot. La còpia conserva
+els identificadors i la procedència. Si parteixes d’un resultat real,
+revisa els atributs de les captures, llavors i ROI que compartiràs.
 `make up` i `make review` són els fluxos locals actuals; no constitueixen
 el mode autenticat per a col·laboradors.
+
+### Provar una cua Generosa amb Tailscale Serve
+
+1. A **Campanyes → Pla de revisió**, configura **Generosa** i afegeix les
+   persones. Fes una còpia coherent del `review.gpkg` en un directori privat
+   de prova (`chmod 700`). Treballa sobre aquesta còpia durant el pilot.
+2. Desa un `access.yaml` al mateix directori. Vincula cada login de Tailscale
+   amb el seu `reviewer_id` del GeoPackage. Tria un port de Serve que no
+   substituïsca altres serveis del node:
+
+   ```yaml
+   origin: https://nom-del-node.example.ts.net:8443
+   collection: masks
+   reviewers:
+     operadora@example.org: reviewer-abcd1234
+   ```
+
+   Per donar un fons al visor, pots declarar `wms` amb `url` HTTPS pública
+   (sense credencials), `layers`, `label` i `attribution`. El navegador
+   consulta eixe WMS; el contenidor del pilot no munta l’ortofoto d’inferència.
+
+3. Executa `make review-pilot PILOT_DIR=/ruta/al/pilot`. El contenidor només
+   munta el directori del pilot i escolta a `review.sock`, sense port TCP.
+   Amb permisos d’administració del node, publica el sòcol a la tailnet:
+
+   ```sh
+   sudo tailscale serve --bg --https=8443 unix:/ruta/al/pilot/review.sock
+   ```
+
+4. Obri l’origen HTTPS des d’un dispositiu autoritzat. **Demana un lot**
+   reserva captures de manera atòmica. Un segon compte pot reservar un lot
+   diferent; cal donar-li accés a la tailnet i afegir el seu perfil a
+   `access.yaml`. Reinicia el pilot quan canvies el fitxer d’accés.
+
+El pilot accepta una sola col·lecció i identitats provisionades explícitament.
+La resta del workbench, l’exportació i l’administració no estan muntats a
+la superfície exposada. Serve ha de ser privat: el pilot confia en la
+identitat que Serve escriu al sòcol. En acabar, desactiva el port del pilot
+amb `sudo tailscale serve --https=8443 off` i usa
+`make review-pilot-down PILOT_DIR=/ruta/al/pilot`.
 
 | Transport | Accés dels col·laboradors | Identitat de Revisió |
 |---|---|---|
@@ -88,8 +125,8 @@ o passar de Serve a OIDC conserva l’autoria històrica.
 
 Separar els rols d’administració/publicació, revisió i adjudicació. La
 col·lecció guarda l’estratègia: individual local, lots independents amb
-una persona per captura, revisió creuada amb adjudicació o revisió
-independent de tot l’equip. El GeoPackage portable conserva les
+una persona per captura, revisió creuada amb adjudicació, revisió
+independent de tot l’equip o cua compartida **Generosa**. El GeoPackage portable conserva les
 assignacions, les propostes i les decisions; les credencials del servidor
 es gestionen a banda. Els vots creuats són privats mentre la ronda està
 oberta. Afegir la validació posterior com una ronda sobre una versió
@@ -103,8 +140,8 @@ i si la ronda ja ha estat resolta.
 
 1. **Frontera i pilot privat.** Crear el mode de Revisió amb Docker Compose
    i objectius Make. Verificar primer en local que el servei només exposa
-   rutes de Revisió i les dades publicades. Després, validar dues identitats,
-   una revocació d’accés i una adjudicació amb la còpia de Tarragona.
+   rutes de Revisió i les dades publicades. Després, validar dues identitats
+   de la tailnet, la revocació d’accés i l’assignació disjunta de lots.
 2. **PostGIS i importació.** Afegir serveis de Revisió, migracions i PostGIS al
    Compose del mode servidor. Importar des d’una còpia coherent del GeoPackage
    i comprovar IDs, geometries, versions, assignacions, propostes i recompte

@@ -62,6 +62,7 @@ from salabret_pipeline.activity import ProjectActivity
 from .people import people_directory
 from .workflow import recorded_calada_fields, stage_permissions
 from urllib.parse import urlencode
+from .model_library import register_model_library
 
 
 _READ_ONLY_EXECUTION_STATES = frozenset(
@@ -192,7 +193,7 @@ def create_web_app(config: WebConfig) -> Any:
     def editor_page(project_view: bool) -> HTMLResponse:
         """Render route identity before first paint; both pages reuse the spatial widgets."""
         html = (assets / 'segment.html').read_text(encoding='utf-8')
-        for panel in ('seed-selection', 'execution', 'project-library','activity'):
+        for panel in ('seed-selection', 'execution', 'project-library', 'campaign-review'):
             html = html.replace(f'@{panel}-panel@', (assets / 'panels' / f'{panel}.html').read_text(encoding='utf-8'))
         return HTMLResponse(html.replace('@editor@', 'project' if project_view else 'plan')
                             .replace('@heading@', 'Campanyes' if project_view else 'Eixides')
@@ -236,6 +237,8 @@ def create_web_app(config: WebConfig) -> Any:
     def projects_page() -> HTMLResponse:
         """The data editor and the plan editor share field widgets, not save operations."""
         return editor_page(True)
+
+    register_model_library(app, assets)
 
     @app.get("/brand.svg", include_in_schema=False)
     def brand_icon() -> FileResponse:
@@ -561,6 +564,19 @@ def create_web_app(config: WebConfig) -> Any:
     @app.get("/api/control/projects/{slug}")
     def project(slug: str, calada: str = 'inicial') -> dict[str, Any]:
         return project_descriptor(load_plan(slug, calada))
+
+    @app.get("/api/control/projects/{slug}/calades")
+    def project_plans(slug: str) -> list[dict[str, str]]:
+        """List the saved eixides for the journal without loading the model catalog."""
+        context = load_plan(slug)
+        return [
+            {
+                "calada_id": plan.layout.calada_id,
+                "calada_name": plan.config.get("calada", {}).get("name", "Eixida inicial"),
+            }
+            for plan in project_calades(context)
+            if plan is not context or has_initial_plan(context)
+        ]
 
     @app.post('/api/control/projects/{slug}/verify-inputs')
     def verify_project_inputs(slug: str, request: Request, calada: str = 'inicial') -> dict[str, Any]:

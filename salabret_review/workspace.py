@@ -182,9 +182,13 @@ def source_seed_view(
     return _vector_view(path, layer, bounds, seed_only=True, limit=25_000)
 
 
-def evidence_coverage(workspace_path: Path) -> dict[str, object]:
+def evidence_coverage(
+    workspace_path: Path, *, allowed_layers: set[str] | None = None,
+) -> dict[str, object]:
     """Describe prepared seeds, regions of interest, and chips with or without masks."""
     layers = list_evidence_layers(workspace_path)
+    if allowed_layers is not None:
+        layers = [layer for layer in layers if layer in allowed_layers]
     extents = []
     counts = {}
     for layer in ("origins", "roi_bounds", "chip_bounds"):
@@ -197,7 +201,7 @@ def evidence_coverage(workspace_path: Path) -> dict[str, object]:
                     source.crs_wkt or source.crs, "EPSG:4326", always_xy=True,
                 )
                 extents.append(transformer.transform_bounds(*source.bounds))
-    if "roi_bounds" not in layers:
+    if "roi_bounds" not in layers and (allowed_layers is None or "roi_bounds" in allowed_layers):
         recorded = [polygon.bounds for _, polygon in _recorded_rois(workspace_path)]
         if recorded:
             layers.append("roi_bounds")

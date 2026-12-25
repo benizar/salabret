@@ -15,6 +15,7 @@ legacy_vocabulary:
     - parking lot
 vocabularies:
   photovoltaic:
+    label: Fotovoltaica
     # Baseline, aerial, appearance and contrastive descriptions. Keep the
     # historical fallback above unchanged for results without an explicit list.
     positive_labels:

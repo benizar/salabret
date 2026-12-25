@@ -200,6 +200,7 @@
             </div>
           </label>
           <div id="state" class="state">Selecciona una col·lecció</div>
+          <button id="claim-review-batch" class="map-action-button" type="button" hidden>Demana un lot</button>
           <div class="decision-legend" aria-label="Llegenda de la revisió">
             <span><i data-badge="accepted" aria-hidden="true"></i><b>Acceptada sense edició</b></span>
             <span><i data-badge="removed" aria-hidden="true"></i><b>Descartada</b></span>
@@ -402,22 +403,7 @@
         <button id="reviewer-cancel" class="dialog-cancel" type="button">Cancel·la</button>
       </div>
     </form>
-    <details id="review-strategy" class="review-strategy" hidden>
-      <summary>Estratègia de revisió</summary>
-      <p id="review-strategy-current"></p>
-      <form id="review-strategy-form" hidden>
-        <label for="review-strategy-select">Repartiment</label>
-        <select id="review-strategy-select" aria-describedby="review-strategy-description"></select>
-        <p id="review-strategy-description"></p>
-        <fieldset>
-          <legend>Participants</legend>
-          <div id="review-strategy-roster"></div>
-        </fieldset>
-        <div class="dialog-actions">
-          <button type="submit" id="review-strategy-start" disabled>Inicia la ronda</button>
-        </div>
-      </form>
-    </details>
+    <details id="review-strategy" class="review-strategy" hidden></details>
     <p id="reviewer-error" class="dialog-error" role="alert"></p>
   </dialog>
   <dialog id="doubt-dialog" class="doubt-dialog">

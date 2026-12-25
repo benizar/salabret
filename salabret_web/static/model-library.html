@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="ca">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Salabret · Models i vocabularis</title>
+  <link rel="stylesheet" href="/web-static/web.css">
+</head>
+<body>
+  <main class="page-shell model-library">
+    <header class="page-intro"><h1>Models i vocabularis</h1><a href="/projects">Campanyes</a></header>
+    <section class="panel panel-body">
+      <h2>Catàleg del servidor</h2>
+      <p>Les eixides trien els models d’aquest catàleg. Els models especialitzats només busquen les classes que declaren; els zero-shot es reutilitzen amb altres vocabularis.</p>
+      <p>Per canviar un checkpoint, edita la seua fitxa <code>modules/&lt;id&gt;/config.yaml</code> al servidor. Una arquitectura nova necessita un adaptador.</p>
+      <ul>$models</ul>
+      <details$form_state>
+        <summary>Afig una definició de model</summary>
+        <p>Enganxa una fitxa YAML d’una arquitectura compatible. El camp <code>module</code> ha de tindre un identificador nou. Quan la deses, torna a obrir Eixides per seleccionar el model al pla.</p>
+        <form action="/models" method="post">
+          <label for="model-definition">Fitxa YAML</label>
+          <textarea id="model-definition" name="definition" rows="12" spellcheck="false" required>$source</textarea>
+          <p role="status">$error</p>
+          <button type="submit">Registra el model</button>
+        </form>
+      </details>
+    </section>
+    <section class="panel panel-body">
+      <h2>Vocabularis de tasca</h2>
+      <p>Cap vocabulari del catàleg s’aplica per defecte a un pla nou. Importa’n un explícitament a Eixides o escriu els termes propis del pla.</p>
+      $vocabularies
+    </section>
+  </main>
+</body>
+</html>

@@ -46,6 +46,13 @@
 .workspace-actions .action-danger {background:var(--danger);color:#fff;border-color:transparent;}
 .workspace-actions .action-error {color:var(--alert,var(--danger));}
 .workspace-actions .action-error:empty {display:none;}
+.workspace-actions :is(#project-trace,#campaign-review-action) label:not([hidden]) {display:grid;min-width:0;margin:.4rem 0;}
+.workspace-actions :is(#project-trace,#campaign-review-action) :is(select,input:not([type=checkbox])) {width:100%;min-width:0;}
+#project-trace [aria-pressed=true] {border-color:var(--desk-active-line);background:var(--desk-active);}
+.journal-events {list-style:none;padding:0;margin:.5rem 0;}
+.journal-events li {display:grid;gap:.12rem;padding:.45rem 0;border-top:1px solid var(--line);}
+.journal-events time {font-size:.77rem;color:var(--muted);}
+#receipt-digests dd {font: .84rem/1.5 ui-monospace,monospace;margin:0 0 .65rem;}
 .action-field {display:grid;gap:.25rem;margin-block:.6rem;}
 .action-sr-only {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;}
 #about-action img {display:block;margin:.65rem 0;max-width:100%;height:auto;}

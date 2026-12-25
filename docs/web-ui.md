@@ -135,8 +135,9 @@ els canvis estan confirmats amb **capes SIG** o **WAL** pendents, o si està
 captura manual nova. En una ronda independent, **Desa la proposta** manté
 separats la proposta geomètrica i el vot.
 
-A **Revisor → Estratègia de revisió**, afig les persones que hi participaran,
-tria-les i inicia la ronda abans de prendre decisions a la col·lecció:
+A **Campanyes → Pla de revisió**, tria una eixida amb resultats i registra
+les persones. A **Estratègia de revisió**, tria les participants i inicia
+la ronda:
 
 - **Individual repartida**: lots equilibrats en l’ordre espacial de les
   captures. Cada captura s’assigna a una persona, que pot resoldre els seus
@@ -147,6 +148,10 @@ tria-les i inicia la ronda abans de prendre decisions a la col·lecció:
   tercera només intervé si cal adjudicar. Els rols roten.
 - **Independent de tot l’equip**: cada persona revisa totes les captures;
   la ronda es resol per majoria quan el grup acaba.
+- **Generosa**: fixa la mida del lot. A Revisió, cada participant pot
+  demanar un lot de la cua comuna. Cada captura es reserva a una sola
+  persona i els dubtes continuen a la seua cua. Pots afegir persones al pla
+  mentre hi haja treball per demanar; les decisions anteriors es conserven.
 
 El mode local sense ronda continua disponible. L’estratègia, les cues i
 les decisions es guarden al `review.gpkg` i viatgen amb el paquet Salabret.
@@ -379,7 +384,8 @@ El botó **Persones** permet triar el nom de l’operador (per defecte, **Furtiu
 operador anònim) i editar
 la llista de la campanya, fins i tot si les fonts ja són de lectura. La sessió es manté
 entre les fases d’una pestanya; cada acció conserva l’autoria registrada. El bloc
-**Quadern de pesca** consulta l’activitat a demanda i verifica les empremtes d’un pla.
+**Quadern de pesca** obri **Historial** i **Empremtes** al panell d’**Accions**:
+consulta l’activitat a demanda i verifica les empremtes d’un pla.
 **Persones**, **Ajuda** i **Quant a** comparteixen el panell **Accions** amb els
 formularis breus de la vista. En Revisió és la tercera pestanya. Les finestres
 amb contingut més extens, com **Recursos del mapa**, tenen una vista pròpia.

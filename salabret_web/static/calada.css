@@ -187,11 +187,12 @@ html[data-editor=project] .input-blocks {display:block;background:transparent;co
 .source-cards .heading-with-icon .ui-icon {width:2.55rem;height:2.55rem;}
 .source-cards .button,.sample-block .button {min-height:2.6rem;font-size:.92rem;}
 html[data-editor=plan] #editor-panel {container:plan / inline-size;}
-html[data-editor=plan] #project-form {grid-template-columns:repeat(2,minmax(0,1fr));grid-template-areas:'title title' 'sample crops' 'models models' 'evidence evidence' 'run run';align-items:stretch;}
-.plan-blocks > h2 {grid-area:title;} .plan-blocks .sample-block {grid-area:sample;}
-.plan-blocks .inference-section {grid-area:crops;} .plan-blocks .specialized-model-section {grid-area:models;}
-.plan-blocks .zero-shot-section {grid-area:evidence;} .calada-column[aria-labelledby=run-heading] {grid-area:run;}
-@container plan (max-width:48rem){html[data-editor=plan] #project-form{grid-template-columns:minmax(0,1fr);grid-template-areas:'title' 'sample' 'crops' 'models' 'evidence' 'run';}}
+html[data-editor=plan] #project-form {grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start;}
+html[data-editor=plan] .calada-lane {display:flex;gap:.55rem;}
+html[data-editor=plan] .plan-blocks {display:block;}
+html[data-editor=plan] :is(.plan-blocks,.zero-shot-section) .form-section,
+html[data-editor=plan] .zero-shot-section.form-section {margin:0;padding:.6rem .75rem;}
+@container plan (max-width:46rem){html[data-editor=plan] #project-form{grid-template-columns:minmax(0,1fr);}}
 @container plan (max-width:28rem) {
   .calada-column > .form-section {padding:.65rem;}
   .segment-page .vocabulary-panel .form-grid {grid-template-columns:minmax(0,1fr);}

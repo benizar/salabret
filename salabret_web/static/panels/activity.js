@@ -1,11 +1,12 @@
 /** Load the project journal on demand; editing a session never dirties the project form. */
 export function activityPanel(api, text) {
   const el = id => document.getElementById(id), session = window.SalabretSession;
-  const details = el('activity-details'), filter = el('activity-filter'), body = el('activity-events');
+  const panel = el('project-trace'), history = el('activity-history');
+  const filter = el('activity-filter'), body = el('activity-events');
   const plan = el('receipt-plan');
   let project = null, next = null, revision = 0, verification = 0;
   async function load(append=false) {
-    if (!project || !details.open) return;
+    if (!project || panel.hidden || history.hidden) return;
     const ticket = ++revision, params = new URLSearchParams({session_id:filter.value,limit:30});
     if (append && next) params.set('before',next);
     try {
@@ -20,15 +21,32 @@ export function activityPanel(api, text) {
         el('session-dates').textContent = entry ? `Última activitat: ${new Date(entry.last_at).toLocaleString('ca')}${entry.ended_at ? ' · Fi: '+new Date(entry.ended_at).toLocaleString('ca') : ''}` : '';
       }
       for (const e of data.events) {
-        const row = body.insertRow();
-        for (const value of [new Date(e.at).toLocaleString('ca'),e.session_id?.slice(0,8) || '—',e.actor || 'No registrat',text.phases[e.phase] || e.phase,
-          text.actions[e.action] || e.action,[e.calada,e.ref].filter(Boolean).join(' · ') || '—']) row.insertCell().textContent = value;
+        const row = document.createElement('li');
+        const title = document.createElement('strong'), time = document.createElement('time');
+        const author = document.createElement('small'), reference = document.createElement('small');
+        title.textContent = text.actions[e.action] || e.action;
+        time.dateTime = e.at;
+        time.textContent = new Date(e.at).toLocaleString('ca');
+        author.textContent = [e.actor || 'No registrat', e.session_id?.slice(0, 8)].filter(Boolean).join(' · ');
+        reference.textContent = [text.phases[e.phase] || e.phase, e.calada, e.ref].filter(Boolean).join(' · ');
+        row.append(title, time, author, reference);
+        body.append(row);
       }
       next = data.next; el('more-activity').hidden = !next;
-      el('activity-message').textContent = body.rows.length ? '' : 'Encara no hi ha activitat registrada.';
+      el('activity-message').textContent = body.childElementCount ? '' : 'Encara no hi ha activitat registrada.';
     } catch (error) {if (ticket === revision) el('activity-message').textContent = error.message;}
   }
-  filter.onchange = () => load(); details.ontoggle = () => load();
+  for (const showHistory of [true, false]) {
+    el(showHistory ? 'journal-history' : 'journal-receipts').onclick = () => {
+      history.hidden = !showHistory;
+      el('activity-verification').hidden = showHistory;
+      el('journal-history').setAttribute('aria-pressed', String(showHistory));
+      el('journal-receipts').setAttribute('aria-pressed', String(!showHistory));
+      el('activity-message').textContent = '';
+      if (showHistory) load();
+    };
+  }
+  filter.onchange = () => load();
   el('refresh-activity').onclick = () => load(); el('more-activity').onclick = () => load(true);
   el('verify-inputs').onclick = async () => {
     const ticket = ++verification; const button = el('verify-inputs'); button.disabled = true;
@@ -59,7 +77,6 @@ export function activityPanel(api, text) {
     plan.replaceChildren(...(plans.some(p => p.calada_id === 'inicial') ? [] : [new Option('Dades de la campanya','inicial')]),
       ...plans.map(p => new Option(p.calada_name,p.calada_id)));
     plan.value = calada || 'inicial'; plan.onchange();
-    el('activity-controls').hidden = !owner;
     try { await session.enter(owner?.slug); await load(); }
     catch(error) {el('activity-message').textContent = error.message;}
   };

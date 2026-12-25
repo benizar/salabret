@@ -19,7 +19,7 @@ import salabret_pipeline.project as project_module
 from salabret_pipeline.project import ProjectContext, initialize_project
 from salabret_pipeline.transfer import MANIFEST, export_project, import_project
 from salabret_review import GeoPackageReviewRepository, ImportItem, ReviewService
-from salabret_review.review_workflow import DISTRIBUTED_REVIEW_POLICY
+from salabret_review.review_workflow import DISTRIBUTED_REVIEW_POLICY, GENEROUS_REVIEW_POLICY
 from salabret_web.analysis import workspace_statistics
 from scripts.cli import cli
 
@@ -113,8 +113,9 @@ def test_conflicts_never_replace_existing_state(
     assert transport_project.layout.config_path.is_file()
 
 
-def test_distributed_review_keeps_queues_and_decisions_after_transfer(
-    transport_project: ProjectContext, tmp_path: Path,
+@pytest.mark.parametrize("policy", [DISTRIBUTED_REVIEW_POLICY, GENEROUS_REVIEW_POLICY])
+def test_assigned_review_keeps_queues_and_decisions_after_transfer(
+    transport_project: ProjectContext, tmp_path: Path, policy: str,
 ) -> None:
     """A portable project can resume the same strategy on another installation."""
     path = transport_project.layout.dist_dir / "review.gpkg"
@@ -125,9 +126,20 @@ def test_distributed_review_keeps_queues_and_decisions_after_transfer(
         ImportItem("second", box(350010, 4550000, 350015, 4550005)),
     ], source_crs=collection.working_crs)
     ada, bernat = [service.create_reviewer(name, enroll=False) for name in ("Ada", "Bernat")]
+    generous = policy == GENEROUS_REVIEW_POLICY
+    if generous:
+        service.import_items(collection.collection_id, [
+            ImportItem("third", box(350020, 4550000, 350025, 4550005)),
+            ImportItem("existing", box(350030, 4550000, 350035, 4550005)),
+        ], source_crs=collection.working_crs)
+        service.accept(collection.collection_id, "existing", expected_version=1)
     service.configure_review_workflow(
-        collection.collection_id, [ada.reviewer_id, bernat.reviewer_id], policy=DISTRIBUTED_REVIEW_POLICY,
+        collection.collection_id, [ada.reviewer_id, bernat.reviewer_id],
+        policy=policy, batch_size=1 if generous else None,
     )
+    if generous:
+        for reviewer in (ada, bernat):
+            assert service.claim_review_batch(collection.collection_id, reviewer.reviewer_id)["claimed"] == 1
     service.submit_reviews(
         collection.collection_id, ada.reviewer_id, [{"item_id": "first", "assignment_version": 1}],
         decision="include",
@@ -140,14 +152,19 @@ def test_distributed_review_keeps_queues_and_decisions_after_transfer(
     archive = export_project(transport_project, tmp_path / "trees.zip")
     restored = import_project(archive, tmp_path / "restored" / "projects")
     reopened = GeoPackageReviewRepository(restored.layout.dist_dir / "review.gpkg")
-    assert reopened.get_collection(collection.collection_id).review_policy == DISTRIBUTED_REVIEW_POLICY
+    assert reopened.get_collection(collection.collection_id).review_policy == policy
     first, = reopened.reviewer_queue(collection.collection_id, ada.reviewer_id)
     second, = reopened.reviewer_queue(collection.collection_id, bernat.reviewer_id)
     assert (first[0].item_id, first[0].version, first[1]["own_decision"]) == ("first", 2, "include")
     assert (second[0].item_id, second[1]["state"], second[1]["assignment_version"]) == ("second", "doubt", 2)
     assert reopened.final_review_authors(collection.collection_id) == {"first": ["Ada"]}
     workflow = workspace_statistics(reopened.path)["review_workflow"]
-    assert workflow["item_states"] == {"awaiting_follow_up": 1, "finalized_assigned": 1}
+    states = {"awaiting_follow_up": 1, "finalized_assigned": 1}
+    if generous:
+        states.update(unclaimed=1, finalized_before_pool=1)
+        assert reopened.review_pool(collection.collection_id) == (1, {ada.reviewer_id, bernat.reviewer_id}, 1)
+        assert reopened.claim_review_batch(collection.collection_id, bernat.reviewer_id) == ["third"]
+    assert workflow["item_states"] == states
     assert workflow["outcomes"]["resolutions"] == {"assigned": 1}
 
 

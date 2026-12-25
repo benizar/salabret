@@ -36,6 +36,8 @@ function proposalSummary(proposals) {
 function workflowStateSummary(states) {
   const labels = {
     awaiting_review: "sense iniciar",
+    unclaimed: "sense assignar",
+    finalized_before_pool: "resolta abans d’obrir la cua",
     waiting_for_peer: "esperant un altre dictamen",
     awaiting_resolution: "esperant resolució",
     awaiting_adjudication: "per adjudicar",
@@ -70,6 +72,7 @@ export function renderWorkflow(workflow) {
   const allReviewerPolicy = (workflow.collections || []).some(
     (collection) => collection.policy === "all_reviewers_independent",
   );
+  const generousPolicy = (workflow.collections || []).some(collection => collection.policy === "generous");
   workflowMetrics.replaceChildren(
     metric(
       "Resultats finals",
@@ -85,7 +88,9 @@ export function renderWorkflow(workflow) {
     metric(
       "Revisions obertes",
       number(workflow.assignments.open),
-      `${number(workflow.item_states.waiting_for_peer || 0)} esperant un altre dictamen`,
+      generousPolicy
+        ? `${number(workflow.item_states.unclaimed || 0)} captures sense assignar`
+        : `${number(workflow.item_states.waiting_for_peer || 0)} esperant un altre dictamen`,
       "amber",
     ),
     metric(
@@ -113,6 +118,7 @@ export function renderWorkflow(workflow) {
   const collectionBody = document.createElement("tbody");
   const policyLabels = {
     distributed_independent: "Individual repartida",
+    generous: "Generosa",
     double_independent_adjudication: "Creuada",
     all_reviewers_independent: "Independent de tot l’equip",
   };

@@ -77,6 +77,12 @@ compatibilitat per a configuracions que no declaraven vocabulari, a
 `res/catalogs/task-defaults.yaml`.
 
 La web llig el mateix registre i mostra l'enllaç de procedència i el checkpoint.
+**Models i vocabularis** de Campanyes obri el catàleg global i permet
+descarregar la fitxa YAML de cada model. **Afig una definició de model** registra
+una fitxa YAML nova en un servidor amb permís d’escriptura al directori
+`modules/`; les fitxes existents s’editen al servidor. Després de registrar una
+fitxa, torna a obrir **Eixides** i selecciona el model al pla. **Preset del
+catàleg** incorpora termes a una eixida només quan ho demanes.
 `make models` llista també candidats; `make model MODEL=nom` imprimeix la fitxa.
 Cada `run.yaml` i les metadades del GeoPackage conserven una instantània del
 registre seleccionat a `model_registry`, junt amb paràmetres i vocabulari.

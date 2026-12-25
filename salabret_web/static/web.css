@@ -14,6 +14,9 @@
   --shadow: 0 8px 24px rgba(22, 34, 29, .09);
 }
 
+.model-library textarea {display:block;width:100%;font-family:ui-monospace,monospace;}
+.model-library [role=status]:empty {display:none;}
+
 /* Desktop tool panes: dense rows, modest titles, one scroll area between bars. */
 body .analysis-page,body .export-page {container:report / inline-size;min-width:0;padding:.7rem clamp(.65rem,1.6vw,1.5rem);max-width:100%;font-size:.92rem;}
 body .analysis-page .page-intro {margin:0 0 .65rem;padding:.35rem 0;gap:.6rem;border-bottom:1px solid var(--line);}

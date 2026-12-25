@@ -15,7 +15,7 @@ import {geometryPilot} from './geometry-pilot.js';
 import {geometryPresets} from './geometry-presets.js';
 import {captureMarkers} from './capture-markers.js';
 import {captureBadge} from './review-symbols.js';
-import {ALL_REVIEW, DISTRIBUTED_REVIEW, reviewStrategyPicker} from './review-strategy.mjs';
+import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from './review-strategy.mjs';
 
 (() => {
   "use strict";
@@ -77,6 +77,7 @@ import {ALL_REVIEW, DISTRIBUTED_REVIEW, reviewStrategyPicker} from './review-str
   }
   let workspaceGroups = [];
   let activeWorkspace = null;
+  let pilotReviewerId = "";
   let collections = [];
   let reviewers = [];
   let activeReviewer = null;
@@ -209,18 +210,29 @@ import {ALL_REVIEW, DISTRIBUTED_REVIEW, reviewStrategyPicker} from './review-str
   const managedReview = () => (
     currentCollection()?.review_policy !== "single"
   );
-  const distributedReview = () => currentCollection()?.review_policy === DISTRIBUTED_REVIEW;
-  const strategyPicker = reviewStrategyPicker((policy, reviewerIds) => {
+  const distributedReview = () => assignedReview(currentCollection()?.review_policy);
+  const claimButton = document.getElementById('claim-review-batch');
+  let reviewPool = null;
+  const strategyPicker = reviewStrategyPicker((policy, reviewerIds, batchSize) => {
     if (busy || !collectionId() || !confirmReviewerChange()) return;
     return guarded(async () => {
       await request(workspaceApi(`/collections/${encodeURIComponent(collectionId())}/workflow`), {
         method: "POST",
-        body: JSON.stringify({policy, reviewer_ids: reviewerIds}),
+        body: JSON.stringify({policy, reviewer_ids: reviewerIds, batch_size: batchSize}),
       });
       await loadWorkflowSummary();
       await loadItems();
     }, "Repartint les captures…");
   });
+  claimButton.addEventListener('click', () => guarded(async () => {
+    const result = await request(workspaceApi(`/collections/${encodeURIComponent(collectionId())}/review-queue/claim`), {
+      method: 'POST',
+    });
+    await loadWorkflowSummary();
+    ui['status-filter'].value = 'pending';
+    await loadItems();
+    setMessage(result.claimed ? `Lot de ${result.claimed} captures assignat.` : 'Acaba el lot o comprova si encara queden captures per demanar.');
+  }, 'Assignant el següent lot…'));
   const reviewerStore = () => window.SalabretSession?.current && location.pathname === '/review' ? sessionStorage : localStorage;
   const reviewerStorageKey = () => `salabret-reviewer:${workspaceId()}${location.pathname === '/review' && window.SalabretSession?.current ? ':' + window.SalabretSession.current.id : ''}`;
   function populateModelFilter(preferredModel = ui["model-filter"].value) {
@@ -290,6 +302,7 @@ import {ALL_REVIEW, DISTRIBUTED_REVIEW, reviewStrategyPicker} from './review-str
     selectedItemIds = new Set(current() ? [itemId(current())] : []);
   };
   async function deriveMissingGrades(features) {
+    if (pilotReviewerId) return; // The pilot only publishes the reviewer's captures and limited map evidence.
     const missing = features.filter((feature) => {
       const properties = metadata(feature);
       return !properties.automatic_consensus_grade
@@ -671,7 +684,7 @@ import {ALL_REVIEW, DISTRIBUTED_REVIEW, reviewStrategyPicker} from './review-str
   }
 
   function populateReviewers(preferredReviewerId = null) {
-    const selectedId = preferredReviewerId
+    const selectedId = pilotReviewerId || preferredReviewerId
       || activeReviewer?.reviewer_id
       || reviewerStore().getItem(reviewerStorageKey())
       || "";
@@ -690,7 +703,7 @@ import {ALL_REVIEW, DISTRIBUTED_REVIEW, reviewStrategyPicker} from './review-str
     activeReviewer = reviewers.find(
       (reviewer) => reviewer.reviewer_id === ui.reviewer.value,
     ) || null;
-    ui["reviewer-menu"].hidden = false;
+    ui["reviewer-menu"].hidden = Boolean(pilotReviewerId);
     ui["reviewer-remove"].disabled = !activeReviewer;
   }
 
@@ -784,6 +797,7 @@ import {ALL_REVIEW, DISTRIBUTED_REVIEW, reviewStrategyPicker} from './review-str
     ));
     const collection = currentCollection();
     if (collection) collection.review_policy = workflowSummary.policy;
+    reviewPool = workflowSummary.policy === GENEROUS_REVIEW ? workflowSummary : null;
     strategyPicker.update(workflowSummary);
     configureStatusFilter();
     await loadGeometryProposals();
@@ -1289,6 +1303,12 @@ import {ALL_REVIEW, DISTRIBUTED_REVIEW, reviewStrategyPicker} from './review-str
   }
 
   function updateButtons() {
+    claimButton.hidden = !reviewPool?.reviewers.some(
+      person => person.reviewer_id === activeReviewer?.reviewer_id,
+    );
+    claimButton.disabled = busy || mode !== null || !reviewPool?.unclaimed
+      || allItems.some(item => isPending(item) && !metadata(item)._review_own_decision);
+    claimButton.textContent = `Demana un lot${reviewPool ? ` · ${reviewPool.unclaimed} disponibles` : ''}`;
     const item = current();
     const selectedCount = selectionSize();
     const disabled = !item || selectedCount === 0 || busy || mode === "create"
@@ -2913,6 +2933,7 @@ import {ALL_REVIEW, DISTRIBUTED_REVIEW, reviewStrategyPicker} from './review-str
       ui['workbench-navigation'].hidden = false;
     } else {
       const standaloneWorkspaces = await request("/api/workspaces");
+      pilotReviewerId = standaloneWorkspaces[0]?.pilot_reviewer_id || "";
       workspaceGroups = standaloneWorkspaces.map((workspace) => ({
         key: workspace.workspace_id,
         label: workspace.label,

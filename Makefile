@@ -13,6 +13,7 @@
 .PHONY: desktop-install desktop
 .PHONY: install uninstall desktop-check desktop-stop deb
 .PHONY: test-gui
+.PHONY: review-pilot review-pilot-down
 .PHONY: captures test-inference test-analysis test-export
 CAPTURE_DIR ?= $(CURDIR)/sandbox/captures
 OPENING_ONLY ?= 0
@@ -84,6 +85,8 @@ WEB_SERVICE ?= $(if $(filter segmentation,$(SERVICE)),web-gpu,web)
 START_TIMEOUT ?= 120
 RUN_DIR ?= $(if $(strip $(PROJECT)),projects/$(PROJECT)/$(if $(strip $(TEST_RUN_ID)),sandbox/tests/$(TEST_RUN_ID),dist$(if $(filter-out inicial,$(CALADA)),/calades/$(CALADA))),dist)
 REVIEW_WORKSPACE ?= $(RUN_DIR)/review.gpkg
+PILOT_DIR ?=
+PILOT_COMPOSE = SALABRET_PILOT_DIR="$(abspath $(PILOT_DIR))" $(COMPOSE) -p salabret-review-pilot -f compose.review-pilot.yaml
 COLLECTION ?=
 IMPORTED_REVIEW_WORKSPACE ?= projects/$(PROJECT)/dist/reviews/$(RUN_ID).gpkg
 DELIVERABLE ?= $(RUN_DIR)/deliverables/reviewed$(if $(strip $(COLLECTION)),-$(COLLECTION)).geojson
@@ -478,6 +481,16 @@ review: require-workspace
 	$(COMPOSE) run --rm --no-deps -p "$(BIND_HOST):$(PORT):$(PORT)" "$(SERVICE)" \
 		python -m salabret review serve --workspace "$(REVIEW_WORKSPACE)" \
 		--host 0.0.0.0 --port "$(PORT)"
+
+## Start the isolated review pilot on a private Unix socket for Tailscale Serve.
+##: PILOT_DIR=<private directory with review.gpkg and access.yaml>
+review-pilot: build
+	@test -n "$(PILOT_DIR)" && test -f "$(PILOT_DIR)/review.gpkg" && test -f "$(PILOT_DIR)/access.yaml"
+	$(PILOT_COMPOSE) up --detach --wait --wait-timeout "$(START_TIMEOUT)"
+
+## Stop the isolated review pilot.
+review-pilot-down:
+	$(PILOT_COMPOSE) down
 
 ## Export reviewed geometries from an existing workspace.
 ##: REVIEW_WORKSPACE=<path>

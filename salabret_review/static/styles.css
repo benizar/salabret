@@ -305,6 +305,8 @@ main { display: contents; }
 .decision-legend span { display: flex; align-items: center; gap: 7px; }
 .decision-legend b { font-weight: 700; }
 .human-review-section > .decision-legend { margin-top: 12px; }
+#claim-review-batch { margin-top: .5rem; border: 1px solid var(--accepted); padding: .4rem .55rem; background: var(--panel); color: var(--ink); cursor: pointer; }
+#claim-review-batch:disabled { opacity: .65; cursor: default; }
 .manual-decision-legend { grid-column: 1 / -1; }
 .decision-legend i { flex: none; }
 .decision-legend .capture-badge { display: block; width: 42px; height: 30px; }

@@ -380,8 +380,17 @@ def _create_application(
             collection_id,
             [str(value) for value in reviewer_ids],
             policy=str(payload.get("policy", MANAGED_REVIEW_POLICY)),
+            batch_size=payload.get("batch_size"),
         )
         return repository.workflow_summary(collection_id)
+
+    @app.post("/api/collections/{collection_id}/review-queue/claim")
+    def claim_batch(collection_id: str, request: Request) -> dict[str, Any]:
+        return service.claim_review_batch(collection_id, request_reviewer_id(request))
+
+    @app.post("/api/collections/{collection_id}/workflow/participants")
+    def add_workflow_participant(collection_id: str, payload: dict[str, Any] = Body(...)) -> dict[str, Any]:
+        return service.add_review_pool_member(collection_id, str(payload.get("reviewer_id", "")))
 
     @app.get("/api/collections/{collection_id}/review-queue")
     def reviewer_queue(collection_id: str, request: Request) -> JSONResponse:

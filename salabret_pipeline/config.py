@@ -21,11 +21,16 @@ def model_config_paths() -> tuple[Path, ...]:
     return tuple(sorted((PROJECT_ROOT / "modules").glob("*/config.yaml")))
 
 
-def load_model_config(model_name: str) -> dict[str, Any]:
-    """Load one model-specific YAML configuration."""
+def model_config_path(model_name: str) -> Path:
+    """Resolve the registry path of a valid model identifier."""
     if not re.fullmatch(r"[a-z0-9]+(?:[-_][a-z0-9]+)*", model_name):
         raise ValueError(f"Invalid model identifier: {model_name}")
-    path = PROJECT_ROOT / "modules" / model_name / "config.yaml"
+    return PROJECT_ROOT / "modules" / model_name / "config.yaml"
+
+
+def load_model_config(model_name: str) -> dict[str, Any]:
+    """Load one model-specific YAML configuration."""
+    path = model_config_path(model_name)
     if not path.exists():
         raise FileNotFoundError(f"Model configuration not found: {path}")
     state = path.stat()

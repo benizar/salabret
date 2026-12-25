@@ -9,7 +9,7 @@ import {runOptions} from './panels/run-options.js';
 import {modelControls} from './panels/model-controls.js';
 import {vectorSourceSummary} from './panels/vector-source.mjs';
 import {projectLibrary} from './panels/project-library.mjs';
-import {activityPanel} from './panels/activity.js';
+import {campaignReview} from './panels/campaign-review.js';
 import {loadMessages} from '/static/i18n.mjs';
 
 const messages = await loadMessages(new URL('./locales/',import.meta.url));
@@ -98,7 +98,7 @@ const messages = await loadMessages(new URL('./locales/',import.meta.url));
     readLog:id => request(`/api/control/jobs/${id}/log`),
     cancelJob:async id => {await request(`/api/control/jobs/${id}/cancel`, {method:'POST'}); await refreshData({preserveForm:true});},
   });
-  const showActivity = activityPanel(request,messages.activity);
+  const showReviewPlan = projectPage ? campaignReview(request) : () => {};
   let peopleTicket = 0;
   function refreshPeople() {
     const slug = selectedSlug || '', ticket = ++peopleTicket;
@@ -494,7 +494,7 @@ const messages = await loadMessages(new URL('./locales/',import.meta.url));
     fieldValue("slug", project.slug);
     ui.form.elements.slug.disabled = true;
     const owner = projectContainer() || project;
-    if (projectPage) showActivity(owner,selectedCalada); else sessions.enter(owner.slug).catch(error=>{ui.message.textContent=error.message;});
+    sessions.enter(owner.slug).catch(error=>{ui.message.textContent=error.message;});
     fieldValue("name", owner.name);
     fieldValue('raster_retention',owner.raster_retention || 'crops');
     fieldValue("description", owner.description);
@@ -645,7 +645,7 @@ const messages = await loadMessages(new URL('./locales/',import.meta.url));
   }
 
   function startNewProject() {
-    if (projectPage) showActivity(null);
+    if (projectPage) sessions.enter(null).catch(() => {});
     resetPreflight();
     preloadedDraft = false;
     starterSlug = '';
@@ -1016,6 +1016,7 @@ const messages = await loadMessages(new URL('./locales/',import.meta.url));
     ui.validate.disabled = projectPage || readOnly || Boolean(active) || checking || saving;
     ui.save.disabled = readOnly || projectBusy() || checking || saving || (!dirty && !preloadedDraft && !freshPlan);
     if (projectPage) {
+      showReviewPlan(owner, selectedCalada);
       ui.duplicate.hidden = !owner;
       byId('package-project').hidden = !owner;
       byId('package-project').disabled = saving || projectBusy();
@@ -1136,19 +1137,23 @@ const messages = await loadMessages(new URL('./locales/',import.meta.url));
     rememberProjectLocation(); markDirty(); byId('new-calada-dialog').close();
     ui.message.textContent = 'Pla en esborrany. «Desa pla» el registrarà dins de la campanya.';
   };
-  byId('merge-pv-vocabulary').onclick = () => {
-    const fv = catalog.vocabularies?.photovoltaic; if (!fv) return;
+  const vocabularyPreset = byId('vocabulary-preset');
+  vocabularyPreset.onchange = () => { byId('merge-vocabulary').disabled = !vocabularyPreset.value; };
+  byId('merge-vocabulary').onclick = () => {
+    const preset = catalog.vocabularies?.[vocabularyPreset.value]; if (!preset) return;
     const existing = new Set(['positive_labels','negative_labels'].flatMap(k => lines(ui.form.elements[`vocabulary_${k}`].value).map(term => term.toLowerCase())));
     let added = 0;
     for (const k of ['positive_labels','negative_labels']) {
-      const field = ui.form.elements[`vocabulary_${k}`], extra = fv[k].filter(term => !existing.has(term.toLowerCase()));
+      const field = ui.form.elements[`vocabulary_${k}`], extra = preset[k].filter(term => !existing.has(term.toLowerCase()));
       if (extra.length) {
         field.value += (field.value && !field.value.endsWith('\n') ? '\n' : '') + extra.join('\n');
         added += extra.length;
       }
     }
     if (added) markDirty();
-    ui.message.textContent = added ? `${added} termes FV afegits al pla.` : 'El pla ja conté els termes del vocabulari FV.';
+    ui.message.textContent = added ? `${added} termes afegits al pla.` : 'El pla ja conté els termes del preset.';
+    vocabularyPreset.value = '';
+    vocabularyPreset.onchange();
   };
   const backupForm = byId('backup-project');
   const backupChoices = window.packageOptions(byId('backup-options'), () => selectedSlug,
@@ -1370,6 +1375,10 @@ const messages = await loadMessages(new URL('./locales/',import.meta.url));
     ]);
     const selectionChangedDuringRefresh = selectedSlug !== previousSelectedSlug;
     if (!modelControlsReady) { modelsPanel.render(); modelControlsReady = true; }
+    vocabularyPreset.replaceChildren(new Option('Cap preset', ''), ...Object.entries(catalog.vocabularies || {}).map(
+      ([key, value]) => new Option(value.label || key, key),
+    ));
+    vocabularyPreset.onchange();
     selectedSlug = segmentLogic.refreshedProjectSelection({
       selectionAtStart: previousSelectedSlug,
       currentSelection: selectedSlug,

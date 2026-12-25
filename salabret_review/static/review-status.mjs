@@ -1,5 +1,5 @@
 import {metadata, propertyValues} from './model-evidence.mjs';
-import {DISTRIBUTED_REVIEW} from './review-strategy.mjs';
+import {assignedReview} from './review-strategy.mjs';
 
 const gradeColors = {
   green: "#2e7d32",
@@ -32,7 +32,7 @@ export const humanReviewStatus = (properties) => {
   if (properties._review_workflow_policy) {
     if (properties._review_own_decision === "uncertain") return "doubt";
     if (properties._review_assignment_state === "assigned") return "pending";
-    if (properties._review_workflow_policy === DISTRIBUTED_REVIEW
+    if (assignedReview(properties._review_workflow_policy)
       && properties._review_own_decision === "include" && properties._review_geometry_edited) return "edited";
     return {
       include: "accepted",

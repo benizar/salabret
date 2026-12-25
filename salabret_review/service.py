@@ -153,13 +153,28 @@ class ReviewService:
         reviewer_ids: Sequence[str],
         *,
         policy: str = MANAGED_REVIEW_POLICY,
+        batch_size: int | None = None,
     ) -> Collection:
         """Set the review strategy before the first decision in the collection."""
         return self.repository.configure_review_workflow(
             collection_id,
             reviewer_ids,
             policy=policy,
+            batch_size=batch_size,
         )
+
+    def claim_review_batch(self, collection_id: str, reviewer_id: str) -> dict[str, Any]:
+        """Return the number claimed and the reviewer's up-to-date queue."""
+        claimed = self.repository.claim_review_batch(collection_id, reviewer_id)
+        return {
+            "claimed": len(claimed),
+            **self.reviewer_feature_collection(collection_id, reviewer_id),
+        }
+
+    def add_review_pool_member(self, collection_id: str, reviewer_id: str) -> dict[str, Any]:
+        """Enrol a helper in an existing pool and return the updated plan."""
+        self.repository.add_pool_member(collection_id, reviewer_id)
+        return self.repository.workflow_summary(collection_id)
 
     def reviewer_feature_collection(
         self,
@@ -996,7 +1011,9 @@ class ReviewService:
             working_crs=collection.working_crs,
         )
 
-    def original_feature_collection(self, collection_id: str) -> dict[str, Any]:
+    def original_feature_collection(
+        self, collection_id: str, *, assigned_ids: set[str] | None = None,
+    ) -> dict[str, Any]:
         """Serialize the immutable reference contours for the comparison map."""
         collection = self.repository.get_collection(collection_id)
         source = _crs(collection.working_crs)
@@ -1014,11 +1031,14 @@ class ReviewService:
                         geometry if transformer is None
                         else transform_geometry(transformer.transform, geometry)
                     ),
-                    "properties": {"review_item_ids": related},
+                    "properties": {"review_item_ids": related if assigned_ids is None else [
+                        entry for entry in related if entry in assigned_ids
+                    ]},
                 }
                 for item_id, geometry, related in self.repository.list_original_geometries(
                     collection_id,
                 )
+                if assigned_ids is None or not assigned_ids.isdisjoint(related)
             ],
         }
 

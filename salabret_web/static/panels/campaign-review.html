@@ -1,0 +1,15 @@
+<section id="campaign-review-action" aria-labelledby="campaign-review-title" hidden>
+  <h2 id="campaign-review-title" tabindex="-1">Pla de revisió</h2>
+  <p>Tria una eixida amb captures, registra les persones que hi participaran i prepara el repartiment. El pla queda dins del GeoPackage de l’eixida.</p>
+  <label>Eixida <select id="campaign-review-run"></select></label>
+  <label>Col·lecció <select id="campaign-review-collection"></select></label>
+  <form id="campaign-review-people" hidden>
+    <label>Nom de la persona <input name="name" required maxlength="120" list="campaign-review-names"></label>
+    <datalist id="campaign-review-names"></datalist>
+    <button type="submit">Afig a la revisió</button>
+  </form>
+  <details id="review-strategy" class="review-strategy" hidden></details>
+  <ul id="campaign-review-roster" aria-label="Participants de la ronda" hidden></ul>
+  <a id="campaign-review-map" hidden>Obri Revisió</a>
+  <p id="campaign-review-message" role="status"></p>
+</section>

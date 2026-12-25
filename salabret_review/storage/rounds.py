@@ -8,6 +8,7 @@ from typing import Any, Sequence
 from ..models import Collection, ReviewAssignment, ReviewOutcome, Reviewer
 from ..review_workflow import (
     ALL_REVIEW_POLICY,
+    GENEROUS_REVIEW_POLICY,
     MANAGED_REVIEW_POLICY,
     plan_assignments,
     validate_review_roster,
@@ -18,10 +19,10 @@ from .base import (
     ReviewRepositoryError,
     _now,
 )
-from .items import ItemStore
+from .pool import PoolStore
 
 
-class RoundStore(ItemStore):
+class RoundStore(PoolStore):
     """Reviewer enrolment, round configuration, assignments and outcomes."""
 
     def create_reviewer(
@@ -228,6 +229,10 @@ class RoundStore(ItemStore):
         restored_outcome = False
         timestamp = _now()
         with self._connection(write=True) as connection:
+            if connection.execute(
+                "SELECT 1 FROM gr_review_pool_members WHERE reviewer_id = ?", (reviewer_id,),
+            ).fetchone():
+                raise ReviewRepositoryError("La persona forma part d’una cua generosa.")
             assignments = connection.execute(
                 """
                 SELECT a.state, a.collection_id, a.item_id, a.round_no,
@@ -362,10 +367,14 @@ class RoundStore(ItemStore):
         reviewer_ids: Sequence[str],
         *,
         policy: str = MANAGED_REVIEW_POLICY,
+        batch_size: int | None = None,
     ) -> Collection:
         """Create a review roster and persist its assignment plan atomically."""
         normalized_ids = tuple(str(value) for value in reviewer_ids)
         validate_review_roster(policy, normalized_ids)
+        generous = policy == GENEROUS_REVIEW_POLICY
+        if generous and (type(batch_size) is not int or not 1 <= batch_size <= 250):
+            raise ValueError("La mida del lot ha d’estar entre 1 i 250 captures.")
         timestamp = _now()
         with self._connection(write=True) as connection:
             collection = connection.execute(
@@ -386,7 +395,11 @@ class RoundStore(ItemStore):
             ).fetchall()
             if existing_policy == policy:
                 configured = {row["reviewer_id"] for row in existing_assignments}
-                if configured == set(normalized_ids):
+                same_size = True
+                if generous:
+                    size, configured, _remaining = self.review_pool(collection_id)
+                    same_size = size == batch_size
+                if configured == set(normalized_ids) and same_size:
                     return self._collection(collection)
                 raise ReviewRepositoryError(
                     "This collection already has a managed review workflow"
@@ -413,14 +426,14 @@ class RoundStore(ItemStore):
                     (collection_id,),
                 ).fetchone()["value"]
             )
-            if reviewed_count:
+            if reviewed_count and not generous:
                 raise ReviewRepositoryError(
                     "Managed review can only start before canonical review begins"
                 )
             items = connection.execute(
                 """
                 SELECT item_id, version FROM gr_items
-                WHERE collection_id = ?
+                WHERE collection_id = ? AND review_state = 'pending'
                 ORDER BY sort_key, item_id
                 """,
                 (collection_id,),
@@ -434,8 +447,10 @@ class RoundStore(ItemStore):
                 """,
                 (policy, collection_id),
             )
+            if generous:
+                self._create_pool(connection, collection_id, normalized_ids, batch_size)
             plan = plan_assignments(policy, normalized_ids, len(items))
-            for item, assignments in zip(items, plan, strict=True):
+            for item, assignments in zip(items, plan, strict=not generous):
                 for reviewer_id, role, slot, state in assignments:
                     connection.execute(
                         """
@@ -470,6 +485,7 @@ class RoundStore(ItemStore):
                             "policy": policy,
                             "reviewer_ids": list(normalized_ids),
                             "item_count": len(items),
+                            **({"batch_size": batch_size} if generous else {}),
                         },
                         sort_keys=True,
                     ),

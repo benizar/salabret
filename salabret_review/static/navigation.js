@@ -4,6 +4,7 @@ import {loadMessages} from './i18n.mjs';
 import {mountReferenceMaps} from './reference-maps.js';
 import {mountProjectPeople} from './project-people.js';
 import {mountTooltips} from './tooltips.js';
+import {mountFishingJournal} from './fishing-journal.js';
 
 // Number the workflow itself; section numbers inside a view start anew.
 (async () => {
@@ -69,6 +70,7 @@ import {mountTooltips} from './tooltips.js';
     actions.root.append(people);
     mountReferenceMaps(resources, dialog, projectSlug);
     mountProjectPeople(tools.querySelector('#open-people'), people, projectSlug, messages.team, actions);
+    mountFishingJournal(tools.querySelector('#open-journal'), projectSlug, actions);
   }
   mountTooltips();
   const info = tools.querySelector('.about-trigger');

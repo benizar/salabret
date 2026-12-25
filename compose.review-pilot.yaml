@@ -1,0 +1,18 @@
+services:
+  review:
+    image: salabret-segmentation
+    init: true
+    user: "${LOCAL_UID:-1000}:${LOCAL_GID:-1000}"
+    read_only: true
+    tmpfs:
+      - /tmp
+    volumes:
+      - "${SALABRET_PILOT_DIR:?Specify a dedicated pilot directory}:/pilot"
+    network_mode: none
+    command: ["python", "-m", "salabret", "review", "serve", "--workspace", "/pilot/review.gpkg",
+              "--pilot-access", "/pilot/access.yaml", "--pilot-socket", "/pilot/review.sock"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; s = socket.socket(socket.AF_UNIX); s.connect('/pilot/review.sock')"]
+      interval: 2s
+      timeout: 2s
+      retries: 15

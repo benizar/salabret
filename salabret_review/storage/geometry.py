@@ -6,7 +6,7 @@ import json
 import sqlite3
 from typing import Any, Sequence
 from ..models import GeometryProposal
-from ..review_workflow import DISTRIBUTED_REVIEW_POLICY
+from ..review_workflow import ASSIGNED_REVIEW_POLICIES
 
 from .base import ItemNotFoundError, ReviewRepositoryError, VersionConflictError, _now
 from .items import ItemStore
@@ -33,7 +33,7 @@ class GeometryStore(ItemStore):
             ).fetchone()
             if policy is None:
                 raise ItemNotFoundError(f"Collection not found: {collection_id}")
-            distributed = policy["review_policy"] == DISTRIBUTED_REVIEW_POLICY
+            distributed = policy["review_policy"] in ASSIGNED_REVIEW_POLICIES
             reviewer = connection.execute(
                 "SELECT 1 FROM gr_reviewers WHERE reviewer_id = ? AND active = 1",
                 (reviewer_id,),
@@ -184,7 +184,7 @@ class GeometryStore(ItemStore):
                 "SELECT review_policy FROM gr_collections WHERE collection_id = ?",
                 (collection_id,),
             ).fetchone()
-            if policy is not None and policy["review_policy"] == DISTRIBUTED_REVIEW_POLICY:
+            if policy is not None and policy["review_policy"] in ASSIGNED_REVIEW_POLICIES:
                 raise ReviewRepositoryError("En la revisió repartida, l’edició es resol amb la decisió de la captura.")
             resolver = connection.execute(
                 """

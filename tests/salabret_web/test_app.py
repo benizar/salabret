@@ -18,8 +18,10 @@ pytest.importorskip("fastapi")
 pytest.importorskip("httpx")
 
 from click.testing import CliRunner
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+import salabret_pipeline.config as pipeline_config
 import salabret_web.app as web_app_module
 from salabret_review import GeoPackageReviewRepository, ImportItem, ReviewService
 from salabret_pipeline.calades import new_calada
@@ -28,7 +30,40 @@ from salabret_pipeline.gis_outputs.metadata import write_run_metadata
 from salabret_web import WebConfig, create_web_app, load_web_config
 from salabret_web.app import _run_spec
 from salabret_web.config import InputRoot, ReferenceMap
+from salabret_web.model_library import register_model_library
 from scripts.cli import cli
+
+
+def test_model_library_registers_only_valid_new_yaml(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The form publishes definitions that model discovery can load immediately."""
+    assets = Path(web_app_module.__file__).parent / "static"
+    original = pipeline_config.load_model_config("solarseg")
+    task_defaults = pipeline_config.load_task_defaults()
+    monkeypatch.setattr(pipeline_config, "PROJECT_ROOT", tmp_path)
+    (tmp_path / "modules").mkdir()
+    catalog = tmp_path / "res" / "catalogs" / "task-defaults.yaml"
+    catalog.parent.mkdir(parents=True)
+    catalog.write_text(yaml.safe_dump(task_defaults), encoding="utf-8")
+    app = FastAPI()
+    register_model_library(app, assets)
+    definition = {**original, "module": "model-local"}
+    headers = {"Origin": "http://testserver"}
+    with TestClient(app) as client:
+        assert client.post("/models", data={"definition": yaml.safe_dump(definition)}).status_code == 403
+        bad = yaml.safe_dump({**definition, "adapter": "unknown"})
+        assert client.post("/models", headers=headers, data={"definition": bad}).status_code == 400
+        assert not list((tmp_path / "modules").iterdir())
+        response = client.post(
+            "/models", headers=headers, data={"definition": yaml.safe_dump(definition)},
+            follow_redirects=False,
+        )
+        assert response.status_code == 303
+        assert "/api/control/model-yaml/model-local" in client.get("/models").text
+        duplicate = yaml.safe_dump({**definition, "model_name": "changed"})
+        assert client.post("/models", headers=headers, data={"definition": duplicate}).status_code == 409
+        assert yaml.safe_load(client.get("/api/control/model-yaml/model-local").text) == definition
 
 
 def test_web_browses_local_vrt_and_rejects_unapproved_dependencies(tmp_path: Path) -> None:
@@ -646,12 +681,17 @@ def test_web_app_serves_all_tools_and_workspace_statistics(tmp_path: Path) -> No
         ) < segment.text.index('id="execute-project"')
         assert "Consens entre models" not in segment.text
         zero_shot_section = segment.text.index(
-            'class="form-section zero-shot-section"'
+            'class="calada-column form-section zero-shot-section"'
         )
         general_vocabulary = segment.text.index("Vocabulari compartit")
         zero_shot_models = segment.text.index('id="zero-shot-models"')
         assert zero_shot_section < zero_shot_models < general_vocabulary
         assert 'id="zero-shot-model-summary"' in segment.text
+        assert 'id="vocabulary-preset"' in segment.text and "Afegeix el vocabulari FV" not in segment.text
+        assert 'id="open-review-plan"' in client.get("/projects").text
+        assert [plan["calada_id"] for plan in client.get("/api/control/projects/configured/calades").json()] == ["inicial"]
+        assert "Fotovoltaica" in client.get("/models").text
+        assert "module: solarseg" in client.get("/api/control/model-yaml/solarseg").text
         assert "Excepcions de vocabulari per model" not in segment.text
         assert "Utilitza vocabulari específic" not in segment.text
         assert "Configuració desada al projecte" not in segment.text

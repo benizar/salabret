@@ -138,15 +138,23 @@ def review_init(
 )
 @click.option("--host", default="127.0.0.1", show_default=True)
 @click.option("--port", type=click.IntRange(1, 65535), default=8000, show_default=True)
+@click.option("--pilot-access", type=click.Path(exists=True, dir_okay=False, path_type=Path))
+@click.option("--pilot-socket", type=click.Path(dir_okay=False, path_type=Path))
 def review_serve(
     workspace: Path | None,
     roots: tuple[Path, ...],
     host: str,
     port: int,
+    pilot_access: Path | None,
+    pilot_socket: Path | None,
 ) -> None:
     """Serve one workspace or discover portable packages below directories."""
     if workspace is not None and roots:
         raise click.UsageError("Use either --workspace or --root, not both")
+    if pilot_access is not None and workspace is None:
+        raise click.UsageError("El pilot requereix un únic --workspace")
+    if (pilot_access is None) != (pilot_socket is None):
+        raise click.UsageError("El pilot requereix --pilot-access i un sòcol Unix privat --pilot-socket")
     try:
         import uvicorn
 
@@ -156,14 +164,21 @@ def review_serve(
             "Review web dependencies are not installed"
         ) from error
     try:
-        application = (
-            create_app(workspace)
-            if workspace is not None
-            else create_catalog_app(roots or (Path.cwd(),))
-        )
+        if pilot_access is not None and pilot_socket is not None:
+            from salabret_review.pilot import create_pilot_app
+            if pilot_socket.parent.stat().st_mode & 0o077:
+                raise ValueError("El directori del sòcol del pilot ha de ser privat (chmod 700).")
+            application = create_pilot_app(workspace, pilot_access)
+        elif workspace is not None:
+            application = create_app(workspace)
+        else:
+            application = create_catalog_app(roots or (Path.cwd(),))
     except (OSError, ValueError) as error:
         raise click.ClickException(str(error)) from error
-    uvicorn.run(application, host=host, port=port)
+    if pilot_socket is not None:
+        uvicorn.run(application, uds=str(pilot_socket))
+    else:
+        uvicorn.run(application, host=host, port=port)
 
 
 @review_group.command("export")

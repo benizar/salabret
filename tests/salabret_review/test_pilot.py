@@ -1,0 +1,84 @@
+"""Verify that the private pilot only exposes scoped review operations."""
+
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import pytest
+import yaml
+from shapely.geometry import box
+
+pytest.importorskip("fastapi")
+pytest.importorskip("httpx")
+
+from fastapi.testclient import TestClient
+
+from salabret_review import GeoPackageReviewRepository, ImportItem, ReviewService
+from salabret_review.pilot import create_pilot_app
+from salabret_review.review_workflow import GENEROUS_REVIEW_POLICY
+
+
+def generous_workspace(path: Path) -> tuple[ReviewService, list[str]]:
+    """Prepare a pending pool with two named reviewers and a pre-existing decision."""
+    service = ReviewService(GeoPackageReviewRepository(path))
+    service.create_collection("Pilot", working_crs="EPSG:25831", collection_id="masks")
+    service.import_items("masks", [
+        ImportItem(f"mask-{i}", box(350000 + 10*i, 4550000, 350005 + 10*i, 4550005))
+        for i in range(7)
+    ], source_crs="EPSG:25831")
+    service.accept("masks", "mask-0", expected_version=1)
+    roster = [service.create_reviewer(name, enroll=False).reviewer_id for name in ("Ada", "Bernat")]
+    service.configure_review_workflow("masks", roster, policy=GENEROUS_REVIEW_POLICY, batch_size=2)
+    return service, roster
+
+
+def test_generous_reserves_disjoint_batches_and_leaves_existing_decisions(tmp_path: Path) -> None:
+    """Concurrent requests cannot duplicate reservations or take several open batches."""
+    service, (ada, bernat) = generous_workspace(tmp_path / "pool.gpkg")
+    with ThreadPoolExecutor(max_workers=2) as threads:
+        results = list(threads.map(lambda reviewer: service.claim_review_batch("masks", reviewer), (ada, bernat)))
+    assert [entry["claimed"] for entry in results] == [2, 2]
+    identifiers = [{feature["id"] for feature in entry["features"]} for entry in results]
+    assert identifiers[0].isdisjoint(identifiers[1])
+    assert "mask-0" not in identifiers[0] | identifiers[1]
+    assert service.claim_review_batch("masks", ada)["claimed"] == 0
+    for item in identifiers[0]:
+        service.submit_reviews("masks", ada, [{"item_id": item, "assignment_version": 1}], decision="uncertain")
+    helper = service.create_reviewer("Carla", enroll=False).reviewer_id
+    service.add_review_pool_member("masks", helper)
+    service.add_review_pool_member("masks", helper)
+    assert service.claim_review_batch("masks", helper)["claimed"] == 2
+    summary = service.repository.workflow_summary("masks")
+    assert summary["unclaimed"] == 0 and summary["assignment_count"] == 6
+    assert service.repository.get_item("masks", "mask-0").review_state == "reviewed"
+
+
+def test_pilot_rejects_spoofing_and_exposes_only_its_review_queue(tmp_path: Path) -> None:
+    """The pilot trusts the mapped proxy identity, not browser-supplied reviewer IDs."""
+    workspace = tmp_path / "pilot.gpkg"
+    _, (ada, bernat) = generous_workspace(workspace)
+    origin = "https://pilot.example.ts.net:8443"
+    config = tmp_path / "access.yaml"
+    config.write_text(yaml.safe_dump({
+        "origin": origin, "collection": "masks", "reviewers": {"ada@example.test": ada, "bernat@example.test": bernat},
+    }))
+    with TestClient(create_pilot_app(workspace, config)) as client:
+        assert client.get("/api/workspaces", headers={"X-Reviewer-ID": ada}).status_code == 401
+        headers = {"Tailscale-User-Login": "ada@example.test", "X-Reviewer-ID": bernat, "Origin": origin}
+        workspace_id = client.get("/api/workspaces", headers=headers).json()[0]["workspace_id"]
+        base = f"/api/workspaces/{workspace_id}/collections/masks"
+        assert client.get("/api/control/projects", headers=headers).status_code == 404
+        assert client.get(base + "/items", headers=headers).status_code == 404
+        assert client.get(base + "/export.geojson", headers=headers).status_code == 404
+        assert client.post(base + "/workflow", headers=headers, json={}).status_code == 404
+        assert client.get(base + "/geometry-proposals?mine=false", headers=headers).status_code == 404
+        cross_site = client.post(base + "/review-queue/claim", headers={**headers, "Origin": "https://other.example"})
+        assert cross_site.status_code == 403
+        claim = client.post(base + "/review-queue/claim", headers=headers)
+        assert claim.status_code == 200 and claim.json()["claimed"] == 2
+        assert {item["properties"]["_review_reviewer_id"] for item in claim.json()["features"]} == {ada}
+        originals = client.get(base + "/original-geometries", headers=headers).json()["features"]
+        assert {item["id"] for item in originals} == {item["id"] for item in claim.json()["features"]}
+        peer = client.get(base + "/review-queue", headers={
+            "Tailscale-User-Login": "bernat@example.test", "X-Reviewer-ID": ada,
+        })
+        assert peer.json()["features"] == []

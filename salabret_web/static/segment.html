@@ -30,7 +30,9 @@
         <button id="import-project" type="button" title="Restaura una campanya des d’un fitxer .salabret"><span>Importa paquet…</span></button>
         <button id="save-project" type="submit" form="project-form" class="primary" title="Desa la campanya i continua a Eixides" disabled><svg class="ui-icon" aria-hidden="true"><use href="/static/workbench.svg#save"></use></svg><span>Desa campanya</span></button>
         <button id="duplicate-project" type="button" title="Clona sense eixides" hidden><span>Clona sense eixides…</span></button>
-        <button id="package-project" type="button" data-icon="upload" title="Crea un paquet de la campanya" aria-controls="package-dialog" aria-haspopup="dialog" hidden><span>Crea un paquet…</span></button>
+         <button id="package-project" type="button" data-icon="upload" title="Crea un paquet de la campanya" aria-controls="package-dialog" aria-haspopup="dialog" hidden><span>Crea un paquet…</span></button>
+         <button id="open-review-plan" type="button" data-icon="check-square" title="Pla de revisió" aria-controls="campaign-review-action" aria-expanded="false" disabled><span>Pla de revisió</span></button>
+         <a class="button" href="/models" target="_blank" rel="noopener" data-icon="layers" title="Catàleg global de models i vocabularis"><span>Models i vocabularis</span></a>
       </div>
       <div data-screen="plan" class="ribbon-group">
         <button id="new-calada" type="button" disabled><svg class="ui-icon" aria-hidden="true"><use href="/static/workbench.svg#add"></use></svg><span>Nova eixida…</span></button>
@@ -79,7 +81,7 @@
               <h2 id="identity-heading">1. Campanya <small>(projecte)</small></h2>
               <div class="identity-fields form-section">
                 <label class="field project-name"><span>Nom de la campanya</span><input name="name" required placeholder="Nom de l’estudi"></label>
-                <label class="field project-slug"><span>Identificador</span><input name="slug" required pattern="[a-z0-9]+(?:-[a-z0-9]+)*" placeholder="estudi-fv" title="Lletres minúscules, números i guionets"></label>
+                 <label class="field project-slug"><span>Identificador</span><input name="slug" required pattern="[a-z0-9]+(?:-[a-z0-9]+)*" placeholder="estudi-territorial" title="Lletres minúscules, números i guionets"></label>
                  <label class="field project-description"><span>Descripció de la campanya</span><textarea name="description" rows="4"></textarea></label>
                </div>
                <p id="project-lock-note" class="input-guide"></p>
@@ -104,16 +106,23 @@
                 </div>
               </section>
               <section class="form-section specialized-model-section">
-                <h3 class="heading-with-icon">3. Models de proposta</h3>
-                <div id="specialized-models" class="model-config-grid specialized-model-grid"></div>
-              </section>
-               <section class="form-section zero-shot-section">
+                 <h3 class="heading-with-icon">3. Models de proposta</h3>
+                 <p>Tria els models segons l’objecte que busques. <a href="/models" target="_blank" rel="noopener">Catàleg global i fitxes YAML</a>.</p>
+                 <div id="specialized-models" class="model-config-grid specialized-model-grid"></div>
+               </section>
+             </section>
+             </div>
+             <div class="calada-lane">
+                <section class="calada-column form-section zero-shot-section" data-screen="plan">
                  <h3 class="heading-with-icon" title="Els models zero-shot contrasten les propostes; no generen màscares.">4. Comparació zero-shot</h3>
                 <p id="zero-shot-model-summary">Carregant models…</p>
                 <div id="zero-shot-models" class="model-config-grid zero-shot-model-grid"></div>
                 <div class="model-family vocabulary-family">
                   <div class="subsection-heading"><b>Vocabulari compartit</b><span>Un concepte per línia.</span></div>
-                  <button type="button" id="merge-pv-vocabulary" class="button compact">Afegeix el vocabulari FV</button>
+                   <div class="resource-toolbar">
+                     <label class="field">Preset del catàleg <select id="vocabulary-preset"></select></label>
+                     <button type="button" id="merge-vocabulary" class="button compact" disabled>Afegeix els termes</button>
+                   </div>
                   <div class="vocabulary-panel">
                     <div class="form-grid two">
                       <label class="field"><span>Objectes buscats</span><textarea name="vocabulary_positive_labels" rows="3"></textarea></label>
@@ -123,10 +132,7 @@
                 </div>
                 <p id="support-segmenter" class="field-note"></p>
                 <details class="secondary-settings"><summary>Models pendents d’integració</summary><div id="planned-models"></div></details>
-              </section>
-            </section>
-            </div>
-            <div class="calada-lane">
+               </section>
             <section class="calada-column input-blocks" data-screen="project" aria-labelledby="inputs-heading">
               <h2 id="inputs-heading">2. Fonts de la campanya</h2>
                 <p class="input-guide" id="imagery-binding-note">Tria les dades de Pantena que compartiran les eixides.</p>
@@ -212,7 +218,7 @@
             </div>
           </form>
         </section>
-        @activity-panel@
+        @campaign-review-panel@
       </div>
     </div>
   </main>

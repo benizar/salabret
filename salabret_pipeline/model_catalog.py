@@ -19,19 +19,23 @@ DEFAULT_NEGATIVE_LABELS = tuple(_LEGACY_VOCABULARY["negative_labels"])
 
 def model_manifest(name: str) -> dict[str, Any]:
     """Describe origin, artifacts, resources and implementation status of a model."""
-    config = load_model_config(name)
+    return _model_manifest(name, load_model_config(name))
+
+
+def _model_manifest(name: str, config: Mapping[str, Any]) -> dict[str, Any]:
     catalog = config.get("catalog")
     if not isinstance(catalog, Mapping):
         raise ValueError(f"Model {name} is missing catalog metadata")
     status = catalog.get("status")
     if status not in {"ready", "planned"}:
         raise ValueError(f"Model {name} has invalid implementation status")
+    kind = catalog.get("type")
     if status == "ready" and not config.get("adapter"):
         raise ValueError(f"Model {name} is missing an inference adapter")
     if status == "ready":
         supported = (
-            DETECTOR_ADAPTERS if catalog.get("type") == "detector"
-            else SEGMENTER_ADAPTERS if catalog.get("type") == "segmenter" else ()
+            DETECTOR_ADAPTERS if kind == "detector"
+            else SEGMENTER_ADAPTERS if kind == "segmenter" else ()
         )
         if config["adapter"] not in supported:
             raise ValueError(f"Model {name} declares an unsupported inference adapter")
@@ -52,7 +56,7 @@ def model_manifest(name: str) -> dict[str, Any]:
         raise ValueError(f"Model {name} requires a weights filename")
     return {
         "name": name, "status": status,
-        "type": catalog.get("type"),
+        "type": kind,
         "order": int(catalog.get("order", 100)),
         "label": config.get("project_model", {}).get(
             "label", catalog.get("label", name),
@@ -181,12 +185,17 @@ def _crop_profile(
 def model_definition(name: str) -> ModelDefinition:
     """Load and validate one registered project detector definition."""
     try:
-        manifest = model_manifest(name)
+        config = load_model_config(name)
     except FileNotFoundError as error:
         raise ValueError(f"Unsupported project detector: {name}") from error
+    return _model_definition(name, config, _model_manifest(name, config))
+
+
+def _model_definition(
+    name: str, config: Mapping[str, Any], manifest: Mapping[str, Any],
+) -> ModelDefinition:
     if manifest["type"] != "detector" or manifest["status"] != "ready":
         raise ValueError(f"Model {name} is not an executable project detector")
-    config = load_model_config(name)
     contract = config.get("project_model")
     if not isinstance(contract, dict):
         raise ValueError(f"Model {name} is missing project_model metadata")
@@ -293,6 +302,17 @@ def model_definition(name: str) -> ModelDefinition:
         raise ValueError(f"Model {name} expected chip size must be positive")
     _validate_input_parameters(definition, definition.defaults)
     return definition
+
+
+def validate_model_record(name: str, config: Mapping[str, Any]) -> None:
+    """Validate a proposed registry entry before making it visible to discovery."""
+    manifest = _model_manifest(name, config)
+    if manifest["type"] not in {"detector", "segmenter", "concept_segmenter"}:
+        raise ValueError(f"Model {name} has invalid catalog type")
+    if not isinstance(manifest["label"], str) or not manifest["label"].strip():
+        raise ValueError(f"Model {name} needs a non-empty label")
+    if manifest["type"] == "detector" and manifest["status"] == "ready":
+        _model_definition(name, config, manifest)
 
 
 def list_model_definitions() -> tuple[ModelDefinition, ...]:

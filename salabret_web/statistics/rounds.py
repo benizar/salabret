@@ -5,7 +5,9 @@ from __future__ import annotations
 from typing import Any
 import sqlite3
 
-from salabret_review.review_workflow import ALL_REVIEW_POLICY, DISTRIBUTED_REVIEW_POLICY
+from salabret_review.review_workflow import (
+    ALL_REVIEW_POLICY, ASSIGNED_REVIEW_POLICIES, GENEROUS_REVIEW_POLICY,
+)
 
 
 def _review_workflow_statistics(
@@ -303,7 +305,7 @@ def _review_workflow_statistics(
     ).fetchall()
     for row in outcome_rows:
         collection = collections[str(row["collection_id"])]
-        resolution = "assigned" if collection["policy"] == DISTRIBUTED_REVIEW_POLICY else str(row["resolution"])
+        resolution = "assigned" if collection["policy"] in ASSIGNED_REVIEW_POLICIES else str(row["resolution"])
         decision = str(row["final_decision"])
         count = int(row["outcome_count"])
         outcomes["total"] += count
@@ -347,7 +349,7 @@ def _review_workflow_statistics(
             FROM gr_review_assignments
             GROUP BY collection_id, item_id
         )
-        SELECT i.collection_id, i.item_id, c.review_policy,
+         SELECT i.collection_id, i.item_id, i.review_state, c.review_policy,
                latest.round_no,
                SUM(CASE WHEN a.role = 'primary' THEN 1 ELSE 0 END)
                    AS primary_total,
@@ -376,9 +378,15 @@ def _review_workflow_statistics(
         resolution = item_outcomes.get((collection_id, item_id))
         primary_total = int(row["primary_total"] or 0)
         primary_submitted = int(row["primary_submitted"] or 0)
-        distributed = row["review_policy"] == DISTRIBUTED_REVIEW_POLICY
+        distributed = row["review_policy"] in ASSIGNED_REVIEW_POLICIES
         if resolution is not None:
             state = "finalized_assigned" if distributed else f"finalized_{resolution}"
+        elif row["review_policy"] == GENEROUS_REVIEW_POLICY and row["round_no"] is None:
+            if row["review_state"] == "reviewed":
+                state = "finalized_before_pool"
+                collections[collection_id]["finalized_items"] += 1
+            else:
+                state = "unclaimed"
         elif distributed and row["deferred"]:
             state = "awaiting_follow_up"
         elif int(row["adjudication_open"] or 0):

@@ -249,6 +249,17 @@ class ReviewDatabase:
                         REFERENCES gr_review_assignments(assignment_id)
                 );
 
+                CREATE TABLE IF NOT EXISTS gr_review_pools (
+                    collection_id TEXT PRIMARY KEY REFERENCES gr_collections(collection_id) ON DELETE CASCADE,
+                    batch_size INTEGER NOT NULL CHECK (batch_size BETWEEN 1 AND 250)
+                );
+
+                CREATE TABLE IF NOT EXISTS gr_review_pool_members (
+                    collection_id TEXT NOT NULL REFERENCES gr_review_pools(collection_id) ON DELETE CASCADE,
+                    reviewer_id TEXT NOT NULL REFERENCES gr_reviewers(reviewer_id),
+                    PRIMARY KEY (collection_id, reviewer_id)
+                );
+
                 CREATE TABLE IF NOT EXISTS gr_geometry_proposals (
                     proposal_id TEXT PRIMARY KEY,
                     collection_id TEXT NOT NULL,
@@ -339,6 +350,8 @@ class ReviewDatabase:
                 ("gr_schema_migrations", "Review application schema migrations"),
                 ("gr_reviewers", "Named review participants"),
                 ("gr_review_assignments", "Independent review assignments"),
+                ("gr_review_pools", "Review pools and batch sizes"),
+                ("gr_review_pool_members", "Participants allowed to claim a review batch"),
                 ("gr_review_outcomes", "Final review outcomes"),
                 ("gr_geometry_proposals", "Reviewer geometry proposals"),
             ):

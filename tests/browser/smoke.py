@@ -90,10 +90,12 @@ with webdriver.Chrome(options=options) as browser:
     assert [i.get_attribute('value') for i in members()] == ['Ada','Bernat']
     close_people()
     assert [s['id'] for s in history()['sessions']] == [observed['id']]
-    get('verify-inputs').find_element(By.XPATH,'ancestor::details/summary').click(); get('verify-inputs').click()
+    get('open-journal').click()
+    wait.until(lambda _: get('journal-receipts').is_displayed())
+    get('journal-receipts').click(); get('verify-inputs').click()
     wait.until(lambda _: 'Vectors verificats: 2 · Inventaris VRT: 1 · Finestres RGB: 0' in get('receipt-status').text)
     assert {dt.text for dt in get('receipt-digests').find_elements(By.TAG_NAME,'dt')} == {'punts.gpkg','unitats.gpkg','ortofoto.vrt'}
-    get('verify-inputs').find_element(By.XPATH,'ancestor::details/summary').click()
+    close_people()
     assert not get('save-project').is_enabled()
     assert browser.execute_script('return arguments[0].getBoundingClientRect().top > arguments[1].getBoundingClientRect().bottom+10', get('request-delete'), get('duplicate-project'))
     browser.save_screenshot('/captures/projecte-desat.png')
@@ -131,7 +133,8 @@ with webdriver.Chrome(options=options) as browser:
     assert {'solar panel','photovoltaic panel','solar panel array'} <= set(pos.get_attribute('value').splitlines())
     browser.execute_script('arguments[0].scrollIntoView({block:"center"})',pos)
     browser.save_screenshot('/captures/pla-fotovoltaic.png')
-    neg.send_keys('\ncustom roof'); get('merge-pv-vocabulary').click(); assert 'custom roof' in neg.get_attribute('value')
+    neg.send_keys('\ncustom roof'); Select(get('vocabulary-preset')).select_by_value('photovoltaic')
+    get('merge-vocabulary').click(); assert 'custom roof' in neg.get_attribute('value')
     get('validate-project').click(); wait.until(lambda _: get('project-state').text == 'Esborrany comprovat')
     assert not record()['calades'] and not get('execute-project').is_enabled()
     get('save-plan').click(); wait.until(lambda _: get('execute-project').is_enabled())

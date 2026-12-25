@@ -9,7 +9,7 @@ from threading import RLock
 from typing import Any, Sequence
 from .models import ReviewItem
 from .review_workflow import (
-    DISTRIBUTED_REVIEW_POLICY,
+    ASSIGNED_REVIEW_POLICIES,
     INDEPENDENT_REVIEW_POLICIES,
     MANAGED_REVIEW_POLICY,
 )
@@ -75,7 +75,7 @@ class GeoPackageReviewRepository(ReviewQueues):
             policy = collection["review_policy"]
             if policy not in INDEPENDENT_REVIEW_POLICIES:
                 raise ValueError("This collection does not use independent review")
-            distributed = policy == DISTRIBUTED_REVIEW_POLICY
+            distributed = policy in ASSIGNED_REVIEW_POLICIES
             deferred = distributed and decision == "uncertain"
             reviewer = connection.execute(
                 "SELECT 1 FROM gr_reviewers WHERE reviewer_id = ? AND active = 1",

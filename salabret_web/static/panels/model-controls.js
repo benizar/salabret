@@ -44,6 +44,9 @@ export function modelControls(form, catalog, currentPlan, logic, icon) {
     const tags = el('div', null, 'model-tags');
     tags.append(el('span',proposal ? 'Propostes especialitzades' : 'Evidència contrastiva','model-tag'),
       el('span',!proposal ? 'Sense màscares' : model.native_masks ? 'Màscares natives' : 'Màscara amb el segmentador configurat','model-tag'));
+    if (proposal && Array.isArray(model.provenance?.target_classes)) {
+      tags.append(el('span', model.provenance.target_classes.join(', '), 'model-tag'));
+    }
     const identity = el('div'); identity.append(title, el('p',model.summary), tags);
     if (model.provenance?.model_card) {
       const origin = el('p'), link = el('a', `Fitxa i procedència · ${model.provenance.publisher}`);
