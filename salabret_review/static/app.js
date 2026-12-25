@@ -1,5 +1,5 @@
 import {metadata, itemId, reviewModelLabel, detectionSummary, reviewModelLineage, enrichReviewModelEvidence} from './model-evidence.mjs';
-import {automaticReviewGrade, selectionColor, gradeColor, humanReviewStatus, humanReviewLabel, automaticGradeLabel, normalizeLegacyAutomaticGrade} from './review-status.mjs';
+import {automaticReviewGrade, selectionColor, gradeColor, humanReviewColors, humanReviewStatus, humanReviewLabel, automaticGradeLabel, normalizeLegacyAutomaticGrade} from './review-status.mjs';
 import {renderMaskEvidence, renderMaskSummary, renderMetadataDetails, renderParcelDetails} from './mask-details.js';
 import {createReviewMap, viewportLayers} from './map-layers.js';
 import {evidenceStyle} from './evidence-layers.js';
@@ -14,6 +14,7 @@ import {geometryCut} from './geometry-cut.js';
 import {geometryPilot} from './geometry-pilot.js';
 import {geometryPresets} from './geometry-presets.js';
 import {captureMarkers} from './capture-markers.js';
+import {captureDuplicates, DeferredCaptures} from './capture-duplicates.js';
 import {captureBadge} from './review-symbols.js';
 import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from './review-strategy.mjs';
 
@@ -65,7 +66,7 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
     "cancel-geometry", "geometry-save-actions", "geometry-feedback", "reshape-tools", "magic-shape", "transform-tools", "split-geometry", "new-capture", "trim-capture",
     "review-save-controls", "review-save-status", "review-save",
     "geometry-title", "geometry-hint", "geometry-vertices", "geometry-handles",
-    "geometry-freehand",
+    "geometry-freehand", "duplicate-capture",
     "geometry-pilot", "geometry-pilot-pixels",
     "proposal-section", "proposal-mode", "proposal-list",
     "toggle-mask-summary", "active-mask-summary", "active-mask-data",
@@ -146,7 +147,13 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
   let drawingDraft = false;
   let draftReference = null;
   let pausedEdit = null;
-  let copiedCapture = null;
+  const copies = captureDuplicates(L, map, ui["duplicate-capture"], {
+    scope: geometryDraftKey,
+    source: () => ({reference: current(), geometry: selectedContour()}),
+    create: addDuplicate,
+    feedback: setMessage,
+  });
+  const deferred = new DeferredCaptures(geometryDraftKey);
   const geometryHistory = [];
   let parkedGeometryStep;
   const draftStyle = { color: selectionColor, weight: 3, fillOpacity: 0.12, className: "review-draft" };
@@ -290,14 +297,18 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
     || metadata(feature)._review_assignment_state === "assigned"
     || metadata(feature)._review_can_revise === true
   );
-  const directlyAcceptedCapture = feature =>
+  const ownManualCapture = feature =>
     metadata(feature)._review_can_revise === true && !metadata(feature)._review_assignment_id;
+  const canPublishContour = feature => !managedReview() || distributedReview() || ownManualCapture(feature);
   const canAcceptContours = () => !managedReview() || distributedReview()
-    || (selectionSize() > 0 && selectedItems().every(directlyAcceptedCapture));
-  const isPending = (feature) => managedReview()
+    || (selectionSize() > 0 && selectedItems().every(ownManualCapture))
+    || (editingLayers.some(layer => ownManualCapture(layer.feature))
+      && editingLayers.every(layer => canPublishContour(layer.feature) || !geometryChanged(layer)));
+  const isPending = (feature) => managedReview() && !ownManualCapture(feature)
     ? metadata(feature)._review_assignment_state === "assigned"
     : metadata(feature)._review_state === "pending";
-  const isPoolWork = (feature) => isPending(feature) && !metadata(feature)._review_own_decision;
+  const isPoolWork = (feature) => isPending(feature) && !metadata(feature)._review_own_decision
+    && !metadata(feature).review_follow_up;
   function pendingForModel() {
     const model = ui["model-filter"].value;
     return allItems.filter((item) => {
@@ -393,6 +404,7 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
   }
 
   function filteredItems() {
+    allItems = deferred.order(allItems, itemId, isPending);
     if (managedReview() && !sharedPool()) return allItems.filter(item => matchesFilters(item));
     const filter = ui["status-filter"];
     const selected = filter.value;
@@ -448,15 +460,15 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
     const properties = metadata(feature);
     const selected = selectedItemIds.has(properties._review_item_id);
     const active = selected && properties._review_item_id === itemId(current());
-    const grade = gradeColor(properties, maskFill);
-    const color = selected ? selectionColor : grade;
+    const decision = humanReviewColors[humanReviewStatus(properties)];
+    const color = selected ? selectionColor : decision ?? gradeColor(properties, maskFill);
     return {
       color,
       weight: active ? 5 : selected ? 3.5 : 1.8,
       opacity: selected ? 1 : 0.78,
       dashArray: null,
-      fillColor: maskFill,
-      fillOpacity: selected ? 0 : 0.14,
+      fillColor: decision ?? maskFill,
+      fillOpacity: selected ? (decision ? 0.08 : 0) : decision ? 0.24 : 0.14,
       className: active
         ? "review-mask review-mask-active review-mask-selected"
         : selected
@@ -485,6 +497,23 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
     advance();
   });
 
+  function narrowGroup(selectedId) {
+    const step = geometryHistory.at(-1);
+    for (const [index, layer] of editingLayers.entries()) {
+      const {feature} = layer;
+      const id = itemId(feature);
+      const draft = geometryChanged(layer) ? step.layers[index] : null;
+      if (id !== selectedId && isPending(feature)) {
+        deferred.defer(id, metadata(feature)._review_version, draft);
+      } else if (id === selectedId && draft) {
+        deferred.defer(id, metadata(feature)._review_version, draft, false);
+      }
+      setLayerGeometry(layer, feature.geometry);
+    }
+    multiSelectMode = boxSelectButtonMode = false;
+    items = deferred.order(items, itemId, isPending);
+  }
+
   function selectItem(index, { additive = false, moveMap = false, discardDraft = false } = {}) {
     const selected = items[index];
     if (!selected) return false;
@@ -495,7 +524,13 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
         return true;
       }
       if (transformHandles.dragging) return false;
-      if (geometryDraftChanged()) {
+      const narrowing = !additive && !moveMap && editingLayers.length > 1 && selectedItemIds.has(selectedId)
+        && editingLayers.every(layer => isPending(layer.feature) || !geometryChanged(layer)
+          || itemId(layer.feature) === selectedId);
+      if (narrowing) {
+        narrowGroup(selectedId);
+        index = items.indexOf(selected);
+      } else if (geometryDraftChanged()) {
         if (!discardDraft && !skipDraftNavigation) {
           pendingDraftNavigation = () => selectItem(items.findIndex(item => itemId(item) === selectedId), {
             additive, moveMap, discardDraft: true,
@@ -854,7 +889,9 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
 
   async function loadPoolCaptures(queue = null) {
     const participant = poolParticipant();
-    const hasWork = queue ? queue.some(isPoolWork) : participant?.states?.pending > 0;
+    const hasWork = queue
+      ? queue.some(item => isPoolWork(item) && !ownManualCapture(item))
+      : participant?.states?.pending > 0;
     const reserve = participant && reviewPool.unclaimed > 0 && !hasWork;
     const path = `/collections/${encodeURIComponent(collectionId())}/review-queue`;
     const result = reserve
@@ -1511,7 +1548,7 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
     pilot.sync({
       editing, busy, suspended: Boolean(pausedEdit), available: singleGeometry, pixelSize: pixelSizeM, id: itemId(item),
       pending: editing && singleGeometry && Boolean(
-        item && isPending(item) && !metadata(item)._review_geometry_edited
+        item && isPending(item) && !metadata(item)._review_geometry_edited && !metadata(item)._review_manually_created
           && !ownEditedItemIds.has(itemId(item)),
       ),
       dirty: cut.drawing || draftChanged,
@@ -1537,6 +1574,8 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
     ui["simplify-target"].hidden = !canAdjust && !multiple;
     ui["new-capture"].hidden = !editing || !authoring;
     ui["new-capture"].disabled = busy || cut.drawing || transformHandles.dragging;
+    ui["duplicate-capture"].hidden = !editing || !authoring;
+    ui["duplicate-capture"].disabled = busy || !canTransform || transformHandles.dragging || !current();
     ui["trim-capture"].hidden = !editing || !authoring || selectedCount !== 1;
     ui["trim-capture"].disabled = busy || cut.drawing || cut.cuts.length > 0 || transformHandles.dragging;
     ui["geometry-freehand"].hidden = !creating && !(editing && authoring);
@@ -1569,7 +1608,9 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
       busy || !editingLayers.length || drawingDraft || cut.pending;
     if (pausedEdit) ui["accept-geometry"].disabled = !canAcceptDraft;
     ui["save-group-geometry"].hidden = !multiple || !acceptContours;
-    ui["save-group-geometry"].disabled = !draftChanged;
+    ui["save-group-geometry"].disabled = busy || (!draftChanged && !selectedItems().some(
+      item => metadata(item)._review_manually_created && isPending(item),
+    ));
     ui["actions-dismiss"].disabled = busy;
     ui["actions-dismiss"].title = pausedEdit ? "Cancel·la la captura nova i torna a la revisió"
       : actions.isActive(ui["geometry-action"])
@@ -1796,6 +1837,7 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
     await deriveMissingGrades(allItems);
     populateModelFilter();
     selectedItemIds.clear();
+    allItems = deferred.order(allItems, itemId, isPending);
     const next = sharedPool() && allItems.find(item => isPoolWork(item) && matchesFilters(item));
     const continueEditing = advanceEdit && Boolean(next && itemId(next) !== activeId);
     if (sharedPool() && mode === "edit" && !continueEditing) {
@@ -2229,6 +2271,7 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
   });
 
   function clearGeometryDraft() {
+    copies.cancel();
     dismissDraftNavigation();
     if (parkedGeometryStep) forgetGeometryDraft();
     if (drawingDraft) map.pm.disableDraw("Polygon");
@@ -2275,7 +2318,7 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
       : cut.drawing && cut.pending ? "Afig vèrtexs amb el clic esquerre i acaba la línia amb el clic dret."
       : cut.drawing ? "Tria una peça o comença la línia fora del contorn. Acaba amb el clic dret."
       : cut.cuts.length ? (pausedEdit ? "Tria la peça que vols conservar." : "Revisa les peces abans de desar els talls.")
-      : editingLayers.length > 1 ? "Les autoformes s’apliquen a cada captura. Després de desar, fes clic en una captura per editar-la sola."
+      : editingLayers.length > 1 ? "Una decisió per a tot el grup. Fes clic en una captura per editar-la sola; les altres pendents van al final de la cua."
       : "";
   }
 
@@ -2528,6 +2571,7 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
   }, {capture: true});
 
   function cancelDrawing() {
+    if (copies.cancel()) return true;
     if (drawingDraft) {
       endDraftDrawing();
       return true;
@@ -2612,9 +2656,22 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
       originalGeometryById.set(id, JSON.stringify(layer.toGeoJSON(false).geometry));
       layer.on(vertexEvents, recordVertexEdit);
     });
-    resumeGeometryInput();
     resetSimplification();
     rememberGeometryStep();
+    let restored = false;
+    for (const layer of editingLayers) {
+      const id = itemId(layer.feature);
+      const draft = deferred.take(id, metadata(layer.feature)._review_version);
+      if (!draft) continue;
+      setLayerGeometry(layer, JSON.parse(draft.geometry), draft.orientation);
+      geometryToolsByLayer.set(layer, draft.tools);
+      restored = true;
+    }
+    resumeGeometryInput();
+    if (restored) {
+      resetSimplification();
+      rememberGeometryStep();
+    }
     showGeometryHint();
   }
 
@@ -2660,10 +2717,13 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
       const layerItemId = itemId(layer.feature);
       const geometry = layer.toGeoJSON(false).geometry;
       const changed = geometryChanged(layer, geometry);
+      if (!acceptContour && canPublishContour(layer.feature)) return [];
       const properties = metadata(layer.feature);
-      const alreadyAccepted = properties._review_state === "reviewed"
-        && properties._review_decision === "include" && !properties.review_follow_up;
-      if (!changed && (!advance || alreadyAccepted)) return [];
+      const alreadyAccepted = properties._review_assignment_id
+        ? properties._review_own_decision === "include"
+        : properties._review_state === "reviewed" && properties._review_decision === "include"
+          && !properties.review_follow_up;
+      if (!changed && ((!advance && !groupSave) || alreadyAccepted)) return [];
       return [{
         item_id: layerItemId,
         version: properties._review_version,
@@ -2704,7 +2764,19 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
           : "Contorn desat i captura acceptada.");
       } else if (managed) {
         await loadGeometryProposals();
-        await loadItems(activeId, { fitRoi: false, resetHistory: false });
+        if (editingLayers.length > 1) {
+          for (const layer of editingLayers) {
+            if (!canPublishContour(layer.feature)) {
+              setLayerGeometry(layer, layer.feature.geometry);
+              geometryToolsByLayer.delete(layer);
+            }
+          }
+          geometryHistory.splice(1);
+          rememberGeometryStep();
+          render();
+        } else {
+          await loadItems(activeId, { fitRoi: false, resetHistory: false });
+        }
         setMessage(distributedReview()
           ? "Contorn desat. S’aplicarà quan acceptes la captura."
           : "Proposta d’edició desada sense modificar la geometria compartida.");
@@ -2747,7 +2819,43 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
   }
 
   function selectedContour() {
-    return editingLayers[0]?.toGeoJSON(false).geometry ?? current()?.geometry;
+    return editingLayers.find(layer => itemId(layer.feature) === itemId(current()))?.toGeoJSON(false).geometry
+      ?? current()?.geometry;
+  }
+
+  function addDuplicate(reference, geometry) {
+    guarded(async () => {
+      const copy = await request(workspaceApi(
+        `/collections/${encodeURIComponent(collectionId())}/items/duplicate`,
+      ), {
+        method: "POST",
+        body: JSON.stringify({item_id: itemId(reference), version: metadata(reference)._review_version, geometry}),
+      });
+      pauseGeometryInput();
+      allItems.push(copy);
+      items.push(copy);
+      selectedItemIds.add(itemId(copy));
+      multiSelectMode = boxSelectButtonMode = false;
+      collectionLayer.addData(copy);
+      const layer = collectionLayer.getLayers().at(-1);
+      editingLayers.push(layer);
+      layer.on(vertexEvents, recordVertexEdit);
+      const baseline = JSON.stringify(layer.toGeoJSON(false).geometry);
+      originalGeometryById.set(itemId(copy), baseline);
+      // Earlier undo steps still refer to the same provisional edits on the source.
+      for (const step of geometryHistory) step.layers.push({geometry: baseline, tools: []});
+      parkedGeometryStep = undefined;
+      markers.rebuild(collectionLayer);
+      overviewOriginals = originalsRequest = null;
+      loadOverviewOriginals();
+      if (reviewPool) {
+        reviewPool.capture_count++;
+        reviewPool.pending_count++;
+      }
+      showGeometryHint();
+      render();
+      setMessage(`Còpia pendent · ${selectionLabel()}. Prem Ctrl+V per afegir-ne una altra.`);
+    }, "Afegint la còpia a les pendents…");
   }
 
   function startCaptureDraft({
@@ -3168,22 +3276,8 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
       return;
     }
     if (typing || busy) return;
-    if (mode === "edit" && canAuthorCapture() && (event.ctrlKey || event.metaKey)
-        && !event.altKey && !event.shiftKey && !cut.drawing && !transformHandles.dragging) {
-      const key = event.key.toLowerCase();
-      const scope = geometryDraftKey();
-      if (key === "c" && selectionSize() === 1 && window.getSelection()?.isCollapsed) {
-        event.preventDefault();
-        copiedCapture = {scope, geometry: selectedContour(), reference: current()};
-        setMessage("Contorn copiat. Prem Ctrl+V per crear una captura nova.");
-        return;
-      }
-      if (key === "v" && copiedCapture?.scope === scope) {
-        event.preventDefault();
-        startCaptureDraft({...copiedCapture, tool: "clone"});
-        return;
-      }
-    }
+    if (mode === "edit") copies.shortcut(event);
+    if (event.defaultPrevented) return;
     if (!removeTargets.length && event.key === "Enter" && !target.closest("a, button, summary")
         && !ui.accept.disabled) {
       event.preventDefault();

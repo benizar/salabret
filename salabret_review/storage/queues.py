@@ -14,7 +14,7 @@ from ..review_workflow import (
 )
 from .rounds import RoundStore
 from .geometry import GeometryStore
-from .pool import directly_accepted_captures
+from .pool import authored_captures
 
 
 def _independent_state(assignment: ReviewAssignment) -> str:
@@ -58,15 +58,18 @@ class ReviewQueues(RoundStore, GeometryStore):
                 own_by_item[assignment.item_id] = assignment
 
         queue = []
-        own_contributions: set[str] = set()
-        if include_context or collection.review_policy != GENEROUS_REVIEW_POLICY:
-            with self._connection() as connection:
-                own_contributions = directly_accepted_captures(connection, collection_id, reviewer_id)
+        with self._connection() as connection:
+            own_contributions = authored_captures(connection, collection_id, reviewer_id)
         for item in items.values():
             own = own_by_item.get(item.item_id)
             if own is None:
                 if item.item_id in own_contributions:
-                    queue.append((item, {"can_revise": True, "assignment_version": 1}))
+                    if (include_context or collection.review_policy != GENEROUS_REVIEW_POLICY
+                            or item.review_state == "pending"):
+                        state = ("doubt" if item.properties.get("review_follow_up")
+                                 else "pending" if item.review_state == "pending"
+                                 else "removed" if item.decision == "remove" else "accepted")
+                        queue.append((item, {"can_revise": True, "assignment_version": 1, "state": state}))
                 elif include_context:
                     queue.append((item, {}))
                 continue

@@ -712,6 +712,7 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .review-origin-edited path { fill: white; stroke: white; stroke-width: 1.2; }
 .review-mask-selected { pointer-events: all; filter: drop-shadow(0 0 2px #fff) drop-shadow(0 0 2px var(--selection)); }
 .review-mask-active { pointer-events: all; filter: drop-shadow(0 0 2px #fff) drop-shadow(0 0 3px #15221d); }
+#map.placing-copy, #map.placing-copy .leaflet-interactive { cursor: crosshair; }
 .selection-box { filter: drop-shadow(0 0 2px rgba(255, 255, 255, .95)); }
 #map.box-selection-active, #map.box-selection-active .leaflet-interactive { cursor: crosshair; }
 .mask-model-details { padding-bottom: .5rem; font-size: .79rem; line-height: 1.4; overflow-wrap: anywhere; }

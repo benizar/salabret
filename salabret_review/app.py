@@ -486,6 +486,19 @@ def _create_application(
         )
         return service.feature_collection(collection_id, imported)
 
+    @app.post("/api/collections/{collection_id}/items/duplicate", status_code=201)
+    def duplicate_capture(
+        collection_id: str, request: Request, payload: dict[str, Any] = Body(...),
+    ) -> dict[str, Any]:
+        """Append a positioned copy to its creator's pending queue."""
+        managed = repository.get_collection(collection_id).review_policy != "single"
+        return service.duplicate_capture(
+            collection_id, str(payload.get("item_id", "")), _version(payload), _geometry(payload),
+            geometry_crs=str(payload.get("crs", "EPSG:4326")),
+            reviewer_id=request_reviewer_id(request) if managed else None,
+            operator=getattr(request.state, "session_actor", None),
+        )
+
     @app.post("/api/collections/{collection_id}/items/manual", status_code=201)
     def create_manual(
         collection_id: str,

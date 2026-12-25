@@ -22,6 +22,7 @@ _COLLECTION_WRITES = {
     ("POST", "review-queue/claim"),
     ("POST", "reviews/batch"),
     ("POST", "items/manual"),
+    ("POST", "items/duplicate"),
     ("POST", "geometry-preview"),
     ("POST", "geometry-preview/batch"),
     ("PUT", "items/batch/geometry"),

@@ -189,10 +189,11 @@ class ItemStore(ReviewDatabase):
         }
         connection.execute(
             """
-            INSERT INTO gr_audit_events (collection_id, item_id, action, version, payload_json, created_at)
-            VALUES (?, ?, ?, 1, ?, ?)
+            INSERT INTO gr_audit_events (
+                collection_id, item_id, action, version, payload_json, created_at, actor_reviewer_id
+            ) VALUES (?, ?, ?, 1, ?, ?, ?)
             """,
-            (*identity, action, json.dumps(payload, sort_keys=True), timestamp),
+            (*identity, action, json.dumps(payload, sort_keys=True), timestamp, row.get("actor_reviewer_id")),
         )
 
     def get_item(self, collection_id: str, item_id: str) -> ReviewItem:

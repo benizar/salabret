@@ -24,6 +24,8 @@ export const humanReviewColors = {
   accepted: "#23724a",
   removed: "#A7352A",
   doubt: "#6F4B8B",
+  edited: "#0072b2",
+  manual: "#0072b2",
 };
 export const gradeColor = (properties, fallback) => (
   gradeColors[automaticReviewGrade(properties)] || fallback

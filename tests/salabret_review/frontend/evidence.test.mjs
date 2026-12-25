@@ -1,9 +1,22 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {enrichReviewModelEvidence, reviewModelContributions} from '../../../salabret_review/static/model-evidence.mjs';
-import {automaticReviewGrade, humanReviewStatus} from '../../../salabret_review/static/review-status.mjs';
+import {automaticReviewGrade, humanReviewStatus, humanReviewColors} from '../../../salabret_review/static/review-status.mjs';
 import {evidenceForCapture} from '../../../salabret_review/static/review-scope.mjs';
 import {captureDirections} from '../../../salabret_review/static/capture-orientation.mjs';
+
+test('capture colors follow the visible decision including private votes and pending copies', () => {
+  const color = data => humanReviewColors[humanReviewStatus(data)];
+  const reviewed = {_review_state:'reviewed', _review_decision:'include', automatic_review_grade:'orange'};
+  assert.equal(color(reviewed), '#23724a');
+  assert.equal(color({...reviewed, _review_geometry_edited:true}), '#0072b2');
+  assert.equal(color({...reviewed, _review_manually_created:true}), '#0072b2');
+  assert.equal(color({...reviewed, _review_manually_created:true, _review_state:'pending'}), undefined);
+  const vote = {...reviewed, _review_workflow_policy:'all_reviewers_independent'};
+  assert.equal(color({...vote, _review_own_decision:'remove'}), '#A7352A');
+  assert.equal(color({...vote, _review_own_decision:'uncertain'}), '#6F4B8B');
+  assert.equal(color({...vote, _review_assignment_state:'assigned'}), undefined);
+});
 
 test('a legacy mask retains its generator; validator evidence does not become a human decision', () => {
   const item = {properties:{representative_mask_id:'m', source_mask_ids:['m'], source_detection_ids:['d'],
