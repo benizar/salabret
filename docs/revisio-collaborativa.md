@@ -29,9 +29,9 @@ revisa els atributs de les captures, llavors i ROI que compartiràs.
 `make up` i `make review` són els fluxos locals actuals; no constitueixen
 el mode autenticat per a col·laboradors.
 
-### Provar una cua Generosa amb Tailscale Serve
+### Provar la revisió Motivada amb Tailscale Serve
 
-1. A **Campanyes → Pla de revisió**, configura **Generosa** i afegeix les
+1. A **Campanyes → Pla de revisió**, configura **Motivada** i afegeix les
    persones. Fes una còpia coherent del `review.gpkg` en un directori privat
    de prova (`chmod 700`). Treballa sobre aquesta còpia durant el pilot.
 2. Desa un `access.yaml` al mateix directori. Vincula cada login de Tailscale
@@ -45,9 +45,10 @@ el mode autenticat per a col·laboradors.
      operadora@example.org: reviewer-abcd1234
    ```
 
-   Per donar un fons al visor, pots declarar `wms` amb `url` HTTPS pública
-   (sense credencials), `layers`, `label` i `attribution`. El navegador
-   consulta eixe WMS; el contenidor del pilot no munta l’ortofoto d’inferència.
+   Declara `reference_maps` com una llista de fons WMS amb `url` HTTPS
+   pública, `layer`, `label`, `year` i `attribution`. El primer és el fons
+   inicial; la resta es poden triar també al mapa esquerre. El navegador
+   consulta el WMS; el pilot no munta l’ortofoto d’inferència.
 
 3. Executa `make review-pilot PILOT_DIR=/ruta/al/pilot`. El contenidor només
    munta el directori del pilot i escolta a `review.sock`, sense port TCP.
@@ -57,7 +58,7 @@ el mode autenticat per a col·laboradors.
    sudo tailscale serve --bg --https=8443 unix:/ruta/al/pilot/review.sock
    ```
 
-4. Obri l’origen HTTPS des d’un dispositiu autoritzat. **Demana un lot**
+4. Obri l’origen HTTPS des d’un dispositiu autoritzat. **Comença a revisar**
    reserva captures de manera atòmica. Un segon compte pot reservar un lot
    diferent; cal donar-li accés a la tailnet i afegir el seu perfil a
    `access.yaml`. Reinicia el pilot quan canvies el fitxer d’accés.
@@ -126,7 +127,7 @@ o passar de Serve a OIDC conserva l’autoria històrica.
 Separar els rols d’administració/publicació, revisió i adjudicació. La
 col·lecció guarda l’estratègia: individual local, lots independents amb
 una persona per captura, revisió creuada amb adjudicació, revisió
-independent de tot l’equip o cua compartida **Generosa**. El GeoPackage portable conserva les
+independent de tot l’equip o cua compartida **Motivada**. El GeoPackage portable conserva les
 assignacions, les propostes i les decisions; les credencials del servidor
 es gestionen a banda. Els vots creuats són privats mentre la ronda està
 oberta. Afegir la validació posterior com una ronda sobre una versió

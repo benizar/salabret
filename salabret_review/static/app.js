@@ -139,6 +139,7 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
   let drawingDraft = false;
   let draftReference = null;
   const geometryHistory = [];
+  let parkedGeometryStep;
   const draftStyle = { color: selectionColor, weight: 3, fillOpacity: 0.12, className: "review-draft" };
   const cut = geometryCut(L, map, selectionColor, {
     preview: (geometry, cuts) => geometryPreviewRequest(geometry, "split", {cuts}),
@@ -231,7 +232,7 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
     await loadWorkflowSummary();
     ui['status-filter'].value = 'pending';
     await loadItems();
-    setMessage(result.claimed ? `Lot de ${result.claimed} captures assignat.` : 'Acaba el lot o comprova si encara queden captures per demanar.');
+    setMessage(result.claimed ? 'Ja pots continuar revisant la cua.' : 'Ara mateix no hi ha captures noves per a tu.');
   }, 'Assignant el següent lot…'));
   const reviewerStore = () => window.SalabretSession?.current && location.pathname === '/review' ? sessionStorage : localStorage;
   const reviewerStorageKey = () => `salabret-reviewer:${workspaceId()}${location.pathname === '/review' && window.SalabretSession?.current ? ':' + window.SalabretSession.current.id : ''}`;
@@ -789,16 +790,21 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
     renderGeometryProposals();
   }
 
-  async function loadWorkflowSummary() {
-    if (!ui['workbench-navigation'].hidden) { window.showReviewCount(workspaceId(), true); window.SalabretFlow.refresh(); }
-    if (!collectionId()) { strategyPicker.update(null); return; }
+  async function refreshWorkflowSummary() {
+    const collection = currentCollection();
+    if (!collection) { strategyPicker.update(null); return; }
     const workflowSummary = await request(workspaceApi(
       `/collections/${encodeURIComponent(collectionId())}/workflow`,
     ));
-    const collection = currentCollection();
-    if (collection) collection.review_policy = workflowSummary.policy;
+    if (collection !== currentCollection()) return;
+    collection.review_policy = workflowSummary.policy;
     reviewPool = workflowSummary.policy === GENEROUS_REVIEW ? workflowSummary : null;
     strategyPicker.update(workflowSummary);
+  }
+
+  async function loadWorkflowSummary() {
+    if (!ui['workbench-navigation'].hidden) { window.showReviewCount(workspaceId(), true); window.SalabretFlow.refresh(); }
+    await refreshWorkflowSummary();
     configureStatusFilter();
     await loadGeometryProposals();
   }
@@ -844,42 +850,112 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
     return mode === "create" || (mode === "edit" && geometryDraftChanged());
   }
 
+  function geometryDraftKey() {
+    return `salabret:draft:${workspaceId()}:${collectionId()}:${activeReviewer?.reviewer_id || ""}`;
+  }
+
+  function cacheGeometryDraft() {
+    if (!editingLayers.length) return false;
+    const step = geometryHistory.at(-1);
+    if (!step || drawingDraft || cut.pending || transformHandles.dragging) return false;
+    if (parkedGeometryStep === step) return true;
+    const reference = mode === "create" ? draftReference : current();
+    try {
+      sessionStorage.setItem(geometryDraftKey(), JSON.stringify({
+        mode, reference: itemId(reference), initial: geometryHistory[0], step,
+        targets: mode === "create" ? [] : editingLayers.map(({feature}) => (
+          {id: itemId(feature), version: metadata(feature)._review_version}
+        )),
+      }));
+      parkedGeometryStep = step;
+      return true;
+    } catch { return false; }
+  }
+
+  function forgetGeometryDraft() {
+    parkedGeometryStep = undefined;
+    try { sessionStorage.removeItem(geometryDraftKey()); } catch { /* Storage is optional. */ }
+  }
+
+  function reopenGeometryDraft() {
+    let draft;
+    try { draft = JSON.parse(sessionStorage.getItem(geometryDraftKey())); }
+    catch { return; }
+    if (!draft) return;
+    const targets = new Map(draft.targets.map(({id, version}) => [id, version]));
+    const available = items.filter(item => (
+      targets.has(itemId(item)) && targets.get(itemId(item)) === metadata(item)._review_version
+    ));
+    if (draft.mode === "edit" && available.length !== targets.size) {
+      forgetGeometryDraft();
+      setMessage("La versió d’alguna captura ha canviat i l’esborrany no s’ha aplicat.");
+      return;
+    }
+    const index = items.findIndex(item => itemId(item) === draft.reference);
+    if (index >= 0) position = index;
+    if (draft.mode === "create" && !ui.draw.disabled) {
+      ui.draw.click();
+      geometryHistory[0] = draft.initial;
+    } else if (draft.mode === "edit" && !ui.edit.disabled && available.length) {
+      if (index < 0) position = items.indexOf(available[0]);
+      selectedItemIds = new Set(available.map(itemId));
+      startGeometryEdit();
+    } else return;
+    geometryHistory.push(draft.step);
+    showGeometryStep(draft.step, "Esborrany recuperat d’aquesta pestanya.");
+    render();
+    ui["fit-current"].click();
+  }
+
   function updateSaveStatus() {
     const draft = hasProvisionalChanges();
+    const cached = draft && cacheGeometryDraft();
+    if (!draft && parkedGeometryStep) forgetGeometryDraft();
     const state = ui["review-save-status"];
     const button = ui["review-save"];
-    const pending = draft || activeWrites > 0 || !saveState || saveState.layers_pending || saveState.wal_pending;
+    const pending = !saveState || saveState.layers_pending || saveState.wal_pending;
     ui["review-save-controls"].hidden = !activeWorkspace;
-    state.dataset.pending = String(pending);
+    state.dataset.pending = String(draft || activeWrites > 0 || pending);
     const label = activeWrites ? "Desant al GeoPackage…"
-      : draft ? "Canvis provisionals sense desar"
+      : draft ? (cached ? "Canvis provisionals conservats en aquesta pestanya" : "Canvis provisionals sense desar")
       : !saveState ? "Desament sense confirmar"
       : saveState.wal_pending ? "Canvis confirmats · WAL pendent"
       : saveState.layers_pending ? "Canvis confirmats · capes SIG pendents" : "Tot desat";
     if (state.textContent !== label) state.textContent = label;
-    button.textContent = draft ? (managedReview() ? "Desa la proposta" : "Desa i accepta") : "Sincronitza";
-    button.title = !draft ? "Actualitza les capes SIG i consolida el WAL del GeoPackage"
-      : managedReview() ? "Desa la proposta de revisió"
-      : editingLayers.length > 1 ? ui["save-group-geometry"].title
-      : "Desa el contorn i accepta la captura";
-    button.disabled = busy || activeWrites > 0 || !pending || drawingDraft || cut.pending || transformHandles.dragging;
+    button.title = "Força la sincronització de les decisions i els contorns confirmats al GeoPackage";
+    button.disabled = busy || activeWrites > 0 || !pending;
   }
 
   async function refreshSaveStatus() {
     if (!activeWorkspace) return;
+    const workspace = activeWorkspace;
+    let status;
     try {
-      saveState = await request(workspaceApi("/save-status"), {cache: "no-store"});
+      status = await request(workspaceApi("/save-status"), {cache: "no-store"});
     } catch {
-      saveState = null;
+      status = null;
     }
+    if (workspace !== activeWorkspace) return;
+    saveState = status;
     updateSaveStatus();
   }
 
+  let checkingProgress = false;
+  window.setInterval(async () => {
+    if (!activeWorkspace || document.hidden || busy || activeWrites || checkingProgress) return;
+    checkingProgress = true;
+    try {
+      if (!saveState || saveState.layers_pending || saveState.wal_pending) await refreshSaveStatus();
+      if (reviewPool) {
+        await refreshWorkflowSummary();
+        renderReviewCounter();
+        updateClaimButton();
+      }
+    } catch { /* The next visible refresh retries transient network errors. */ }
+    finally { checkingProgress = false; }
+  }, 4000);
+
   ui["review-save"].addEventListener("click", () => {
-    if (hasProvisionalChanges()) {
-      saveGeometry();
-      return;
-    }
     guarded(async () => {
       try {
         saveState = await request(workspaceApi("/save-status"), {method: "POST"});
@@ -894,7 +970,7 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
   });
 
   window.addEventListener("beforeunload", (event) => {
-    if (!hasProvisionalChanges() && !activeWrites) return;
+    if (!activeWrites && (!hasProvisionalChanges() || cacheGeometryDraft())) return;
     event.preventDefault();
     event.returnValue = "";
   });
@@ -1079,18 +1155,19 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
       reference_map_warning: warning,
     } = await availableImagery;
     const descriptor = currentCollection()?.wms;
+    const availableMaps = pilotReviewerId ? currentCollection()?.reference_maps || [] : referenceMaps;
     const url = descriptor?.url || descriptor?.service_url;
     const layers = descriptor?.layers || descriptor?.layer;
-    const reference = referenceMaps.find(entry => entry.url === url && entry.layer === layers);
+    const reference = availableMaps.find(entry => entry.url === url && entry.layer === layers);
     const configured = url && layers && {
       ...descriptor, url, layers,
       provider: descriptor.provider || reference?.provider,
       product: descriptor.product || reference?.product,
       year: descriptor.year || reference?.year,
-      label: reference?.label || [descriptor.provider, descriptor.year || descriptor.edition || descriptor.date,
+      label: descriptor.label || reference?.label || [descriptor.provider, descriptor.year || descriptor.edition || descriptor.date,
         "WMS", descriptor.product || layers].filter(Boolean).join(" · "),
     };
-    imagery.setSources(local, configured, referenceMaps, warning);
+    imagery.setSources(local, configured, availableMaps, warning);
   }
 
   window.addEventListener(referenceCatalogChanged, () => {
@@ -1237,16 +1314,26 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
     ui["selection-count"].textContent = selectionLabel();
   }
 
-  function render({ moveMap = false, fitRoi = false } = {}) {
-    const item = current();
-    applyLayerScope(item);
-    renderInspectedGeometry(item);
+  function renderReviewCounter() {
+    if (reviewPool && Number.isInteger(reviewPool.capture_count)) {
+      const count = number => number.toLocaleString("ca");
+      const {pending_count: pending, capture_count: total} = reviewPool;
+      ui.counter.textContent = `${count(pending)} ${pending === 1 ? "pendent" : "pendents"} de ${count(total)} ${total === 1 ? "captura" : "captures"}`;
+      return;
+    }
     const pending = items.filter(isPending).length;
-    ui.counter.textContent = item
+    ui.counter.textContent = current()
       ? `${position + 1} / ${items.length} · ${pending} pendents`
       : visibleGeometryProposals().length
       ? "Propostes pròpies"
       : "Sense elements";
+  }
+
+  function render({ moveMap = false, fitRoi = false } = {}) {
+    const item = current();
+    applyLayerScope(item);
+    renderInspectedGeometry(item);
+    renderReviewCounter();
     if (!item) {
       ui.state.textContent = visibleGeometryProposals().length
         ? "Consulta les teues propostes geomètriques"
@@ -1302,13 +1389,18 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
     });
   }
 
-  function updateButtons() {
-    claimButton.hidden = !reviewPool?.reviewers.some(
+  function updateClaimButton() {
+    const enrolled = reviewPool?.reviewers.some(
       person => person.reviewer_id === activeReviewer?.reviewer_id,
     );
-    claimButton.disabled = busy || mode !== null || !reviewPool?.unclaimed
-      || allItems.some(item => isPending(item) && !metadata(item)._review_own_decision);
-    claimButton.textContent = `Demana un lot${reviewPool ? ` · ${reviewPool.unclaimed} disponibles` : ''}`;
+    const hasWork = allItems.some(item => isPending(item) && !metadata(item)._review_own_decision);
+    claimButton.hidden = !enrolled || hasWork || !reviewPool?.unclaimed;
+    claimButton.disabled = busy || mode !== null;
+    claimButton.textContent = allItems.length ? "Continua revisant" : "Comença a revisar";
+  }
+
+  function updateButtons() {
+    updateClaimButton();
     const item = current();
     const selectedCount = selectionSize();
     const disabled = !item || selectedCount === 0 || busy || mode === "create"
@@ -2037,6 +2129,7 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
   });
 
   function clearGeometryDraft() {
+    if (parkedGeometryStep) forgetGeometryDraft();
     if (drawingDraft) map.pm.disableDraw("Polygon");
     drawingDraft = false;
     cut.clear();
@@ -2985,6 +3078,7 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
       await configureImagery();
       await loadWorkflowSummary();
       await loadItems();
+      reopenGeometryDraft();
     }
     else {
       setMessage("Aquest paquet no conté cap col·lecció de màscares.");

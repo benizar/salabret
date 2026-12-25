@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import sqlite3
 import threading
 from dataclasses import dataclass
@@ -319,15 +320,20 @@ class WorkspaceCatalog:
             )
         return self.open(workspaces[0].workspace_id)
 
-    def flush_open_repositories(self) -> None:
+    def flush_open_repositories(self, *, only_pending: bool = False) -> None:
         """Flush derived GIS mirrors for every workspace opened this session."""
         with self._lock:
             handles = list(self._handles.values())
         errors: list[Exception] = []
         for handle in handles:
             try:
-                handle.repository.flush_review_layers()
-            except Exception as error:  # pragma: no cover - best-effort shutdown
+                repository = handle.repository
+                if not only_pending or any(repository.save_status().values()):
+                    repository.synchronize_review()
+            except Exception as error:
+                if only_pending:
+                    logging.getLogger(__name__).exception("Could not autosave %s", handle.descriptor.label)
+                    continue
                 errors.append(error)
         if errors:
             raise errors[0]

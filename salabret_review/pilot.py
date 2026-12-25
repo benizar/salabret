@@ -15,7 +15,7 @@ from .service import ReviewService
 from .workspace import evidence_coverage, workspace_pixel_size
 
 
-_EVIDENCE = {"origins", "roi_bounds"}
+_EVIDENCE = {"origins", "roi_bounds", "cadastral_parcels"}
 _COLLECTION_READS = {"review-queue", "geometry-proposals"}
 _COLLECTION_WRITES = {
     ("POST", "review-queue/claim"),
@@ -26,8 +26,24 @@ _COLLECTION_WRITES = {
 }
 
 
+def _approved_wms(entry: object) -> dict[str, Any]:
+    if not isinstance(entry, dict):
+        raise ValueError("Cada WMS publicat ha de ser un mapa YAML.")
+    url = entry.get("url")
+    layer = entry.get("layer") or entry.get("layers")
+    address = urlsplit(url if isinstance(url, str) else "")
+    if (address.scheme != "https" or not address.hostname or address.username is not None
+            or address.query or address.fragment or not isinstance(layer, str) or not layer.strip()):
+        raise ValueError("El WMS publicat necessita una capa i una URL HTTPS sense credencials ni paràmetres.")
+    return {
+        "url": url, "layer": layer, "label": str(entry.get("label") or layer),
+        **{field: entry[field] for field in ("provider", "product", "year", "attribution", "version", "license")
+           if isinstance(entry.get(field), (str, int))},
+    }
+
+
 def create_pilot_app(workspace: Path, access: Path) -> Any:
-    """Expose one generous collection; trust identity only from the private proxy."""
+    """Expose one shared pool; trust identity only from the private proxy."""
     from fastapi.responses import JSONResponse
     from starlette.concurrency import run_in_threadpool
     from starlette.requests import Request
@@ -52,26 +68,24 @@ def create_pilot_app(workspace: Path, access: Path) -> Any:
     accounts = {login.casefold(): reviewer for login, reviewer in reviewers.items()}
     if len(set(accounts.values())) != len(reviewers):
         raise ValueError("Cada compte necessita un perfil de revisor diferent.")
-    wms = config.get("wms", {})
-    if not isinstance(wms, dict):
-        raise ValueError("El WMS publicat ha de ser un mapa YAML.")
-    if wms:
-        address = urlsplit(str(wms.get("url", "")))
-        if (address.scheme != "https" or not address.hostname or address.username is not None
-                or address.query or address.fragment or not wms.get("layers")):
-            raise ValueError("El WMS publicat necessita una capa i una URL HTTPS sense credencials ni paràmetres.")
-        wms = {field: str(wms[field]) for field in ("url", "layers", "label", "attribution", "version") if field in wms}
+    references = config.get("reference_maps", [])
+    if not isinstance(references, list):
+        raise ValueError("Els WMS de referència s’han de declarar com una llista.")
+    reference_maps = [_approved_wms(entry) for entry in references]
+    primary = config.get("wms")
+    wms = _approved_wms(primary) if primary else next(iter(reference_maps), {})
 
     app = create_app(workspace)
     repo = app.state.repository
     service = ReviewService(repo)
     collection = repo.get_collection(collection_id)
     if collection.review_policy != GENEROUS_REVIEW_POLICY:
-        raise ValueError("Configura la revisió Generosa abans de publicar el pilot.")
+        raise ValueError("Configura la revisió Motivada abans de publicar el pilot.")
     _, members, _ = repo.review_pool(collection_id)
     active = {person.reviewer_id: person.display_name for person in repo.list_reviewers()}
     if set(accounts.values()) - (members & active.keys()):
-        raise ValueError("Els perfils publicats han de ser participants actius de la cua generosa.")
+        raise ValueError("Els perfils publicats han de ser participants actius de la revisió Motivada.")
+    label = str(config.get("label") or collection.name)
     workspace_id = app.state.catalog.list_workspaces()[0].workspace_id
     prefix = f"/api/workspaces/{workspace_id}"
     collection_prefix = f"/collections/{collection_id}/"
@@ -95,7 +109,7 @@ def create_pilot_app(workspace: Path, access: Path) -> Any:
         if read and path == "/api/workspaces":
             return private_json([{
                 "workspace_id": workspace_id,
-                "label": collection.name,
+                "label": label,
                 "pilot_reviewer_id": reviewer,
             }])
         endpoint = path.removeprefix(prefix) if path.startswith(prefix + "/") else ""
@@ -105,7 +119,7 @@ def create_pilot_app(workspace: Path, access: Path) -> Any:
             return private_json([{
                 "collection_id": collection_id, "name": collection.name, "purpose": "mask_output",
                 "review_policy": GENEROUS_REVIEW_POLICY,
-                "wms": wms,
+                "wms": wms, "reference_maps": reference_maps,
             }])
         if read and endpoint == collection_prefix + "workflow":
             summary = await run_in_threadpool(repo.workflow_summary, collection_id)

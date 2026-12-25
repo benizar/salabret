@@ -118,7 +118,7 @@ export function renderWorkflow(workflow) {
   const collectionBody = document.createElement("tbody");
   const policyLabels = {
     distributed_independent: "Individual repartida",
-    generous: "Generosa",
+    generous: "Motivada",
     double_independent_adjudication: "Creuada",
     all_reviewers_independent: "Independent de tot l’equip",
   };

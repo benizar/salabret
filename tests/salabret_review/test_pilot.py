@@ -49,6 +49,7 @@ def test_generous_reserves_disjoint_batches_and_leaves_existing_decisions(tmp_pa
     assert service.claim_review_batch("masks", helper)["claimed"] == 2
     summary = service.repository.workflow_summary("masks")
     assert summary["unclaimed"] == 0 and summary["assignment_count"] == 6
+    assert (summary["pending_count"], summary["capture_count"]) == (6, 7)
     assert service.repository.get_item("masks", "mask-0").review_state == "reviewed"
 
 
@@ -60,11 +61,18 @@ def test_pilot_rejects_spoofing_and_exposes_only_its_review_queue(tmp_path: Path
     config = tmp_path / "access.yaml"
     config.write_text(yaml.safe_dump({
         "origin": origin, "collection": "masks", "reviewers": {"ada@example.test": ada, "bernat@example.test": bernat},
+        "reference_maps": [
+            {"url": "https://maps.example.test/wms", "layer": "ortofoto-2024", "year": 2024},
+            {"url": "https://maps.example.test/wms", "layer": "ortofoto-2025", "year": 2025},
+        ],
     }))
     with TestClient(create_pilot_app(workspace, config)) as client:
         assert client.get("/api/workspaces", headers={"X-Reviewer-ID": ada}).status_code == 401
         headers = {"Tailscale-User-Login": "ada@example.test", "X-Reviewer-ID": bernat, "Origin": origin}
         workspace_id = client.get("/api/workspaces", headers=headers).json()[0]["workspace_id"]
+        collection, = client.get(f"/api/workspaces/{workspace_id}/collections", headers=headers).json()
+        assert collection["wms"]["layer"] == "ortofoto-2024"
+        assert [entry["year"] for entry in collection["reference_maps"]] == [2024, 2025]
         base = f"/api/workspaces/{workspace_id}/collections/masks"
         assert client.get("/api/control/projects", headers=headers).status_code == 404
         assert client.get(base + "/items", headers=headers).status_code == 404

@@ -19,8 +19,8 @@ const strategies = {
     description: 'Cada persona revisa totes les captures per separat. El resultat es resol per majoria.',
   },
   [GENEROUS_REVIEW]: {
-    label: 'Generosa',
-    description: 'Les captures pendents esperen en una cua comuna. Cada persona demana un lot quan té temps.',
+    label: 'Motivada',
+    description: 'Tothom revisa la mateixa cua. Les captures es reserven per lots per evitar repetir feina.',
   },
 };
 

@@ -232,7 +232,7 @@ class RoundStore(PoolStore):
             if connection.execute(
                 "SELECT 1 FROM gr_review_pool_members WHERE reviewer_id = ?", (reviewer_id,),
             ).fetchone():
-                raise ReviewRepositoryError("La persona forma part d’una cua generosa.")
+                raise ReviewRepositoryError("La persona forma part d’una revisió Motivada.")
             assignments = connection.execute(
                 """
                 SELECT a.state, a.collection_id, a.item_id, a.round_no,

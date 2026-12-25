@@ -45,7 +45,7 @@ class PoolStore(ItemStore):
                 "SELECT batch_size FROM gr_review_pools WHERE collection_id = ?", (collection_id,),
             ).fetchone()
             if pool is None:
-                raise ReviewRepositoryError("La col·lecció no té una cua generosa.")
+                raise ReviewRepositoryError("La col·lecció no té una revisió Motivada.")
             members = connection.execute(
                 "SELECT reviewer_id FROM gr_review_pool_members WHERE collection_id = ?", (collection_id,),
             ).fetchall()
@@ -53,6 +53,18 @@ class PoolStore(ItemStore):
                 f"SELECT COUNT(*) FROM ({_UNCLAIMED})", (collection_id,),
             ).fetchone()[0]
         return int(pool["batch_size"]), {row["reviewer_id"] for row in members}, int(remaining)
+
+    def pool_capture_counts(self, collection_id: str) -> dict[str, int]:
+        """Count pending and total captures, including reviews made before opening the pool."""
+        with self._connection() as connection:
+            total, pending = connection.execute(
+                """
+                SELECT COUNT(*), COUNT(CASE WHEN review_state = 'pending' THEN 1 END)
+                FROM gr_items WHERE collection_id = ?
+                """,
+                (collection_id,),
+            ).fetchone()
+        return {"capture_count": total, "pending_count": pending}
 
     def add_pool_member(self, collection_id: str, reviewer_id: str) -> None:
         """Let an additional active reviewer help without redistributing any batches."""
@@ -65,7 +77,7 @@ class PoolStore(ItemStore):
                 (collection_id, reviewer_id),
             ).fetchone()
             if row is None:
-                raise ReviewRepositoryError("Cal una cua generosa i un perfil de revisor actiu.")
+                raise ReviewRepositoryError("Cal una revisió Motivada i un perfil de revisor actiu.")
             inserted = connection.execute(
                 "INSERT OR IGNORE INTO gr_review_pool_members VALUES (?, ?)", (collection_id, reviewer_id),
             )
@@ -92,7 +104,7 @@ class PoolStore(ItemStore):
                 (collection_id, reviewer_id),
             ).fetchone()
             if pool is None:
-                raise ReviewRepositoryError("La persona no forma part de la cua generosa.")
+                raise ReviewRepositoryError("La persona no forma part de la revisió Motivada.")
             unfinished = connection.execute(
                 """
                 SELECT 1 FROM gr_review_assignments

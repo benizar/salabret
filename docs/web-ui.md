@@ -129,9 +129,10 @@ GeoPackage guarden l’estat de Revisió i les versions anteriors.
 Els avisos apareixen sobre el mapa i desapareixen al cap de sis segons,
 sense moure el panell ni bloquejar els clics.
 
-La barra inferior indica si hi ha **canvis provisionals sense desar**, si
-els canvis estan confirmats amb **capes SIG** o **WAL** pendents, o si està
-**tot desat**. **Desa i accepta** confirma els contorns modificats o la
+La barra inferior indica si hi ha **canvis provisionals**, si els canvis
+estan confirmats amb **capes SIG** o **WAL** pendents, o si està **tot desat**.
+Els contorns provisionals es recuperen en recarregar la mateixa pestanya
+mentre la versió de la captura no haja canviat. **Desa i accepta** confirma els contorns modificats o la
 captura manual nova. En una ronda independent, **Desa la proposta** manté
 separats la proposta geomètrica i el vot.
 
@@ -148,16 +149,16 @@ la ronda:
   tercera només intervé si cal adjudicar. Els rols roten.
 - **Independent de tot l’equip**: cada persona revisa totes les captures;
   la ronda es resol per majoria quan el grup acaba.
-- **Generosa**: fixa la mida del lot. A Revisió, cada participant pot
-  demanar un lot de la cua comuna. Cada captura es reserva a una sola
-  persona i els dubtes continuen a la seua cua. Pots afegir persones al pla
-  mentre hi haja treball per demanar; les decisions anteriors es conserven.
+- **Motivada**: tothom veu les captures pendents sobre el total. **Comença
+  a revisar** i **Continua revisant** reserven captures de la cua comuna
+  perquè dues persones no revisen les mateixes. Els dubtes es mantenen a
+  la cua pròpia i les decisions anteriors es conserven.
 
 El mode local sense ronda continua disponible. L’estratègia, les cues i
 les decisions es guarden al `review.gpkg` i viatgen amb el paquet Salabret.
 
-**Sincronitza**
-actualitza `review_items` i `review_history` i intenta consolidar el WAL;
+El servidor actualitza automàticament `review_items` i `review_history` i
+intenta consolidar el WAL. **Sincronitza ara** força aquesta operació;
 si un lector extern el manté ocupat, l’avís continua visible. El WAL forma
 part de l’estat de SQLite: no esborres `-wal`, `-shm` ni `-journal`. Per
 copiar un GeoPackage actiu, fes servir una còpia coherent de SQLite o tanca

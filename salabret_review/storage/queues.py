@@ -164,7 +164,7 @@ class ReviewQueues(RoundStore, GeometryStore):
         pool: dict[str, int] = {}
         if collection.review_policy == GENEROUS_REVIEW_POLICY:
             size, member_ids, remaining = self.review_pool(collection_id)
-            pool = {"batch_size": size, "unclaimed": remaining}
+            pool = {"batch_size": size, "unclaimed": remaining, **self.pool_capture_counts(collection_id)}
         counts_by_reviewer: dict[str, dict[str, int]] = {}
         if assigned_review:
             for assignment in assignments:

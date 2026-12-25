@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from contextlib import asynccontextmanager
 from contextvars import ContextVar
 from pathlib import Path
@@ -32,9 +33,12 @@ try:
     from fastapi import Body, FastAPI, Query, Request
     from fastapi.responses import FileResponse, JSONResponse
     from fastapi.staticfiles import StaticFiles
+    from starlette.concurrency import run_in_threadpool
     from starlette.middleware.gzip import GZipMiddleware
 except ImportError:  # pragma: no cover - exercised in dependency-light installs
     FastAPI = None  # type: ignore[assignment,misc]
+
+_AUTOSAVE_INTERVAL_SECONDS = 4
 
 
 def _collection_json(collection) -> dict[str, Any]:
@@ -175,10 +179,23 @@ def _create_application(
     service = ServiceProxy()
     assets = static_dir or Path(__file__).with_name("static")
 
+    async def synchronize_review_periodically(stop: asyncio.Event) -> None:
+        while not stop.is_set():
+            try:
+                await asyncio.wait_for(stop.wait(), timeout=_AUTOSAVE_INTERVAL_SECONDS)
+            except TimeoutError:
+                await run_in_threadpool(catalog.flush_open_repositories, only_pending=True)
+
     @asynccontextmanager
     async def lifespan(_application: Any) -> AsyncIterator[None]:
-        yield
-        catalog.flush_open_repositories()
+        stop = asyncio.Event()
+        autosave = asyncio.create_task(synchronize_review_periodically(stop))
+        try:
+            yield
+        finally:
+            stop.set()
+            await autosave
+            await run_in_threadpool(catalog.flush_open_repositories)
 
     app = FastAPI(title="salabret review", version="1", lifespan=lifespan)
     app.add_middleware(GZipMiddleware, minimum_size=1000, compresslevel=5)

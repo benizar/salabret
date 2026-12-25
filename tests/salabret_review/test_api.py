@@ -131,6 +131,39 @@ def test_save_status_reports_wal_blocked_by_a_reader(client: TestClient) -> None
     assert client.post(status_url).json() == {"layers_pending": False, "wal_pending": False}
 
 
+def test_review_changes_flush_without_using_save_button(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The service updates both GeoPackage layers after writes without a client flush."""
+    from salabret_review import GeoPackageReviewRepository, ReviewService, app
+
+    monkeypatch.setattr(app, "_AUTOSAVE_INTERVAL_SECONDS", 0.02)
+    workspace = tmp_path / "autosave.gpkg"
+    ReviewService(GeoPackageReviewRepository(workspace)).create_collection(
+        "Captures", collection_id="masks", working_crs="EPSG:4326",
+    )
+    application = create_app(workspace)
+    repository = application.state.repository
+    synchronize = repository.synchronize_review
+    saved = Event()
+
+    def report_autosave() -> dict[str, bool]:
+        state = synchronize()
+        if not any(state.values()) and repository.list_items("masks"):
+            saved.set()
+        return state
+
+    monkeypatch.setattr(repository, "synchronize_review", report_autosave)
+    with TestClient(application) as client:
+        assert client.post("/api/collections/masks/items/manual", json={
+            "crs": "EPSG:4326", "geometry": mapping(box(1, 41, 1.001, 41.001)), "accept": True,
+        }).status_code == 201
+        assert saved.wait(5)
+        with closing(sqlite3.connect(repository.path)) as conn:
+            assert conn.execute("SELECT COUNT(*) FROM review_items").fetchone()[0] == 1
+            assert conn.execute("SELECT COUNT(*) FROM review_history").fetchone()[0] >= 1
+
+
 def test_synchronize_waits_for_evidence_read(
     client: TestClient, monkeypatch: pytest.MonkeyPatch,
 ) -> None:

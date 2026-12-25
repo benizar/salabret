@@ -1332,7 +1332,7 @@ def exercise_mask_metadata(browser: webdriver.Chrome) -> None:
     shape_buttons()['rectangle'].click()
     wait.until(lambda _: by_id('shape-preview').text == 'Rectangle + 2 px · 2 captures')
     assert all(path.get_dom_attribute('d') not in before for path in bulk_paths())
-    assert 'sense desar' in by_id('review-save-status').text
+    assert 'conservats en aquesta pestanya' in by_id('review-save-status').text
     ActionChains(browser).move_to_element_with_offset(by_id('map'), 0, -85).click().perform()
     begin_multi()
     by_id('undo-geometry').click()
@@ -1349,13 +1349,12 @@ def exercise_mask_metadata(browser: webdriver.Chrome) -> None:
     reference_widths = widths('overview-map')
     shape_buttons()['rectangle'].click()
     wait.until(lambda _: by_id('save-group-geometry').is_enabled())
-    assert by_id('review-save').text == 'Desa i accepta'
+    assert by_id('review-save').text == 'Sincronitza ara'
     by_id('multi-select').click()
     by_id('save-group-geometry').click()
     wait.until(lambda _: 'Geometries desades' in by_id('geometry-feedback').text)
     assert widths('overview-map') == reference_widths
     assert all(edited > original for edited, original in zip(widths('map'), reference_widths))
-    assert 'capes SIG pendents' in by_id('review-save-status').text
     with urlopen(items_url) as response:
         changed = {item['id']: item['properties'] for item in json.load(response)['features']
                    if item['id'].startswith('bulk-')}
@@ -1374,7 +1373,14 @@ def exercise_mask_metadata(browser: webdriver.Chrome) -> None:
     wait.until(lambda _: active_path() != saved_path and by_id('undo-geometry').is_enabled())
     by_id('restore-geometry').click()
     assert active_path() == saved_path
-    by_id('review-save').click()
+    browser.find_element(By.CSS_SELECTOR, '.geometry-handle-center').send_keys(Keys.ARROW_RIGHT)
+    wait.until(lambda _: active_path() != saved_path)
+    browser.refresh()
+    wait.until(lambda _: 'Esborrany recuperat' in by_id('geometry-feedback').text
+               and by_id('restore-geometry').is_enabled())
+    recovered_path = active_path()
+    by_id('restore-geometry').click()
+    assert active_path() != recovered_path
     wait.until(lambda _: by_id('review-save-status').text == 'Tot desat')
     print('OK: edició múltiple, marge, desfer, desament i sincronització')
 
@@ -1410,7 +1416,7 @@ def exercise_portable_calada(browser: webdriver.Chrome) -> None:
     assert Select(by_id('review-strategy-select')).first_selected_option.text == 'Individual repartida'
     strategies = Select(by_id('review-strategy-select'))
     assert len(strategies.options) == 4
-    strategies.select_by_visible_text('Generosa')
+    strategies.select_by_visible_text('Motivada')
     by_id('review-strategy-size').clear()
     by_id('review-strategy-size').send_keys('1')
     for checkbox in by_id('review-strategy-roster').find_elements(By.TAG_NAME, 'input'):
@@ -1419,6 +1425,7 @@ def exercise_portable_calada(browser: webdriver.Chrome) -> None:
     wait.until(lambda _: not by_id('review-strategy-form').is_displayed()
                and by_id('reviewer').is_enabled())
     by_id('reviewer-dialog').find_element(By.CSS_SELECTOR, 'header button').click()
+    assert by_id('counter').text == '2 pendents de 2 captures'
     by_id('claim-review-batch').click()
     wait.until(lambda _: by_id('current-id').text == 'lot-oest')
     by_id('reviewer-menu').click()
@@ -1430,9 +1437,10 @@ def exercise_portable_calada(browser: webdriver.Chrome) -> None:
     by_id('accept').click()
     wait.until(lambda _: not by_id('accept').is_enabled()
                and by_id('status-filter').is_enabled())
+    assert by_id('counter').text == '1 pendent de 2 captures'
     Select(by_id('status-filter')).select_by_visible_text('Acceptades per mi')
     wait.until(lambda _: by_id('current-id').text == 'lot-est')
-    print('OK: cua generosa amb lots disjunts dins del GeoPackage portàtil')
+    print('OK: revisió Motivada amb progrés de tota la cua i reserves disjuntes')
 
 
 if __name__ == '__main__':
