@@ -1413,16 +1413,15 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
     const assignmentDisabled = disabled || selectedItems().some(
       (selected) => !actionableAssignment(selected),
     );
-    const otherDecisionDisabled = assignmentDisabled || (sharedPool() && editing);
     ui.accept.disabled = assignmentDisabled;
-    ui.remove.disabled = ui["remove-confirm"].disabled = otherDecisionDisabled;
+    ui.remove.disabled = ui["remove-confirm"].disabled = assignmentDisabled;
     ui["remove-cancel"].disabled = busy;
     if (!busy && removeTargets.length && (assignmentDisabled || !sameRemovalSelection())) {
       if (ui["remove-action"].contains(document.activeElement)) ui["actions-tab"].focus();
       if (editing) openGeometryPanel(ui.edit);
       else actions.close(false);
     }
-    ui.doubt.disabled = otherDecisionDisabled || (managedReview() && selectedItems().some(
+    ui.doubt.disabled = assignmentDisabled || (managedReview() && selectedItems().some(
       (selected) => metadata(selected)._review_assignment_role === "adjudicator",
     ));
     ui.undo.disabled = !undoTarget.length || busy || mode === "create" || transformHandles.dragging;
@@ -1722,14 +1721,19 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
     populateModelFilter();
     selectedItemIds.clear();
     const next = sharedPool() && allItems.find(item => isPoolWork(item) && matchesFilters(item));
-    applyFilters({preferredItemId: next ? itemId(next) : null, fallbackPosition: position, moveMap: true});
-    if (itemId(current()) === activeId && items.length > 1) move(1);
+    applyFilters({
+      preferredItemId: next ? itemId(next) : sharedPool() ? activeId : null,
+      fallbackPosition: position, moveMap: true,
+    });
+    if (!sharedPool() && itemId(current()) === activeId && items.length > 1) move(1);
+    return Boolean(next && itemId(current()) === itemId(next) && itemId(next) !== activeId);
   }
 
   async function mutate(action, payload = {}, targets = selectedItems()) {
     if (!targets.length) return;
     if (managedReview()) {
       const activeId = itemId(current());
+      const editing = sharedPool() && mode === "edit";
       const document = await request(
         workspaceApi(
           `/collections/${encodeURIComponent(collectionId())}/reviews/batch`,
@@ -1750,7 +1754,12 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
           }),
         },
       );
-      await applySubmittedQueue(document, activeId);
+      if (editing) {
+        if (actions.isActive(ui["remove-action"])) actions.close(false);
+        stopGeometryEdit();
+      }
+      const advanced = await applySubmittedQueue(document, activeId);
+      if (editing && advanced) startGeometryEdit();
       return;
     }
     const activeId = itemId(current());
@@ -2118,13 +2127,18 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
   });
   ui.doubt.addEventListener("click", () => {
     ui["doubt-note"].value = "";
-    ui["doubt-description"].textContent = distributedReview()
+    const description = sharedPool()
+      ? "La captura continuarà assignada a tu. Podràs resoldre el dubte des del filtre «Amb dubtes»."
+      : distributedReview()
       ? "La captura continuarà assignada a tu. Podràs resoldre el dubte des del filtre «Marcades com a dubte»."
       : managedReview()
       ? "El dubte es desa dins de la teua revisió i el podràs consultar amb el filtre corresponent."
       : mode === "edit" && geometryDraftChanged()
       ? "Es desarà el dubte sobre el contorn vigent. Els canvis provisionals es descartaran."
       : "La màscara continuarà pendent i no entrarà en exports de treball revisat.";
+    ui["doubt-description"].textContent = sharedPool() && mode === "edit" && geometryDraftChanged()
+      ? `${description} Els canvis provisionals del contorn es descartaran.`
+      : description;
     ui["doubt-dialog"].returnValue = "";
     ui["doubt-dialog"].showModal();
   });
@@ -2587,8 +2601,12 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
       const activeId = itemId(current());
       if (sharedPool()) {
         stopGeometryEdit();
-        await applySubmittedQueue(document, activeId);
-        setMessage("Contorn desat i captura acceptada.");
+        const advanced = await applySubmittedQueue(document, activeId);
+        const continueEditing = advance && advanced;
+        if (continueEditing) startGeometryEdit();
+        setMessage(continueEditing
+          ? "Contorn desat i captura acceptada. Ara edites la captura següent."
+          : "Contorn desat i captura acceptada.");
       } else if (managed) {
         await loadGeometryProposals();
         await loadItems(activeId, { fitRoi: false, resetHistory: false });
