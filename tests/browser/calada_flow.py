@@ -1210,7 +1210,7 @@ def exercise_mask_metadata(browser: webdriver.Chrome) -> None:
     wait.until(lambda _: by_id('geometry-freehand').text == 'Dibuixa a mà')
     assert draft().is_displayed() and by_id('vertex-slider').get_attribute('max') == '3'
     by_id('undo-geometry').send_keys(Keys.CONTROL, 'z')
-    assert by_id('vertex-slider').get_attribute('max') == '4'
+    wait.until(lambda _: draft().get_dom_attribute('d') == before_rotate)
     browser.execute_script("arguments[0].scrollIntoView({block: 'center'})", by_id('restore-geometry'))
     by_id('restore-geometry').send_keys(Keys.CONTROL, Keys.SHIFT, 'z')
     assert draft().get_dom_attribute('d') == initial_path
