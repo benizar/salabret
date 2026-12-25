@@ -342,7 +342,7 @@ def exercise(browser: webdriver.Chrome) -> None:
         return js("""
             const map = document.getElementById('map'), overview = document.getElementById('overview-map');
             const left = document.getElementById('overview-comparison-frame');
-            if (left.hasAttribute('hidden')) return false;
+            if (left.getBoundingClientRect().width === 0) return false;
             const frame = left.querySelector('.comparison-extent').getBBox();
             const leftCross = left.querySelector('.comparison-crosshair').getBBox();
             const expected = [
@@ -356,13 +356,7 @@ def exercise(browser: webdriver.Chrome) -> None:
 
     wait.until(lambda _: comparison_marks_fit())
     assert not browser.find_elements(By.CSS_SELECTOR, '.review-detail .comparison-frame')
-    marks = by_id('toggle-comparison-frame')
-    assert marks.get_attribute('aria-pressed') == 'true'
-    marks.click()
-    wait.until(lambda _: not by_id('overview-comparison-frame').is_displayed())
-    assert marks.get_attribute('aria-pressed') == 'false'
-    marks.click()
-    wait.until(lambda _: comparison_marks_fit())
+    assert not browser.find_elements(By.ID, 'toggle-comparison-frame')
     legend = browser.find_element(By.CLASS_NAME, 'leaflet-control-layers-toggle')
     assert not browser.find_elements(By.ID, 'overview-basemap')
     divider = by_id('review-map-splitter')
@@ -380,8 +374,10 @@ def exercise(browser: webdriver.Chrome) -> None:
     assert overview.rect['width'] == start_width + 48
     by_id('split-view').click()
     assert not divider.is_displayed()
+    assert not by_id('overview-comparison-frame').is_displayed()
     by_id('split-view').click()
     assert overview.rect['width'] == start_width + 48
+    wait.until(lambda _: comparison_marks_fit())
     ActionChains(browser).double_click(divider).perform()
     assert overview.rect['width'] == start_width
     responsive_actions()
@@ -396,8 +392,6 @@ def exercise(browser: webdriver.Chrome) -> None:
     """))
     assert by_id('split-view').get_attribute('aria-pressed') == 'true'
     controls = browser.find_element(By.CSS_SELECTOR, '.comparison-controls').rect
-    assert abs(marks.rect['x'] - controls['x']) <= 2
-    assert abs(marks.rect['y'] - controls['y'] - controls['height']) <= 2
     assert controls['y'] - overview.rect['y'] < 20
     scale = Select(by_id('overview-scale'))
     dates = Select(by_id('comparison-basemap'))
