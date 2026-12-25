@@ -935,13 +935,14 @@ def exercise_mask_metadata(browser: webdriver.Chrome) -> None:
     angle.click()
     wait.until(lambda _: by_id('vertex-limit').get_property('value') == '6' and slider.is_enabled())
     by_id('undo-geometry').send_keys(Keys.CONTROL, 'z')
-    set_margin(-2)
+    set_margin(-1)
     assert angle.get_attribute('aria-pressed') == 'true'
     by_id('accept').click()
     wait.until(lambda _: current_capture() == 'pilot-target')
     assert by_id('edit').get_attribute('aria-pressed') == robot.get_attribute('aria-pressed') == 'true'
     assert by_id('actions-tab').get_attribute('aria-selected') == 'true'
-    wait.until(lambda _: by_id('shape-preview').text == 'Angle (braços iguals) − 2 px')
+    wait.until(lambda _: by_id('shape-preview').text or by_id('geometry-feedback').text)
+    assert by_id('shape-preview').text == 'Angle (braços iguals) − 1 px', by_id('geometry-feedback').text
     with urlopen(f'{project_url}/api/workspaces/{workspace}/collections/masks/geometry-usage') as response:
         steps = json.load(response)['sequences']
     assert any(step['tools'][0].startswith('auto_edit:') and step['tools'][1:] == ['buffer'] for step in steps)
