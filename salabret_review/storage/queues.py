@@ -14,6 +14,7 @@ from ..review_workflow import (
 )
 from .rounds import RoundStore
 from .geometry import GeometryStore
+from .pool import directly_accepted_captures
 
 
 def _independent_state(assignment: ReviewAssignment) -> str:
@@ -57,10 +58,16 @@ class ReviewQueues(RoundStore, GeometryStore):
                 own_by_item[assignment.item_id] = assignment
 
         queue = []
+        own_contributions: set[str] = set()
+        if include_context or collection.review_policy != GENEROUS_REVIEW_POLICY:
+            with self._connection() as connection:
+                own_contributions = directly_accepted_captures(connection, collection_id, reviewer_id)
         for item in items.values():
             own = own_by_item.get(item.item_id)
             if own is None:
-                if include_context:
+                if item.item_id in own_contributions:
+                    queue.append((item, {"can_revise": True, "assignment_version": 1}))
+                elif include_context:
                     queue.append((item, {}))
                 continue
             item_assignments = by_item[item.item_id]
@@ -80,6 +87,8 @@ class ReviewQueues(RoundStore, GeometryStore):
                             "assignment_state": own.state,
                             "own_decision": own.decision,
                             "own_removal_reason": own.removal_reason,
+                            "can_revise": own.state == "submitted"
+                            and own.round_no == max(entry.round_no for entry in item_assignments),
                             "primary_review_count": None,
                             "reviewer_count": None,
                             "final_decision": None,
@@ -120,6 +129,7 @@ class ReviewQueues(RoundStore, GeometryStore):
                 "assignment_state": own.state,
                 "own_decision": own.decision,
                 "own_removal_reason": own.removal_reason,
+                "can_revise": own.state == "submitted",
                 "primary_review_count": sum(
                     value.state == "submitted" for value in primaries
                 ),

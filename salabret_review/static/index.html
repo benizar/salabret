@@ -67,6 +67,14 @@
         <span id="message" role="status"></span>
         <span id="geometry-feedback" role="status"></span>
         <span id="shape-preview" role="status"></span>
+        <section id="draft-navigation" aria-label="Canvis provisionals" hidden>
+          <p role="alert">Tens canvis provisionals. Pren una decisió o desa la proposta abans de passar. Si passes ara, es descartaran els canvis.</p>
+          <label><input id="skip-draft-navigation" type="checkbox"> No m’ho tornes a avisar</label>
+          <div class="action-buttons-inline">
+            <button id="stay-with-draft" class="button" type="button">Continua editant</button>
+            <button id="leave-draft" class="button" type="button">Passa sense desar</button>
+          </div>
+        </section>
         <div id="busy" class="busy-indicator" role="status" aria-live="assertive" hidden>
           <i aria-hidden="true"></i><span id="busy-label">Desant al GeoPackage…</span>
         </div>

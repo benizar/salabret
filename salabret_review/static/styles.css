@@ -230,6 +230,17 @@ main { display: contents; }
 }
 .map-notices > span:empty { position: absolute; padding: 0; border: 0; }
 #message { color: var(--danger); }
+#draft-navigation {
+  max-width: 24rem;
+  padding: .55rem .65rem;
+  background: var(--panel);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  box-shadow: 0 2px 6px #0005;
+  pointer-events: auto;
+}
+#draft-navigation p { margin: 0 0 .45rem; }
+#draft-navigation .action-buttons-inline { display: flex; flex-wrap: wrap; gap: .35rem; margin-top: .45rem; }
 .inspector { grid-column: 2; grid-row: 2; min-height: 0; overflow-y: auto; scroll-padding-block-start: 52px; border-left: 1px solid var(--line); background: var(--panel); }
 .tabs { position: sticky; top: 0; z-index: 2; display: grid; grid-template-columns: repeat(3, 1fr); background: var(--panel); }
 .tabs button {

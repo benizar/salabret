@@ -122,7 +122,10 @@ i torna a la captura afectada encara que quede fora del filtre actual. En
 edició, `Ctrl+Z` desfà els canvis provisionals del contorn, igual que
 **Desfer** dins del panell.
 
-Decidix o restaura el contorn provisional abans de canviar de captura.
+Si intentes avançar amb un contorn provisional, l’avís et deixa **Continuar
+editant** o **Passar sense desar**. Amb **No m’ho tornes a avisar**, els canvis
+provisionals es descartaran en canviar de captura en aquest navegador. Per
+conservar-los, accepta el contorn o desa la proposta abans d’avançar.
 Torna a prémer **Edita** per acabar. Les capes `masks` i `proposal_masks` de l’eixida
 conserven les geometries del model; `review_items` i `review_history` del
 GeoPackage guarden l’estat de Revisió i les versions anteriors.
@@ -168,6 +171,10 @@ Les eines d’**Edita** i de creació són les mateixes en local i en les
 revisions d’equip. L’estratègia determina qui pot decidir sobre una captura
 existent. Les persones participants poden afegir captures noves ja
 acceptades sense alterar els lots ni els vots de les captures existents.
+Pots tornar a una captura que has revisat per corregir-ne el contorn o la
+decisió. En les rondes d’equip, el canvi del teu vot es reavalua segons les
+regles de la ronda, i els contorns alternatius es desen com a propostes fins
+que es resolguen. Les revisions conserven les decisions prèvies a l’historial.
 
 El servidor actualitza automàticament `review_items` i `review_history` i
 intenta consolidar el WAL. **Sincronitza ara** força aquesta operació;

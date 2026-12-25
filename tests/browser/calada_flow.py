@@ -972,9 +972,11 @@ def exercise_mask_metadata(browser: webdriver.Chrome) -> None:
         """)
     before_warning = editing_layout()
     by_id('next').click()
-    assert 'Desa els canvis o restaura' in by_id('message').text
+    assert by_id('draft-navigation').is_displayed()
     assert editing_layout() == before_warning
-    wait.until(lambda _: not by_id('message').text)
+    assert current_capture() == 'mask-with-evidence'
+    by_id('stay-with-draft').click()
+    assert not by_id('draft-navigation').is_displayed()
     assert by_id('undo-geometry').is_enabled()
     by_id('geometry-title').send_keys('d')
     assert not by_id('doubt-dialog').is_displayed()
@@ -1611,6 +1613,54 @@ def exercise_portable_calada(browser: webdriver.Chrome) -> None:
                and not browser.find_elements(By.CSS_SELECTOR, '.geometry-handle-center'))
     assert not by_id('geometry-action').is_displayed()
     print('OK: A estall accepta captures noves, reprén l’edició i conserva el pilot entre captures')
+
+    def go_to_capture(name: str) -> None:
+        by_id('work-tab').click()
+        field = by_id('goto-input')
+        field.clear()
+        field.send_keys(name, Keys.ENTER)
+        wait.until(lambda _: by_id('current-id').get_property('textContent') == name)
+
+    def nudge_reviewed_capture() -> None:
+        if by_id('geometry-handles').get_attribute('aria-pressed') != 'true':
+            by_id('geometry-handles').click()
+        browser.find_element(By.CSS_SELECTOR, '.geometry-handle-center').send_keys(Keys.ARROW_RIGHT)
+        assert by_id('undo-geometry').is_enabled()
+
+    go_to_capture('lot-seguent')
+    assert by_id('accept').is_enabled() and by_id('remove').is_enabled()
+    by_id('edit').click()
+    nudge_reviewed_capture()
+    by_id('accept-geometry').click()
+    wait.until(lambda _: by_id('accept').is_enabled() and by_id('edit').get_attribute('aria-pressed') == 'false')
+    with urlopen(f'{project_url}/api/workspaces/{workspace}/collections/masks/items/lot-seguent') as response:
+        assert json.load(response)['properties']['_review_version'] == 3
+    by_id('remove').click()
+    by_id('remove-confirm').click()
+    wait.until(lambda _: by_id('state').get_property('textContent') == 'Descartada per tu'
+               and by_id('accept').is_enabled())
+    by_id('accept').click()
+    wait.until(lambda _: by_id('state').get_property('textContent') == 'Acceptada per tu'
+               and by_id('accept').is_enabled())
+
+    by_id('edit').click()
+    nudge_reviewed_capture()
+    go_to_capture('lot-seguent')
+    by_id('next').click()
+    assert by_id('draft-navigation').is_displayed()
+    by_id('skip-draft-navigation').click()
+    by_id('leave-draft').click()
+    assert not by_id('draft-navigation').is_displayed()
+    go_to_capture('lot-seguent')
+    by_id('actions-tab').click()
+    nudge_reviewed_capture()
+    by_id('next').click()
+    assert by_id('current-id').get_property('textContent') != 'lot-seguent'
+    assert not by_id('draft-navigation').is_displayed()
+    with urlopen(f'{project_url}/api/workspaces/{workspace}/collections/masks/items/lot-seguent') as response:
+        assert json.load(response)['properties']['_review_version'] == 5
+    browser.execute_script("localStorage.removeItem('salabret.review.skip-draft-navigation')")
+    print('OK: A estall permet corregir decisions pròpies i avisa abans de descartar esborranys')
 
 
 if __name__ == '__main__':

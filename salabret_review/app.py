@@ -22,7 +22,7 @@ from .repository import (
     ReviewRepositoryError,
     VersionConflictError,
 )
-from .review_workflow import GENEROUS_REVIEW_POLICY, MANAGED_REVIEW_POLICY
+from .review_workflow import MANAGED_REVIEW_POLICY
 from .service import ReviewService
 from .shape_catalog import load_shape_catalog
 from .workspace import (
@@ -655,8 +655,8 @@ def _create_application(
             "operator": getattr(request.state, "session_actor", None),
         }
         policy = repository.get_collection(collection_id).review_policy
-        if policy == GENEROUS_REVIEW_POLICY and accept:
-            return service.accept_pool_geometries(
+        if policy != "single" and accept:
+            return service.accept_review_geometries(
                 collection_id,
                 request_reviewer_id(request),
                 [

@@ -64,20 +64,21 @@ class GeometryStore(ItemStore):
                     raise ReviewRepositoryError("L’acceptació directa només està disponible per a captures noves.")
                 if new_capture and not reviewer["pool_member" if shared_pool else "assigned_member"]:
                     raise ReviewRepositoryError("Només les persones participants poden afegir captures.")
-                if distributed and not new_capture:
-                    if kind != "edit":
-                        raise ReviewRepositoryError("La revisió repartida treballa amb captures existents.")
+                if distributed and not new_capture and kind != "edit":
+                    raise ReviewRepositoryError("La revisió repartida treballa amb captures existents.")
+                if kind == "edit":
                     assignment = connection.execute(
                         """
-                        SELECT 1 FROM gr_review_assignments
-                        WHERE collection_id = ? AND item_id = ? AND reviewer_id = ?
-                          AND state = 'assigned' AND base_item_version = ?
+                        SELECT 1 FROM gr_review_assignments AS a
+                        WHERE a.collection_id = ? AND a.item_id = ? AND a.reviewer_id = ?
+                          AND a.state IN ('assigned', 'submitted')
+                          AND a.round_no = (SELECT MAX(latest.round_no) FROM gr_review_assignments AS latest
+                            WHERE latest.collection_id = a.collection_id AND latest.item_id = a.item_id)
                         """,
-                        (collection_id, source_item_id, reviewer_id, base_item_version),
+                        (collection_id, source_item_id, reviewer_id),
                     ).fetchone()
                     if assignment is None:
-                        raise ReviewRepositoryError("Només es poden editar captures assignades i obertes.")
-                if kind == "edit":
+                        raise ReviewRepositoryError("Només es poden proposar contorns per a captures de la teua ronda.")
                     current = connection.execute(
                         """
                         SELECT version FROM gr_items

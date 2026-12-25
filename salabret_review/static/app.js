@@ -61,6 +61,7 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
     "geometry-action", "geometry-tools", "manual-tools", "simplify-target", "vertex-limit", "vertex-slider",
     "vertex-minimum", "save-geometry", "accept-geometry", "undo-geometry", "restore-geometry", "save-group-geometry",
     "shape-preview",
+    "draft-navigation", "skip-draft-navigation", "stay-with-draft", "leave-draft",
     "cancel-geometry", "geometry-save-actions", "geometry-feedback", "reshape-tools", "magic-shape", "transform-tools", "split-geometry", "new-capture", "trim-capture",
     "review-save-controls", "review-save-status", "review-save",
     "geometry-title", "geometry-hint", "geometry-vertices", "geometry-handles",
@@ -106,6 +107,11 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
   let busy = false;
   let busyTimer = null;
   const noticeTimers = new Map();
+  const draftNavigationPreference = "salabret.review.skip-draft-navigation";
+  let skipDraftNavigation = false;
+  let pendingDraftNavigation;
+  try { skipDraftNavigation = window.localStorage.getItem(draftNavigationPreference) === "true"; }
+  catch { /* The warning stays active when storage is unavailable. */ }
   let evidenceLayers = [];
   let coverageBounds;
   let evidenceRequest = 0;
@@ -282,7 +288,12 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
   const actionableAssignment = (feature) => (
     !managedReview()
     || metadata(feature)._review_assignment_state === "assigned"
+    || metadata(feature)._review_can_revise === true
   );
+  const directlyAcceptedCapture = feature =>
+    metadata(feature)._review_can_revise === true && !metadata(feature)._review_assignment_id;
+  const canAcceptContours = () => !managedReview() || distributedReview()
+    || (selectionSize() > 0 && selectedItems().every(directlyAcceptedCapture));
   const isPending = (feature) => managedReview()
     ? metadata(feature)._review_assignment_state === "assigned"
     : metadata(feature)._review_state === "pending";
@@ -343,7 +354,10 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
 
   function matchesReviewFilter(properties, status) {
     if (status === "all") return true;
-    if (!managedReview() || sharedPool()) return humanReviewStatus(properties) === status;
+    if (!managedReview() || sharedPool()
+        || (properties._review_can_revise && !properties._review_assignment_id)) {
+      return humanReviewStatus(properties) === status;
+    }
     const ownDecision = properties._review_own_decision;
     const ownContribution = properties.review_contribution_reviewer_id
       === activeReviewer?.reviewer_id;
@@ -451,7 +465,27 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
     };
   }
 
-  function selectItem(index, { additive = false, moveMap = false } = {}) {
+  function dismissDraftNavigation() {
+    if (!pendingDraftNavigation) return false;
+    pendingDraftNavigation = undefined;
+    ui["draft-navigation"].hidden = true;
+    return true;
+  }
+
+  ui["stay-with-draft"].addEventListener("click", dismissDraftNavigation);
+  ui["leave-draft"].addEventListener("click", () => {
+    const advance = pendingDraftNavigation;
+    if (!advance || busy) return;
+    if (ui["skip-draft-navigation"].checked) {
+      skipDraftNavigation = true;
+      try { window.localStorage.setItem(draftNavigationPreference, "true"); }
+      catch { /* Keep the choice active in this tab. */ }
+    }
+    dismissDraftNavigation();
+    advance();
+  });
+
+  function selectItem(index, { additive = false, moveMap = false, discardDraft = false } = {}) {
     const selected = items[index];
     if (!selected) return false;
     const selectedId = itemId(selected);
@@ -460,7 +494,18 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
         if (moveMap) render({moveMap: true});
         return true;
       }
-      if (geometryChangesPending()) return false;
+      if (transformHandles.dragging) return false;
+      if (geometryDraftChanged()) {
+        if (!discardDraft && !skipDraftNavigation) {
+          pendingDraftNavigation = () => selectItem(items.findIndex(item => itemId(item) === selectedId), {
+            additive, moveMap, discardDraft: true,
+          });
+          ui["skip-draft-navigation"].checked = false;
+          ui["draft-navigation"].hidden = false;
+          return false;
+        }
+        for (const layer of editingLayers) setLayerGeometry(layer, layer.feature.geometry);
+      }
       clearGeometryDraft();
     }
     if (selectedParcel) {
@@ -837,6 +882,7 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
   function setBusy(active, label = "Desant al GeoPackage…") {
     if (busyTimer) window.clearTimeout(busyTimer);
     busy = active;
+    if (active) dismissDraftNavigation();
     document.body.setAttribute("aria-busy", String(active));
     ui.busy.classList.toggle("saved", !active);
     ui["busy-label"].textContent = active ? label : "Operació completada";
@@ -1376,7 +1422,7 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
     ui["current-id"].textContent = properties._review_item_id;
     ui["current-id"].title = properties._review_item_id;
     const humanLabel = humanReviewLabel(properties);
-    const readOnly = sharedPool() && reviewStatus === "pending" && !actionableAssignment(item);
+    const readOnly = sharedPool() && !actionableAssignment(item);
     ui.state.textContent = `${humanLabel.charAt(0).toUpperCase()}${humanLabel.slice(1)}${readOnly ? " · només consulta" : ""}`;
     ui.state.className = `state${
       reviewStatus === "removed"
@@ -1416,7 +1462,7 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
     const item = current();
     const selectedCount = selectionSize();
     const disabled = !item || selectedCount === 0 || busy || mode === "create"
-      || (mode === "edit" && ((managedReview() && !sharedPool()) || cut.pending || transformHandles.dragging));
+      || (mode === "edit" && (cut.pending || transformHandles.dragging));
     const editing = mode === "edit";
     const creating = mode === "create";
     const authoring = canAuthorCapture();
@@ -1424,6 +1470,8 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
     const canAcceptDraft = creating && singleGeometry && !busy && !drawingDraft
       && !cut.pending && !transformHandles.dragging && (!cut.drawing || cut.selectedPart);
     const draftChanged = editing && !busy && geometryDraftChanged();
+    const acceptContours = canAcceptContours();
+    if (!draftChanged) dismissDraftNavigation();
     const proposalTriage = currentCollection()?.purpose === "proposal_triage";
     const geometryReady = collectionLayer && loadedCollectionId === collectionId();
     [ui.previous, ui.next].forEach((button) => {
@@ -1432,7 +1480,7 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
     const assignmentDisabled = disabled || selectedItems().some(
       (selected) => !actionableAssignment(selected),
     );
-    ui.accept.disabled = pausedEdit ? !canAcceptDraft : assignmentDisabled;
+    ui.accept.disabled = pausedEdit ? !canAcceptDraft : assignmentDisabled || (draftChanged && !acceptContours);
     ui.remove.disabled = ui["remove-confirm"].disabled = assignmentDisabled;
     ui["remove-cancel"].disabled = busy;
     if (!busy && removeTargets.length && (assignmentDisabled || !sameRemovalSelection())) {
@@ -1496,12 +1544,12 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
     ui["geometry-freehand"].querySelector("span").textContent = drawingDraft ? "Torna al contorn provisional" : "Dibuixa a mà";
     ui["geometry-freehand"].title = drawingDraft ? "Torna al contorn provisional sense acabar el dibuix"
       : "Dibuixa un contorn propi al mapa";
-    ui["accept-geometry"].hidden = managedReview() && !pausedEdit && !(sharedPool() && editing);
+    ui["accept-geometry"].hidden = managedReview() && !pausedEdit && !(acceptContours && editing);
     ui["accept-geometry"].title = pausedEdit ? "Accepta la captura nova i torna a la revisió"
       : sharedPool()
       ? "Desa el contorn, accepta la captura i continua la revisió"
       : "Desa, accepta i passa a editar la captura següent";
-    ui["save-geometry"].hidden = !managedReview() || sharedPool() || Boolean(pausedEdit);
+    ui["save-geometry"].hidden = acceptContours || Boolean(pausedEdit);
     ui["geometry-save-actions"].hidden = editing && !managedReview();
     const changingGeometry = busy || transformHandles.dragging || !editingLayers.length;
     ui["undo-geometry"].disabled = changingGeometry
@@ -1520,7 +1568,7 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
     ui["save-geometry"].disabled = ui["accept-geometry"].disabled =
       busy || !editingLayers.length || drawingDraft || cut.pending;
     if (pausedEdit) ui["accept-geometry"].disabled = !canAcceptDraft;
-    ui["save-group-geometry"].hidden = !multiple || (managedReview() && !sharedPool());
+    ui["save-group-geometry"].hidden = !multiple || !acceptContours;
     ui["save-group-geometry"].disabled = !draftChanged;
     ui["actions-dismiss"].disabled = busy;
     ui["actions-dismiss"].title = pausedEdit ? "Cancel·la la captura nova i torna a la revisió"
@@ -1777,6 +1825,7 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
             items: targets.map((item) => ({
               item_id: itemId(item),
               assignment_version: metadata(item)._review_assignment_version,
+              version: metadata(item)._review_version,
             })),
             decision: action === "accept"
               ? "include"
@@ -2075,7 +2124,7 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
     "follow-up": "Desant el seguiment pendent…",
   };
   function decide(action, details = {}, targets = selectedItems()) {
-    if (action === "accept" && (pausedEdit || (mode === "edit" && (!managedReview() || sharedPool())))) {
+    if (action === "accept" && (pausedEdit || (mode === "edit" && canAcceptContours()))) {
       saveGeometry({advance: true});
     } else {
       guarded(() => mutate(action, details, targets), decisionMessages[action]);
@@ -2180,6 +2229,7 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
   });
 
   function clearGeometryDraft() {
+    dismissDraftNavigation();
     if (parkedGeometryStep) forgetGeometryDraft();
     if (drawingDraft) map.pm.disableDraw("Polygon");
     drawingDraft = false;
@@ -2257,7 +2307,7 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
   function openGeometryPanel(trigger) {
     actions.open(ui["geometry-action"], trigger, {
       onClose: explicit => { if (explicit && !busy) cancelGeometry(); },
-      onEscape: () => busy || cancelDrawing(),
+      onEscape: () => busy || dismissDraftNavigation() || cancelDrawing(),
     });
   }
 
@@ -2594,7 +2644,7 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
   function saveGeometry({advance = false} = {}) {
     if (busy || drawingDraft || cut.pending || transformHandles.dragging || !editingLayers.length) return;
     const managed = managedReview();
-    const nextId = advance ? nextUnselectedItemId() : undefined;
+    const nextId = advance && !sharedPool() ? nextUnselectedItemId() : undefined;
     if (mode === "create") {
       if (pausedEdit && cut.drawing && !cut.selectedPart) return;
       saveDraft(!managed || Boolean(pausedEdit), pausedEdit ? undefined : nextId);
@@ -2604,7 +2654,7 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
       saveCut(nextId);
       return;
     }
-    const acceptContour = !managed || sharedPool();
+    const acceptContour = canAcceptContours();
     const groupSave = !advance && editingLayers.length > 1 && acceptContour;
     const edits = editingLayers.flatMap((layer) => {
       const layerItemId = itemId(layer.feature);
@@ -2617,7 +2667,7 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
       return [{
         item_id: layerItemId,
         version: properties._review_version,
-        ...(sharedPool() ? {assignment_version: properties._review_assignment_version} : {}),
+        ...(managed && acceptContour ? {assignment_version: properties._review_assignment_version} : {}),
         ...(changed ? {geometry} : {}),
         geometry_tools: geometryToolsByLayer.get(layer) || [],
       }];
@@ -2647,7 +2697,7 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
         throw error;
       }
       const activeId = itemId(current());
-      if (sharedPool()) {
+      if (managed && acceptContour) {
         const continueEditing = await applySubmittedQueue(document, activeId, {advanceEdit: advance});
         setMessage(continueEditing
           ? "Contorn desat i captura acceptada. Ara edites la captura següent."
@@ -3099,7 +3149,7 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
     if (event.defaultPrevented || document.querySelector('dialog[open]')) return;
     if (event.key === "Escape" && mode !== null && !busy) {
       event.preventDefault();
-      if (!cancelDrawing()) cancelGeometry();
+      if (!dismissDraftNavigation() && !cancelDrawing()) cancelGeometry();
       return;
     }
     const target = event.target;

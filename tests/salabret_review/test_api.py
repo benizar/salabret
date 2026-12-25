@@ -63,6 +63,15 @@ def test_authoring_a_new_capture_does_not_change_the_review_roster(
     assert service.repository.get_item("masks", item_id).review_state == "reviewed"
     assert service.repository.list_assignments("masks") == assignments
     assert [item.item_id for item in service.active_items("masks")] == [item_id]
+    revision = client.put("/api/collections/masks/items/batch/geometry", headers={
+        "X-Reviewer-ID": reviewers[0],
+    }, json={"crs": "EPSG:4326", "accept": True, "items": [{
+        "item_id": item_id, "version": 1, "assignment_version": 1,
+        "geometry": mapping(box(2.1, 41, 2.102, 41.001)),
+    }]})
+    assert revision.status_code == 200
+    assert service.repository.get_item("masks", item_id).version == 2
+    assert service.repository.list_assignments("masks") == assignments
 
 
 def test_legacy_roi_evidence_uses_recorded_context_bounds(tmp_path: Path) -> None:
@@ -1462,9 +1471,15 @@ def test_review_strategies_assign_and_finalize_through_same_api(
     ]
     assert [len(queue) for queue in queues] == expected
 
-    def submit(header: dict[str, str], item_id: str, version: int, decision: str) -> Response:
+    def submit(
+        header: dict[str, str], item_id: str, version: int, decision: str,
+        *, item_version: int | None = None,
+    ) -> Response:
         return client.post(f"{collection}/reviews/batch", headers=header, json={
-            "items": [{"item_id": item_id, "assignment_version": version}], "decision": decision,
+            "items": [{"item_id": item_id, "assignment_version": version,
+                       **({"version": item_version} if item_version is not None else {})}],
+            "decision": decision,
+            **({"reason": "incorrect_segmentation"} if decision == "remove" else {}),
         })
 
     if policy == "double_independent_adjudication":
@@ -1477,6 +1492,12 @@ def test_review_strategies_assign_and_finalize_through_same_api(
         adjudicator = client.get(f"{collection}/review-queue", headers=headers[2]).json()["features"][0]
         assert adjudicator["properties"]["_review_assignment_state"] == "assigned"
         assert submit(headers[2], "mask-0", 2, "include").status_code == 200
+        assert submit(headers[0], "mask-0", 2, "remove", item_version=2).status_code == 200
+        assert client.get(f"{collection}/items/mask-0").json()["properties"]["_review_state"] == "pending"
+        adjudicator = client.get(f"{collection}/review-queue", headers=headers[2]).json()["features"][0]
+        assert adjudicator["properties"]["_review_assignment_state"] == "assigned"
+        assert submit(headers[1], "mask-0", 2, "remove", item_version=3).status_code == 200
+        assert client.get(f"{collection}/items/mask-0").json()["properties"]["_review_decision"] == "remove"
         return
     if policy == "all_reviewers_independent":
         assert client.post("/api/collections", json={
@@ -1489,6 +1510,14 @@ def test_review_strategies_assign_and_finalize_through_same_api(
         for header in headers:
             assert submit(header, "mask-0", 1, "include").status_code == 200
         assert submit({"X-Reviewer-ID": newcomer}, "mask-0", 1, "include").status_code == 200
+        assert client.get(f"{collection}/workflow").json()["finalized"] == 1
+        assert submit(headers[0], "mask-0", 2, "uncertain", item_version=2).status_code == 200
+        assert client.get(f"{collection}/workflow").json()["finalized"] == 1
+        assert submit(headers[1], "mask-0", 2, "uncertain", item_version=3).status_code == 200
+        assert client.get(f"{collection}/workflow").json()["finalized"] == 0
+        peer = client.get(f"{collection}/review-queue", headers=headers[2]).json()["features"][0]["properties"]
+        assert peer["_review_own_decision"] == "include"
+        assert submit(headers[0], "mask-0", 3, "include", item_version=4).status_code == 200
         assert client.get(f"{collection}/workflow").json()["finalized"] == 1
         return
 
@@ -1522,6 +1551,14 @@ def test_review_strategies_assign_and_finalize_through_same_api(
     exported, = client.get(f"{collection}/export.geojson").json()["features"]
     assert exported["properties"]["_review_reviewed_by"] == ["Ada"]
     assert shape(exported["geometry"]).equals(box(1, 41, 1.015, 41.01))
+    revised = {"crs": "EPSG:4326", "accept": True, "items": [{
+        "item_id": "mask-0", "version": 2, "assignment_version": 3,
+        "geometry": mapping(box(1, 41, 1.016, 41.01)),
+    }]}
+    response = client.put(f"{collection}/items/batch/geometry", headers=headers[0], json=revised)
+    assert response.status_code == 200
+    assert submit(headers[0], "mask-0", 4, "remove", item_version=3).status_code == 200
+    assert client.get(f"{collection}/items/mask-0").json()["properties"]["_review_decision"] == "remove"
 
 
 def test_api_assigns_every_item_and_records_geometry_proposals(

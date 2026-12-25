@@ -22,7 +22,24 @@ from .storage.base import (
     _now,
 )
 from .storage.distributed import distributed_geometry
+from .storage.pool import directly_accepted_captures
 from .storage.queues import ReviewQueues
+
+
+_REPLACE_OUTCOME = """
+    ON CONFLICT (collection_id, item_id, round_no) DO UPDATE SET
+        final_decision = excluded.final_decision, resolution = excluded.resolution,
+        decided_by_assignment_id = excluded.decided_by_assignment_id,
+        removal_reason = excluded.removal_reason, finalized_at = excluded.finalized_at
+"""
+
+
+def _check_revision_version(submission: dict[str, Any], current_version: int) -> None:
+    expected = submission.get("version")
+    if type(expected) is not int or expected < 1:
+        raise ValueError("Cal la versió de la captura per canviar una decisió desada.")
+    if expected != current_version:
+        raise VersionConflictError(expected, current_version)
 
 
 class GeoPackageReviewRepository(ReviewQueues):
@@ -39,6 +56,79 @@ class GeoPackageReviewRepository(ReviewQueues):
         if self.list_collections():
             self.flush_review_layers()
 
+    def _revise_direct_capture(
+        self, connection: sqlite3.Connection, collection_id: str, reviewer_id: str,
+        submission: dict[str, Any], *, decision: str, reason: str | None,
+        category: str | None, note: str | None, timestamp: str,
+        edit: dict[str, Any] | None = None,
+    ) -> None:
+        """Correct a capture accepted by its author outside any review round."""
+        item_id = str(submission["item_id"])
+        current = connection.execute(
+            "SELECT * FROM gr_items WHERE collection_id = ? AND item_id = ?", (collection_id, item_id),
+        ).fetchone()
+        _check_revision_version(submission, current["version"])
+        expected_assignment_version = int(submission.get("assignment_version", 0))
+        if expected_assignment_version != 1:
+            raise VersionConflictError(expected_assignment_version, 1)
+        properties = json.loads(current["properties_json"])
+        properties.pop("review_follow_up", None)
+        properties.pop("review_follow_up_note", None)
+        uncertain = decision == "uncertain"
+        if uncertain:
+            properties["review_follow_up"] = category or "general"
+            if note:
+                properties["review_follow_up_note"] = note
+        geometry_changes, audit = {}, {}
+        if edit is not None and "geometry_wkb" in edit:
+            properties["area_m2"] = edit["area_m2"]
+            geometry_changes = {"geometry_wkb": edit["geometry_wkb"], "sort_key": edit["sort_key"]}
+            audit = edit["audit"]
+        self._update_item(
+            connection, collection_id, item_id, expected_version=current["version"],
+            action="review_revised",
+            changes={"decision": "include" if uncertain else decision,
+                     "review_state": "pending" if uncertain else "reviewed",
+                     "removal_reason": reason if decision == "remove" else None,
+                     "properties_json": json.dumps(properties, sort_keys=True), **geometry_changes},
+            payload={"previous_decision": current["decision"], "decision": decision, **audit},
+            timestamp=timestamp, actor_reviewer_id=reviewer_id,
+        )
+
+    def _reopen_review_outcome(
+        self, connection: sqlite3.Connection, current: sqlite3.Row, assignment: sqlite3.Row,
+        reviewer_id: str, timestamp: str, *, follow_up: str | None = None, note: str | None = None,
+    ) -> None:
+        """Withdraw a final result while retaining item versions and the audit trail."""
+        if current["review_state"] != "reviewed":
+            return
+        collection_id, item_id, round_no = current["collection_id"], current["item_id"], assignment["round_no"]
+        connection.execute(
+            "DELETE FROM gr_review_outcomes WHERE collection_id = ? AND item_id = ? AND round_no = ?",
+            (collection_id, item_id, round_no),
+        )
+        properties = json.loads(current["properties_json"])
+        if follow_up:
+            properties["review_follow_up"] = follow_up
+            if note:
+                properties["review_follow_up_note"] = note
+        self._update_item(
+            connection, collection_id, item_id, expected_version=current["version"],
+            action="review_revised",
+            changes={"decision": "include", "review_state": "pending", "removal_reason": None,
+                     "properties_json": json.dumps(properties, sort_keys=True)},
+            payload={"deciding_assignment_id": int(assignment["assignment_id"]),
+                     "previous_decision": current["decision"], "state": "pending"},
+            timestamp=timestamp, actor_reviewer_id=reviewer_id,
+        )
+        connection.execute(
+            """
+            UPDATE gr_review_assignments SET base_item_version = ?
+            WHERE collection_id = ? AND item_id = ? AND round_no = ? AND state IN ('assigned', 'blocked')
+            """,
+            (current["version"] + 1, collection_id, item_id, round_no),
+        )
+
     def _submit_independent_reviews(
         self,
         collection_id: str,
@@ -51,7 +141,7 @@ class GeoPackageReviewRepository(ReviewQueues):
         note: str | None,
         geometry_edits: dict[str, dict[str, Any]] | None = None,
     ) -> list[tuple[ReviewItem, dict[str, Any]]]:
-        """Finalize one assigned review or resolve a completed independent roster."""
+        """Finalize or revise one assigned review, or resolve an independent roster."""
         if not submissions:
             raise ValueError("At least one review assignment is required")
         item_ids = [str(value.get("item_id", "")) for value in submissions]
@@ -77,9 +167,10 @@ class GeoPackageReviewRepository(ReviewQueues):
             policy = collection["review_policy"]
             if policy not in INDEPENDENT_REVIEW_POLICIES:
                 raise ValueError("This collection does not use independent review")
-            if geometry_edits and (policy != GENEROUS_REVIEW_POLICY or decision != "include"):
-                raise ValueError("L’acceptació directa de contorns només està disponible en la revisió A estall.")
+            if geometry_edits and decision != "include":
+                raise ValueError("Cal acceptar la captura per confirmar-ne el contorn.")
             distributed = policy in ASSIGNED_REVIEW_POLICIES
+            shared_pool = policy == GENEROUS_REVIEW_POLICY
             deferred = distributed and decision == "uncertain"
             reviewer = connection.execute(
                 "SELECT 1 FROM gr_reviewers WHERE reviewer_id = ? AND active = 1",
@@ -87,17 +178,33 @@ class GeoPackageReviewRepository(ReviewQueues):
             ).fetchone()
             if reviewer is None:
                 raise ItemNotFoundError(f"Reviewer not found: {reviewer_id}")
+            if shared_pool and connection.execute(
+                "SELECT 1 FROM gr_review_pool_members WHERE collection_id = ? AND reviewer_id = ?",
+                (collection_id, reviewer_id),
+            ).fetchone() is None:
+                raise ReviewRepositoryError("La persona no forma part de la revisió A estall.")
+            own_contributions = directly_accepted_captures(connection, collection_id, reviewer_id)
             for submission in submissions:
                 item_id = str(submission["item_id"])
+                direct_edit = (geometry_edits or {}).get(item_id)
+                if item_id in own_contributions:
+                    self._revise_direct_capture(
+                        connection, collection_id, reviewer_id, submission, decision=decision,
+                        reason=normalized_reason, category=normalized_category, note=normalized_note,
+                        timestamp=timestamp, edit=direct_edit,
+                    )
+                    continue
+                if geometry_edits and not distributed:
+                    raise ValueError("En una ronda independent, cal presentar la proposta geomètrica i votar per separat.")
                 expected_assignment_version = int(
                     submission.get("assignment_version", 0)
                 )
                 assignment = connection.execute(
                     """
-                    SELECT * FROM gr_review_assignments
-                    WHERE collection_id = ? AND item_id = ?
-                      AND reviewer_id = ?
-                    ORDER BY round_no DESC LIMIT 1
+                    SELECT a.* FROM gr_review_assignments AS a
+                    WHERE a.collection_id = ? AND a.item_id = ? AND a.reviewer_id = ?
+                      AND a.round_no = (SELECT MAX(latest.round_no) FROM gr_review_assignments AS latest
+                        WHERE latest.collection_id = a.collection_id AND latest.item_id = a.item_id)
                     """,
                     (collection_id, item_id, reviewer_id),
                 ).fetchone()
@@ -108,7 +215,8 @@ class GeoPackageReviewRepository(ReviewQueues):
                 actual_version = int(assignment["assignment_version"])
                 if actual_version != expected_assignment_version:
                     raise VersionConflictError(expected_assignment_version, actual_version)
-                if assignment["state"] != "assigned":
+                revising = assignment["state"] == "submitted"
+                if assignment["state"] != "assigned" and not revising:
                     raise ReviewRepositoryError(
                         f"Review assignment is not open: {item_id}"
                     )
@@ -123,11 +231,12 @@ class GeoPackageReviewRepository(ReviewQueues):
                     raise ItemNotFoundError(
                         f"Review item not found: {collection_id}/{item_id}"
                     )
-                if int(current["version"]) != int(assignment["base_item_version"]):
+                if revising:
+                    _check_revision_version(submission, current["version"])
+                elif int(current["version"]) != int(assignment["base_item_version"]):
                     raise ReviewRepositoryError(
                         f"Candidate geometry changed after assignment: {item_id}"
                     )
-                direct_edit = (geometry_edits or {}).get(item_id)
                 if direct_edit is not None and direct_edit["expected_version"] != current["version"]:
                     raise VersionConflictError(direct_edit["expected_version"], current["version"])
                 connection.execute(
@@ -137,7 +246,7 @@ class GeoPackageReviewRepository(ReviewQueues):
                         follow_up_category = ?, note = ?, submitted_at = ?,
                         assignment_version = assignment_version + 1
                     WHERE assignment_id = ? AND assignment_version = ?
-                      AND state = 'assigned'
+                      AND state = ?
                     """,
                     (
                         "assigned" if deferred else "submitted",
@@ -148,6 +257,7 @@ class GeoPackageReviewRepository(ReviewQueues):
                         None if deferred else timestamp,
                         int(assignment["assignment_id"]),
                         expected_assignment_version,
+                        assignment["state"],
                     ),
                 )
                 connection.execute(
@@ -161,6 +271,7 @@ class GeoPackageReviewRepository(ReviewQueues):
                     (
                         collection_id,
                         item_id,
+                        "independent_review_revised" if revising else
                         "independent_review_deferred" if deferred else "independent_review_submitted",
                         json.dumps(
                             {
@@ -169,6 +280,8 @@ class GeoPackageReviewRepository(ReviewQueues):
                                 "removal_reason": normalized_reason or None,
                                 "follow_up_category": normalized_category,
                                 "note": normalized_note,
+                                **({"previous_decision": assignment["decision"],
+                                    "previous_removal_reason": assignment["removal_reason"]} if revising else {}),
                             },
                             sort_keys=True,
                         ),
@@ -178,6 +291,11 @@ class GeoPackageReviewRepository(ReviewQueues):
                     ),
                 )
                 if deferred:
+                    if revising:
+                        self._reopen_review_outcome(
+                            connection, current, assignment, reviewer_id, timestamp,
+                            follow_up=normalized_category or "general", note=normalized_note,
+                        )
                     continue
                 roster = connection.execute(
                     """
@@ -209,6 +327,8 @@ class GeoPackageReviewRepository(ReviewQueues):
                     None,
                 )
                 if final_decision is None:
+                    if revising:
+                        self._reopen_review_outcome(connection, current, assignment, reviewer_id, timestamp)
                     continue
                 unique_decisions = {str(row["decision"]) for row in roster}
                 resolution = (
@@ -233,7 +353,7 @@ class GeoPackageReviewRepository(ReviewQueues):
                         resolution, decided_by_assignment_id, removal_reason,
                         finalized_at
                     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                    """,
+                    """ + (_REPLACE_OUTCOME if revising else ""),
                     (
                         collection_id,
                         item_id,
@@ -267,7 +387,8 @@ class GeoPackageReviewRepository(ReviewQueues):
                     collection_id,
                     item_id,
                     expected_version=int(current["version"]),
-                    action="review_assigned" if distributed else f"review_{resolution}",
+                    action="review_revised" if revising else
+                    "review_assigned" if distributed else f"review_{resolution}",
                     changes={
                         "decision": final_decision,
                         "review_state": "reviewed",
@@ -316,8 +437,6 @@ class GeoPackageReviewRepository(ReviewQueues):
                 note=note,
                 geometry_edits=geometry_edits,
             )
-        if geometry_edits:
-            raise ValueError("L’acceptació directa de contorns requereix la revisió A estall.")
         if not submissions:
             raise ValueError("At least one review assignment is required")
         item_ids = [str(value.get("item_id", "")) for value in submissions]
@@ -343,6 +462,7 @@ class GeoPackageReviewRepository(ReviewQueues):
             reason: str | None,
             deciding_assignment_id: int | None,
             reviewer_ids: list[str],
+            revising: bool,
         ) -> None:
             existing = connection.execute(
                 """
@@ -351,7 +471,7 @@ class GeoPackageReviewRepository(ReviewQueues):
                 """,
                 (collection_id, item_id),
             ).fetchone()
-            if existing is not None:
+            if existing is not None and not revising:
                 raise ReviewRepositoryError(f"Review is already finalized: {item_id}")
             connection.execute(
                 """
@@ -360,7 +480,7 @@ class GeoPackageReviewRepository(ReviewQueues):
                     resolution, decided_by_assignment_id, removal_reason,
                     finalized_at
                 ) VALUES (?, ?, 1, ?, ?, ?, ?, ?)
-                """,
+                """ + (_REPLACE_OUTCOME if revising else ""),
                 (
                     collection_id,
                     item_id,
@@ -423,8 +543,18 @@ class GeoPackageReviewRepository(ReviewQueues):
             ).fetchone()
             if reviewer is None:
                 raise ItemNotFoundError(f"Reviewer not found: {reviewer_id}")
+            own_contributions = directly_accepted_captures(connection, collection_id, reviewer_id)
             for submission in submissions:
                 item_id = str(submission["item_id"])
+                if item_id in own_contributions:
+                    self._revise_direct_capture(
+                        connection, collection_id, reviewer_id, submission, decision=decision,
+                        reason=normalized_reason, category=normalized_category, note=normalized_note,
+                        timestamp=timestamp, edit=(geometry_edits or {}).get(item_id),
+                    )
+                    continue
+                if geometry_edits:
+                    raise ValueError("En una ronda creuada, cal presentar la proposta geomètrica i votar per separat.")
                 expected_assignment_version = int(
                     submission.get("assignment_version", 0)
                 )
@@ -446,7 +576,8 @@ class GeoPackageReviewRepository(ReviewQueues):
                         expected_assignment_version,
                         actual_assignment_version,
                     )
-                if assignment["state"] != "assigned":
+                revising = assignment["state"] == "submitted"
+                if assignment["state"] != "assigned" and not revising:
                     raise ReviewRepositoryError(
                         f"Review assignment is not open: {item_id}"
                     )
@@ -454,7 +585,7 @@ class GeoPackageReviewRepository(ReviewQueues):
                     raise ValueError("Adjudication requires include or remove")
                 current = connection.execute(
                     """
-                    SELECT version FROM gr_items
+                    SELECT * FROM gr_items
                     WHERE collection_id = ? AND item_id = ?
                     """,
                     (collection_id, item_id),
@@ -463,7 +594,9 @@ class GeoPackageReviewRepository(ReviewQueues):
                     raise ItemNotFoundError(
                         f"Review item not found: {collection_id}/{item_id}"
                     )
-                if int(current["version"]) != int(assignment["base_item_version"]):
+                if revising:
+                    _check_revision_version(submission, current["version"])
+                elif int(current["version"]) != int(assignment["base_item_version"]):
                     raise ReviewRepositoryError(
                         f"Candidate geometry changed after assignment: {item_id}"
                     )
@@ -474,7 +607,7 @@ class GeoPackageReviewRepository(ReviewQueues):
                         follow_up_category = ?, note = ?, submitted_at = ?,
                         assignment_version = assignment_version + 1
                     WHERE assignment_id = ? AND assignment_version = ?
-                      AND state = 'assigned'
+                      AND state = ?
                     """,
                     (
                         decision,
@@ -484,6 +617,7 @@ class GeoPackageReviewRepository(ReviewQueues):
                         timestamp,
                         int(assignment["assignment_id"]),
                         expected_assignment_version,
+                        assignment["state"],
                     ),
                 )
                 if cursor.rowcount != 1:
@@ -503,8 +637,8 @@ class GeoPackageReviewRepository(ReviewQueues):
                         collection_id,
                         item_id,
                         (
-                            "adjudication_submitted"
-                            if assignment["role"] == "adjudicator"
+                            "independent_review_revised" if revising
+                            else "adjudication_submitted" if assignment["role"] == "adjudicator"
                             else "primary_review_submitted"
                         ),
                         json.dumps(
@@ -513,6 +647,8 @@ class GeoPackageReviewRepository(ReviewQueues):
                                 "removal_reason": normalized_reason or None,
                                 "follow_up_category": normalized_category,
                                 "note": normalized_note,
+                                **({"previous_decision": assignment["decision"],
+                                    "previous_removal_reason": assignment["removal_reason"]} if revising else {}),
                             },
                             sort_keys=True,
                         ),
@@ -530,6 +666,7 @@ class GeoPackageReviewRepository(ReviewQueues):
                         reason=normalized_reason or None,
                         deciding_assignment_id=int(assignment["assignment_id"]),
                         reviewer_ids=[reviewer_id],
+                        revising=revising,
                     )
                     continue
                 primaries = connection.execute(
@@ -563,13 +700,28 @@ class GeoPackageReviewRepository(ReviewQueues):
                         reason=" | ".join(reasons) or None,
                         deciding_assignment_id=None,
                         reviewer_ids=[value["reviewer_id"] for value in primaries],
+                        revising=revising,
                     )
+                    if revising:
+                        connection.execute(
+                            """
+                            UPDATE gr_review_assignments
+                            SET state = 'blocked', decision = NULL, removal_reason = NULL,
+                                follow_up_category = NULL, note = NULL, submitted_at = NULL,
+                                assignment_version = assignment_version + 1
+                            WHERE collection_id = ? AND item_id = ? AND round_no = 1
+                              AND role = 'adjudicator' AND state IN ('assigned', 'submitted')
+                            """,
+                            (collection_id, item_id),
+                        )
                 else:
+                    if revising:
+                        self._reopen_review_outcome(connection, current, assignment, reviewer_id, timestamp)
                     adjudicator = connection.execute(
                         """
                         SELECT assignment_id FROM gr_review_assignments
                         WHERE collection_id = ? AND item_id = ? AND round_no = 1
-                          AND role = 'adjudicator' AND state = 'blocked'
+                          AND role = 'adjudicator' AND state != 'cancelled'
                         """,
                         (collection_id, item_id),
                     ).fetchone()
@@ -580,11 +732,14 @@ class GeoPackageReviewRepository(ReviewQueues):
                     connection.execute(
                         """
                         UPDATE gr_review_assignments
-                        SET state = 'assigned', assigned_at = ?,
+                        SET state = 'assigned', assigned_at = ?, base_item_version = ?,
+                            decision = NULL, removal_reason = NULL,
+                            follow_up_category = NULL, note = NULL, submitted_at = NULL,
                             assignment_version = assignment_version + 1
-                        WHERE assignment_id = ? AND state = 'blocked'
+                        WHERE assignment_id = ?
                         """,
-                        (timestamp, int(adjudicator["assignment_id"])),
+                        (timestamp, current["version"] + int(revising and current["review_state"] == "reviewed"),
+                         int(adjudicator["assignment_id"])),
                     )
                     connection.execute(
                         """

@@ -195,7 +195,10 @@ class ReviewService:
         for feature in document["features"]:
             properties = feature["properties"]
             details = details_by_id[str(properties["_review_item_id"])]
-            if not details:
+            if details.get("can_revise"):
+                properties["_review_can_revise"] = True
+                properties["_review_assignment_version"] = details["assignment_version"]
+            if "policy" not in details:
                 continue
             if (
                 details["policy"] == ALL_REVIEW_POLICY
@@ -811,7 +814,7 @@ class ReviewService:
             proposals,
         )
 
-    def accept_pool_geometries(
+    def accept_review_geometries(
         self,
         collection_id: str,
         reviewer_id: str,
@@ -821,7 +824,7 @@ class ReviewService:
         tools_by_item: dict[str, tuple[str, ...]],
         operator: str | None = None,
     ) -> dict[str, Any]:
-        """Accept assigned shared-pool captures and their edited contours atomically."""
+        """Accept edited contours atomically wherever the reviewer decides for the capture."""
         collection = self.repository.get_collection(collection_id)
         submissions, geometries = [], {}
         for item_id, version, assignment_version, contour in edits:
@@ -834,7 +837,7 @@ class ReviewService:
                     audit=geometry_audit_payload(tools_by_item[item_id], operator),
                 )
             geometries[item_id] = edit
-            submissions.append({"item_id": item_id, "assignment_version": assignment_version})
+            submissions.append({"item_id": item_id, "version": version, "assignment_version": assignment_version})
         self.repository.submit_reviews(
             collection_id, reviewer_id, submissions, decision="include", geometry_edits=geometries,
         )

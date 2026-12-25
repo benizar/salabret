@@ -32,6 +32,7 @@ export const humanReviewStatus = (properties) => {
   if (properties._review_workflow_policy) {
     if (properties._review_own_decision === "uncertain") return "doubt";
     if (properties._review_assignment_state === "assigned") return "pending";
+    if (properties._review_own_decision === "include" && properties._review_manually_created) return "manual";
     if (assignedReview(properties._review_workflow_policy)
       && properties._review_own_decision === "include" && properties._review_geometry_edited) return "edited";
     return {

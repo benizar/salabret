@@ -169,6 +169,50 @@ def test_pilot_can_propose_new_capture_and_accept_its_edited_contour(tmp_path: P
         claimed = client.post(base + "/review-queue/claim", headers=author).json()["features"]
         assert direct_id not in {feature["id"] for feature in claimed}
 
+        def capture_properties(headers: dict[str, str], capture_id: str) -> dict:
+            response = client.get(base + "/review-queue?include_context=true", headers=headers)
+            return next(item["properties"] for item in response.json()["features"] if item["id"] == capture_id)
+
+        assert capture_properties(author, direct_id)["_review_can_revise"]
+        assert "_review_can_revise" not in capture_properties(reviewer, direct_id)
+        assert capture_properties(reviewer, item_id)["_review_can_revise"]
+        assert "_review_can_revise" not in capture_properties(author, item_id)
+        assert "_review_can_revise" not in capture_properties(author, "mask-0")
+
+        revised = box(349980, 4550000, 349987, 4550007)
+        revision = {**payload, "items": [{**edit, "version": 2, "assignment_version": 2,
+                                        "geometry": mapping(revised)}]}
+        endpoint = base + "/items/batch/geometry"
+        assert client.put(endpoint, json=revision, headers=author).status_code == 404
+        assert client.put(endpoint, json=revision, headers=reviewer).status_code == 200
+        assert client.put(endpoint, json=revision, headers=reviewer).status_code == 409
+
+        for version, decision in ((3, "remove"), (4, "uncertain"), (5, "include")):
+            response = client.post(base + "/reviews/batch", headers=reviewer, json={
+                "items": [{"item_id": item_id, "version": version, "assignment_version": version}],
+                "decision": decision,
+                **({"reason": "incomplete_capture"} if decision == "remove" else {}),
+            })
+            assert response.status_code == 200
+            item = service.repository.get_item("masks", item_id)
+            assert item.geometry.equals(revised)
+            assert item.review_state == ("pending" if decision == "uncertain" else "reviewed")
+            outcomes = service.repository.list_outcomes("masks", item_id=item_id)
+            assert [outcome.final_decision for outcome in outcomes] == ([] if decision == "uncertain" else [decision])
+
+        versions = service.repository.list_versions("masks", item_id=item_id)
+        assert {entry.version: entry.decision for entry in versions} == {
+            1: "include", 2: "include", 3: "include", 4: "remove", 5: "include", 6: "include",
+        }
+        assert next(entry for entry in versions if entry.version == 1).geometry.equals(original)
+        direct_review = {
+            "items": [{"item_id": direct_id, "version": 1, "assignment_version": 1}],
+            "decision": "remove", "reason": "duplicate",
+        }
+        assert client.post(base + "/reviews/batch", json=direct_review, headers=reviewer).status_code == 404
+        assert client.post(base + "/reviews/batch", json=direct_review, headers=author).status_code == 200
+        assert service.repository.get_item("masks", direct_id).decision == "remove"
+
 
 def test_pilot_reloads_account_grants_and_revocations(tmp_path: Path) -> None:
     """Recheck the private identity map and pool membership without restarting."""
