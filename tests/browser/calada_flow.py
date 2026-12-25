@@ -1462,16 +1462,26 @@ def exercise_portable_calada(browser: webdriver.Chrome) -> None:
     by_id('edit').click()
     margin = by_id('geometry-pilot-pixels')
     margin.send_keys(Keys.CONTROL, 'a')
-    margin.send_keys('0', Keys.TAB)
-    browser.find_element(By.CSS_SELECTOR, '#reshape-tools [data-shape="rectangle"]').click()
-    wait.until(lambda _: by_id('shape-preview').text == 'Rectangle')
+    margin.send_keys('2', Keys.TAB)
+    rectangle = wait.until(
+        lambda _: browser.find_element(By.CSS_SELECTOR, '#reshape-tools [data-shape="rectangle"]')
+    )
+    rectangle.click()
+    wait.until(lambda _: by_id('shape-preview').text == 'Rectangle + 2 px'
+               and by_id('geometry-pilot').is_enabled())
+    by_id('geometry-pilot').click()
+    assert rectangle.get_attribute('aria-pressed') == 'true'
     assert by_id('accept').is_enabled() and by_id('accept-geometry').is_displayed()
     by_id('accept-geometry').click()
     wait.until(lambda _: by_id('counter').get_property('textContent') == '2 pendents de 4 captures'
                and by_id('current-id').get_property('textContent').startswith('contribution-')
                and by_id('edit').get_attribute('aria-pressed') == 'true'
+               and by_id('shape-preview').text == 'Rectangle + 2 px'
                and by_id('accept').is_enabled())
     assert by_id('geometry-action').is_displayed()
+    assert by_id('geometry-pilot').get_attribute('aria-pressed') == 'true'
+    assert rectangle.get_attribute('aria-pressed') == 'true'
+    assert margin.get_property('value') == '2'
     assert by_id('remove').is_enabled() and by_id('doubt').is_enabled()
     if by_id('geometry-handles').get_attribute('aria-pressed') != 'true':
         by_id('geometry-handles').click()
@@ -1484,7 +1494,7 @@ def exercise_portable_calada(browser: webdriver.Chrome) -> None:
     wait.until(lambda _: by_id('counter').get_property('textContent') == '1 pendent de 4 captures'
                and not browser.find_elements(By.CSS_SELECTOR, '.geometry-handle-center'))
     assert not by_id('geometry-action').is_displayed()
-    print('OK: Motivada permet editar captures consecutives i tanca l’edició quan no queda feina pròpia')
+    print('OK: Motivada manté el panell, l’autoforma i el marge entre captures')
 
 
 if __name__ == '__main__':

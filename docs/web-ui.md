@@ -154,7 +154,9 @@ la ronda:
   assignada. Les captures que encara no et corresponen es poden consultar.
   Els dubtes es mantenen a la cua pròpia i les decisions anteriors es conserven.
   **Proposa nova** afig una captura pendent; **Desa i accepta** confirma
-  alhora el contorn editat i la decisió de la captura assignada.
+  alhora el contorn editat i la decisió de la captura assignada. En avançar,
+  el panell d’edició es manté obert i el pilot automàtic conserva l’autoforma
+  triada i el marge.
 
 El mode local sense ronda continua disponible. L’estratègia, les cues i
 les decisions es guarden al `review.gpkg` i viatgen amb el paquet Salabret.

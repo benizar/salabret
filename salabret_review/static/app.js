@@ -1713,27 +1713,37 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
     selectItem(targetPosition, {moveMap: true});
   }
 
-  async function applySubmittedQueue(document, activeId) {
-    await loadWorkflowSummary();
-    allItems = sharedPool() ? await loadPoolCaptures(document.features) : document.features || [];
+  async function applySubmittedQueue(document, activeId, {advanceEdit = false} = {}) {
+    try {
+      await loadWorkflowSummary();
+      allItems = sharedPool() ? await loadPoolCaptures(document.features) : document.features || [];
+    } catch (error) {
+      if (sharedPool() && mode === "edit") stopGeometryEdit();
+      throw error;
+    }
     allItems.forEach(normalizeLegacyAutomaticGrade);
     await deriveMissingGrades(allItems);
     populateModelFilter();
     selectedItemIds.clear();
     const next = sharedPool() && allItems.find(item => isPoolWork(item) && matchesFilters(item));
+    const continueEditing = advanceEdit && Boolean(next && itemId(next) !== activeId);
+    if (sharedPool() && mode === "edit" && !continueEditing) {
+      if (actions.isActive(ui["remove-action"])) actions.close(false);
+      stopGeometryEdit();
+    }
     applyFilters({
       preferredItemId: next ? itemId(next) : sharedPool() ? activeId : null,
       fallbackPosition: position, moveMap: true,
     });
+    if (continueEditing && actions.isActive(ui["remove-action"])) openGeometryPanel(ui.edit);
     if (!sharedPool() && itemId(current()) === activeId && items.length > 1) move(1);
-    return Boolean(next && itemId(current()) === itemId(next) && itemId(next) !== activeId);
+    return continueEditing;
   }
 
   async function mutate(action, payload = {}, targets = selectedItems()) {
     if (!targets.length) return;
     if (managedReview()) {
       const activeId = itemId(current());
-      const editing = sharedPool() && mode === "edit";
       const document = await request(
         workspaceApi(
           `/collections/${encodeURIComponent(collectionId())}/reviews/batch`,
@@ -1754,12 +1764,7 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
           }),
         },
       );
-      if (editing) {
-        if (actions.isActive(ui["remove-action"])) actions.close(false);
-        stopGeometryEdit();
-      }
-      const advanced = await applySubmittedQueue(document, activeId);
-      if (editing && advanced) startGeometryEdit();
+      await applySubmittedQueue(document, activeId, {advanceEdit: mode === "edit"});
       return;
     }
     const activeId = itemId(current());
@@ -2219,7 +2224,6 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
   }
 
   function openGeometryPanel(trigger) {
-    loadPresets(() => request(workspaceApi("/geometry-shapes?automatic_only=true"))).then(updateButtons);
     actions.open(ui["geometry-action"], trigger, {
       onClose: explicit => { if (explicit && !busy) cancelGeometry(); },
       onEscape: () => busy || cancelDrawing(),
@@ -2400,6 +2404,9 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
   const loadPresets = geometryPresets(
     ui["reshape-tools"], (id, label) => chooseGeometryShape(id, label, {preset: true}),
   );
+  const refreshPresets = () => loadPresets(
+    () => request(workspaceApi("/geometry-shapes?automatic_only=true")),
+  ).then(updateButtons);
   ui["reshape-tools"].querySelectorAll("[data-hull]").forEach(button => {
     button.addEventListener("click", () => chooseGeometryShape(button.dataset.hull, button.getAttribute("aria-label")));
   });
@@ -2531,6 +2538,7 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
     geometryInput = preferredTransformation;
     beginSelectedEdit();
     openGeometryPanel(ui.edit);
+    refreshPresets();
     updateButtons();
   }
 
@@ -2600,10 +2608,7 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
       }
       const activeId = itemId(current());
       if (sharedPool()) {
-        stopGeometryEdit();
-        const advanced = await applySubmittedQueue(document, activeId);
-        const continueEditing = advance && advanced;
-        if (continueEditing) startGeometryEdit();
+        const continueEditing = await applySubmittedQueue(document, activeId, {advanceEdit: advance});
         setMessage(continueEditing
           ? "Contorn desat i captura acceptada. Ara edites la captura següent."
           : "Contorn desat i captura acceptada.");
@@ -2661,6 +2666,7 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
     const center = map.getCenter();
     openGeometryPanel(ui.draw);
     if (!fresh) return;
+    refreshPresets();
     map.invalidateSize({pan: false});
     map.panTo(center, {animate: false});
     const draft = L.polygon(rectangleInView(L, map), draftStyle).addTo(map);
