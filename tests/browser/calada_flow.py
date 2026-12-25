@@ -1453,7 +1453,9 @@ def exercise_portable_calada(browser: webdriver.Chrome) -> None:
     wait.until(lambda _: by_id('draw').is_enabled())
     by_id('draw').click()
     by_id('save-geometry').click()
-    wait.until(lambda _: by_id('counter').text == '3 pendents de 4 captures')
+    wait.until(lambda _: by_id('counter').get_property('textContent') == '3 pendents de 4 captures'
+               and by_id('work-tab').is_enabled())
+    by_id('work-tab').click()
     by_id('goto-input').clear()
     by_id('goto-input').send_keys('lot-seguent', Keys.ENTER)
     wait.until(lambda _: by_id('current-id').text == 'lot-seguent' and by_id('edit').is_enabled())
@@ -1465,7 +1467,7 @@ def exercise_portable_calada(browser: webdriver.Chrome) -> None:
     wait.until(lambda _: by_id('shape-preview').text == 'Rectangle')
     assert by_id('accept').is_enabled() and by_id('accept-geometry').is_displayed()
     by_id('accept-geometry').click()
-    wait.until(lambda _: by_id('counter').text == '2 pendents de 4 captures'
+    wait.until(lambda _: by_id('counter').get_property('textContent') == '2 pendents de 4 captures'
                and not browser.find_elements(By.CSS_SELECTOR, '.geometry-handle-center'))
     assert not by_id('geometry-action').is_displayed()
     print('OK: Motivada reserva automàticament, admet captures noves i confirma autoformes en una acció')
