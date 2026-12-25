@@ -908,7 +908,10 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
       if (draft.pausedEdit || managedReview()) {
         resetSelection();
         startGeometryEdit();
-        startCaptureDraft({reference: allItems.find(item => itemId(item) === draft.reference), resume: draft.pausedEdit});
+        startCaptureDraft({
+          reference: allItems.find(item => itemId(item) === draft.reference) ?? null,
+          resume: draft.pausedEdit,
+        });
       } else {
         ui.draw.click();
       }
@@ -2697,12 +2700,15 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
     return editingLayers[0]?.toGeoJSON(false).geometry ?? current()?.geometry;
   }
 
-  function startCaptureDraft({geometry, reference = current(), tool = "create_rectangle", resume} = {}) {
+  function startCaptureDraft({
+    geometry, reference = selectedParcel ? null : current(), tool = "create_rectangle", resume,
+  } = {}) {
     const center = map.getCenter();
     if (mode === "edit") {
       pausedEdit = resume ?? {
         itemId: itemId(current()),
         selected: [...selectedItemIds],
+        parcel: selectedParcel,
         versions: editingLayers.map(({feature}) => [itemId(feature), metadata(feature)._review_version]),
         history: geometryHistory.slice(),
         input: geometryInput,
@@ -2742,10 +2748,12 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
     pausedEdit = null;
     mode = "edit";
     geometryInput = saved.input;
+    selectedParcel = saved.parcel ?? null;
+    if (selectedParcel) parcelHighlight.clearLayers().addData(selectedParcel).addTo(map);
     selectedItemIds = new Set(items.map(itemId).filter(id => saved.selected.includes(id)));
     const index = items.findIndex(item => itemId(item) === saved.itemId);
     if (index >= 0) position = index;
-    if (current()) selectedItemIds.add(itemId(current()));
+    if (current() && !selectedParcel) selectedItemIds.add(itemId(current()));
     beginSelectedEdit();
     const sameTargets = saved.versions.length === editingLayers.length && editingLayers.every(
       ({feature}, index) => saved.versions[index][0] === itemId(feature)
