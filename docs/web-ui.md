@@ -156,11 +156,6 @@ la ronda:
   La revisió reserva captures automàticament en entrar i en acabar la feina
   assignada. Les captures que encara no et corresponen es poden consultar.
   Els dubtes es mantenen a la cua pròpia i les decisions anteriors es conserven.
-  Dins d’**Edita**, **Crea nova** comença amb un rectangle editable;
-  `Ctrl+C` i `Ctrl+V` copien el contorn seleccionat en una captura nova.
-  **Dibuixa a mà** permet traçar-la al mapa i **Retalla** permet conservar
-  una peça del contorn provisional. **Accepta** desa la captura nova ja
-  validada i recupera l’edició i els canvis provisionals de la captura anterior.
   En avançar a la següent captura assignada, el panell i el pilot automàtic
   conserven l’autoforma triada i el marge.
 
@@ -175,6 +170,24 @@ Pots tornar a una captura que has revisat per corregir-ne el contorn o la
 decisió. En les rondes d’equip, el canvi del teu vot es reavalua segons les
 regles de la ronda, i els contorns alternatius es desen com a propostes fins
 que es resolguen. Les revisions conserven les decisions prèvies a l’historial.
+
+**Crea nova** comença amb un rectangle editable. **Dibuixa a mà** permet
+traçar-la al mapa i **Retalla** conserva una peça del contorn provisional.
+**Accepta** desa la captura nova ja validada i recupera l’edició anterior.
+
+**Duplica** copia el contorn actiu, inclosos els ajustos provisionals. Fes
+clic al mapa per situar el centre de la còpia. Amb `Ctrl+C` i `Ctrl+V` pots
+enganxar-la tantes vegades com calga, movent el cursor entre còpies. Cada
+còpia queda desada com a pendent de qui l’ha creada. L’original i les còpies
+formen una selecció múltiple: una sola decisió s’aplica al grup. Si fas clic
+en una de les captures, pots continuar editant-la sola i les altres pendents
+passen al final de la cua. Els ajustos provisionals de les pendents es
+conserven en aquesta pestanya. Les decisions prèvies es mantenen fins que
+les rectifiques.
+
+La màscara pren el color de la decisió del peix: verd per a l’acceptació,
+blau per a l’edició o creació acceptada, roig per al descart i violeta per
+al dubte. La selecció manté el contorn cian.
 
 El servidor actualitza automàticament `review_items` i `review_history` i
 intenta consolidar el WAL. **Sincronitza ara** força aquesta operació;

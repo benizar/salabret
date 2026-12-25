@@ -1544,13 +1544,11 @@ def exercise_portable_calada(browser: webdriver.Chrome) -> None:
     by_id('cancel-geometry').click()
     assert provisional_contour() == edited_contour
 
-    by_id('geometry-title').send_keys(Keys.CONTROL, 'c')
-    by_id('geometry-title').send_keys(Keys.CONTROL, 'v')
+    by_id('trim-capture').click()
     draft = lambda: browser.find_element(By.CSS_SELECTOR, '#map path.review-draft')
     assert provisional_contour() == edited_contour
     by_id('fit-current').click()
     browser.find_element(By.CSS_SELECTOR, '#map .leaflet-control-zoom-out').click()
-    by_id('split-geometry').click()
     x, top, bottom = browser.execute_script("""
         const map = arguments[0].getBoundingClientRect();
         const draft = arguments[1].getBoundingClientRect();
@@ -1661,6 +1659,52 @@ def exercise_portable_calada(browser: webdriver.Chrome) -> None:
         assert json.load(response)['properties']['_review_version'] == 5
     browser.execute_script("localStorage.removeItem('salabret.review.skip-draft-navigation')")
     print('OK: A estall permet corregir decisions pròpies i avisa abans de descartar esborranys')
+
+    go_to_capture('lot-seguent')
+    by_id('actions-tab').click()
+    by_id('fit-current').click()
+    browser.find_element(By.CSS_SELECTOR, '#map .leaflet-control-zoom-out').click()
+    nudge_reviewed_capture()
+    original_draft = provisional_contour()
+    by_id('duplicate-capture').click()
+    ActionChains(browser).move_to_element_with_offset(by_id('map'), 125, -64).click().perform()
+    wait.until(lambda _: by_id('geometry-title').text == 'Ajusta 2 captures' and by_id('accept').is_enabled())
+    assert provisional_contour() == original_draft
+    by_id('geometry-title').send_keys(Keys.CONTROL, 'c')
+    for total, x, y in ((3, -120, 55), (4, 125, 64)):
+        ActionChains(browser).move_to_element_with_offset(by_id('map'), x, y).perform()
+        by_id('geometry-title').send_keys(Keys.CONTROL, 'v')
+        wait.until(lambda _: by_id('geometry-title').text == f'Ajusta {total} captures'
+                   and by_id('accept').is_enabled())
+        assert browser.execute_script("""
+            const map = arguments[0].getBoundingClientRect();
+            return [...document.querySelectorAll('#map path.review-mask-selected')].some(path => {
+              const rect = path.getBoundingClientRect();
+              return Math.abs((rect.left + rect.right - map.left - map.right)/2 - arguments[1]) < 3
+                && Math.abs((rect.top + rect.bottom - map.top - map.bottom)/2 - arguments[2]) < 3;
+            });
+        """, by_id('map'), x, y)
+    with urlopen(f'{project_url}/api/workspaces/{workspace}/collections/masks/items') as response:
+        copies = json.load(response)['features'][-3:]
+    assert all(feature['properties']['_review_state'] == 'pending' for feature in copies)
+    assert all(feature['properties']['created_from_review_item_id'] == 'lot-seguent' for feature in copies)
+    browser.find_element(By.CSS_SELECTOR, '#map path.review-mask-active').click()
+    wait.until(lambda _: by_id('geometry-title').text == 'Ajusta la captura')
+    assert provisional_contour() == original_draft
+    assert not by_id('draft-navigation').is_displayed()
+    by_id('undo-geometry').click()
+    for x, y in ((125, -64), (-120, 55), (125, 64)):
+        ActionChains(browser).move_to_element_with_offset(by_id('map'), x, y).perform()
+        ActionChains(browser).key_down(Keys.CONTROL).click().key_up(Keys.CONTROL).perform()
+    wait.until(lambda _: by_id('geometry-title').text == 'Ajusta 4 captures')
+    by_id('accept').click()
+    wait.until(lambda _: by_id('counter').get_property('textContent') == '1 pendent de 9 captures'
+               and by_id('accept').is_enabled())
+    with urlopen(f'{project_url}/api/workspaces/{workspace}/collections/masks/items') as response:
+        saved = json.load(response)['features'][-3:]
+    assert all(feature['properties']['_review_state'] == 'reviewed' for feature in saved)
+    assert len(browser.find_elements(By.CSS_SELECTOR, '#map path.review-mask[fill="#0072b2"]')) >= 3
+    print('OK: Duplica i Ctrl+V centren còpies pendents, conserven el contorn i accepten el grup')
 
 
 if __name__ == '__main__':

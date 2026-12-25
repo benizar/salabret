@@ -22,7 +22,7 @@ from .storage.base import (
     _now,
 )
 from .storage.distributed import distributed_geometry
-from .storage.pool import directly_accepted_captures
+from .storage.pool import authored_captures
 from .storage.queues import ReviewQueues
 
 
@@ -62,7 +62,7 @@ class GeoPackageReviewRepository(ReviewQueues):
         category: str | None, note: str | None, timestamp: str,
         edit: dict[str, Any] | None = None,
     ) -> None:
-        """Correct a capture accepted by its author outside any review round."""
+        """Decide or correct an author's own capture outside a review round."""
         item_id = str(submission["item_id"])
         current = connection.execute(
             "SELECT * FROM gr_items WHERE collection_id = ? AND item_id = ?", (collection_id, item_id),
@@ -86,7 +86,7 @@ class GeoPackageReviewRepository(ReviewQueues):
             audit = edit["audit"]
         self._update_item(
             connection, collection_id, item_id, expected_version=current["version"],
-            action="review_revised",
+            action="review_revised" if current["review_state"] == "reviewed" else "review_submitted",
             changes={"decision": "include" if uncertain else decision,
                      "review_state": "pending" if uncertain else "reviewed",
                      "removal_reason": reason if decision == "remove" else None,
@@ -183,7 +183,7 @@ class GeoPackageReviewRepository(ReviewQueues):
                 (collection_id, reviewer_id),
             ).fetchone() is None:
                 raise ReviewRepositoryError("La persona no forma part de la revisió A estall.")
-            own_contributions = directly_accepted_captures(connection, collection_id, reviewer_id)
+            own_contributions = authored_captures(connection, collection_id, reviewer_id)
             for submission in submissions:
                 item_id = str(submission["item_id"])
                 direct_edit = (geometry_edits or {}).get(item_id)
@@ -194,7 +194,7 @@ class GeoPackageReviewRepository(ReviewQueues):
                         timestamp=timestamp, edit=direct_edit,
                     )
                     continue
-                if geometry_edits and not distributed:
+                if direct_edit and "geometry_wkb" in direct_edit and not distributed:
                     raise ValueError("En una ronda independent, cal presentar la proposta geomètrica i votar per separat.")
                 expected_assignment_version = int(
                     submission.get("assignment_version", 0)
@@ -543,7 +543,7 @@ class GeoPackageReviewRepository(ReviewQueues):
             ).fetchone()
             if reviewer is None:
                 raise ItemNotFoundError(f"Reviewer not found: {reviewer_id}")
-            own_contributions = directly_accepted_captures(connection, collection_id, reviewer_id)
+            own_contributions = authored_captures(connection, collection_id, reviewer_id)
             for submission in submissions:
                 item_id = str(submission["item_id"])
                 if item_id in own_contributions:
@@ -553,7 +553,7 @@ class GeoPackageReviewRepository(ReviewQueues):
                         timestamp=timestamp, edit=(geometry_edits or {}).get(item_id),
                     )
                     continue
-                if geometry_edits:
+                if "geometry_wkb" in (geometry_edits or {}).get(item_id, {}):
                     raise ValueError("En una ronda creuada, cal presentar la proposta geomètrica i votar per separat.")
                 expected_assignment_version = int(
                     submission.get("assignment_version", 0)

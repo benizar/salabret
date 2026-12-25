@@ -20,7 +20,7 @@ from shapely.geometry import Polygon, box, mapping, shape
 
 from salabret_review import create_app
 from salabret_review.review_workflow import (
-    ALL_REVIEW_POLICY, DISTRIBUTED_REVIEW_POLICY, MANAGED_REVIEW_POLICY,
+    ALL_REVIEW_POLICY, DISTRIBUTED_REVIEW_POLICY, GENEROUS_REVIEW_POLICY, MANAGED_REVIEW_POLICY,
 )
 
 
@@ -72,6 +72,77 @@ def test_authoring_a_new_capture_does_not_change_the_review_roster(
     assert revision.status_code == 200
     assert service.repository.get_item("masks", item_id).version == 2
     assert service.repository.list_assignments("masks") == assignments
+
+
+@pytest.mark.parametrize("policy", [
+    "single", DISTRIBUTED_REVIEW_POLICY, ALL_REVIEW_POLICY, MANAGED_REVIEW_POLICY, GENEROUS_REVIEW_POLICY,
+])
+def test_duplicate_pending_captures_and_decide_group(client: TestClient, policy: str) -> None:
+    """Copies retain lineage, stay with their author and take one atomic decision."""
+    from salabret_review import ImportItem, ReviewService
+
+    service = ReviewService(client.app.state.repository)
+    service.create_collection("Captures", collection_id="masks", working_crs="EPSG:4326")
+    service.import_items("masks", [
+        ImportItem(f"mask-{i}", box(i, 41, i + 0.001, 41.001),
+                   properties={"source_fid": i, "source_chip_refs": ["sample:chip"]})
+        for i in range(3)
+    ], source_crs="EPSG:4326")
+    reviewers = [service.create_reviewer(name, enroll=False).reviewer_id for name in ("Ada", "Biel", "Carla")]
+    managed = policy != "single"
+    if managed:
+        service.configure_review_workflow(
+            "masks", reviewers, policy=policy, batch_size=3 if policy == GENEROUS_REVIEW_POLICY else None,
+        )
+    if policy == GENEROUS_REVIEW_POLICY:
+        service.claim_review_batch("masks", reviewers[0])
+    headers = {"X-Reviewer-ID": reviewers[0]}
+    base = "/api/collections/masks"
+    endpoint = base + "/items/duplicate"
+    payload = {"item_id": "mask-0", "version": 1, "geometry": mapping(box(-1, 41, -0.999, 41.001))}
+    assert client.post(endpoint, headers=headers, json={**payload, "version": 2}).status_code == 409
+    copies = []
+    for x in (-1, -2):
+        response = client.post(endpoint, headers=headers, json={
+            **payload, "geometry": mapping(box(x, 41, x + 0.001, 41.001)),
+        })
+        assert response.status_code == 201
+        props = response.json()["properties"]
+        assert props["_review_state"] == "pending" and props["_review_manually_created"]
+        assert props["source_fid"] == 0 and props["source_chip_refs"] == ["sample:chip"]
+        assert props["created_from_review_item_id"] == "mask-0"
+        assert props["created_from_review_item_version"] == 1
+        copies.append(response.json()["id"])
+    queue = base + ("/review-queue" if managed else "/items")
+    assert [f["id"] for f in client.get(queue, headers=headers).json()["features"]][-2:] == copies
+    if policy == GENEROUS_REVIEW_POLICY:
+        assert service.repository.review_pool("masks")[2] == 0
+    items = [{"item_id": name, "version": 1, "assignment_version": 1} for name in ["mask-0", *copies]]
+    if managed:
+        peer = {"X-Reviewer-ID": reviewers[1]}
+        assert client.post(base + "/reviews/batch", headers=peer, json={
+            "items": items[1:], "decision": "include",
+        }).status_code in {404, 409}
+    action = base + ("/reviews/batch" if managed else "/items/batch/accept")
+    stale = [*items[:-1], {**items[-1], "version": 2}]
+    assert client.post(action, headers=headers, json={"items": stale, "decision": "include"}).status_code == 409
+    assert all(item.version == 1 for item in service.repository.list_items("masks"))
+    if policy in (ALL_REVIEW_POLICY, MANAGED_REVIEW_POLICY):
+        edited = {**items[1], "geometry": mapping(box(-1, 41, -0.998, 41.001))}
+        body = {"items": [items[0], edited, items[2]], "accept": True, "crs": "EPSG:4326"}
+        geometry_url = base + "/items/batch/geometry"
+        assert client.put(geometry_url, headers=headers, json={
+            **body, "items": [edited, {**items[0], "geometry": edited["geometry"]}],
+        }).status_code == 422
+        assert client.put(geometry_url, headers=headers, json=body).status_code == 200
+        assert service.repository.get_item("masks", "mask-0").review_state == "pending"
+    else:
+        assert client.post(action, headers=headers, json={"items": items, "decision": "include"}).status_code == 200
+    for name in copies:
+        item = service.repository.get_item("masks", name)
+        assert item.review_state == "reviewed" and item.version == 2
+    if not managed:
+        assert len(service.repository.latest_undo_target("masks")) == 3
 
 
 def test_legacy_roi_evidence_uses_recorded_context_bounds(tmp_path: Path) -> None:
@@ -1248,8 +1319,9 @@ def test_remove_manual_create_export_and_static_ui(client: TestClient) -> None:
     assert 'const selectionColor = "#00C5FF"' in status
     assert 'accepted: "#23724a"' in status
     assert 'removed: "#A7352A"' in status
-    assert "const color = selected ? selectionColor : grade" in script.text
-    assert "fillOpacity: selected ? 0" in script.text
+    assert "const color = selected ? selectionColor : decision" in script.text
+    assert "fillColor: decision ?? maskFill" in script.text
+    assert 'id="duplicate-capture"' in index.text
     assert 'createPane("reviewStatus")' in layers
     assert "reviewStatusLayer" in script.text
     assert "reviewDisplayGroup" in script.text

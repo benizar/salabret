@@ -958,6 +958,35 @@ class ReviewService:
             ),
         )
 
+    def duplicate_capture(
+        self, collection_id: str, source_id: str, version: int, geometry: BaseGeometry,
+        *, geometry_crs: str, reviewer_id: str | None, operator: str | None = None,
+    ) -> dict[str, Any]:
+        """Keep a positioned copy and its lineage as an undecided manual capture."""
+        collection = self.repository.get_collection(collection_id)
+        if collection.purpose == "proposal_triage":
+            raise ValueError("Manual geometries are disabled for proposal triage")
+        if collection.review_policy != "single" and not reviewer_id:
+            raise ValueError("Cal un perfil de revisió.")
+        source = self.repository.get_item(collection_id, source_id)
+        normalized = _transform_geometry(geometry, geometry_crs, collection.working_crs)
+        lineage = {
+            key: value for key, value in source.properties.items()
+            if key in {"source_sample_ids", "sample_id", "source_chip_refs", "source_seed_id",
+                       "source_seed_ids", "source_fid", "source_fids", "roi_retry"}
+        }
+        lineage.update(created_from_review_item_id=source_id, created_from_review_item_version=version)
+        created = self.repository.insert_duplicate(collection_id, source_id, version, {
+            "item_id": f"manual-{uuid.uuid4()}",
+            "geometry_wkb": to_wkb(normalized),
+            "properties": {**lineage, "area_m2": _area_m2(normalized, collection.working_crs)},
+            "payload": geometry_audit_payload(("clone",), operator),
+        }, reviewer_id)
+        feature = self.feature_collection(collection_id, [created])["features"][0]
+        if reviewer_id:
+            feature["properties"].update(_review_can_revise=True, _review_assignment_version=1)
+        return feature
+
     def create_manual(
         self,
         collection_id: str,

@@ -22,26 +22,41 @@ _UNCLAIMED = """
         WHERE p.collection_id = i.collection_id AND p.proposal_id = i.source_id
           AND p.materialized_item_id = i.item_id AND p.kind = 'new' AND p.state = 'accepted'
       )
+      AND NOT EXISTS (
+        SELECT 1 FROM gr_audit_events AS creator
+        WHERE creator.collection_id = i.collection_id AND creator.item_id = i.item_id
+          AND creator.version = 1 AND creator.action = 'manual_created'
+          AND creator.actor_reviewer_id IS NOT NULL
+      )
 """
 
 
-def directly_accepted_captures(
+def authored_captures(
     connection: sqlite3.Connection, collection_id: str, reviewer_id: str,
 ) -> set[str]:
-    """Find captures accepted on creation by this reviewer, with no later assignment."""
+    """Find unassigned contributions and pending copies owned by their creator."""
     return {row[0] for row in connection.execute(
         """
-        SELECT p.materialized_item_id
-        FROM gr_geometry_proposals AS p
-        JOIN gr_items AS i ON i.collection_id = p.collection_id AND i.item_id = p.materialized_item_id
-        WHERE p.collection_id = ? AND p.reviewer_id = ? AND p.kind = 'new'
-          AND p.state = 'accepted' AND i.source_id = p.proposal_id
+        SELECT i.item_id FROM gr_items AS i
+        WHERE i.collection_id = ? AND (
+            EXISTS (
+                SELECT 1 FROM gr_geometry_proposals AS p
+                WHERE p.collection_id = i.collection_id AND p.materialized_item_id = i.item_id
+                  AND p.reviewer_id = ? AND p.kind = 'new'
+                  AND p.state = 'accepted' AND i.source_id = p.proposal_id
+            ) OR EXISTS (
+                SELECT 1 FROM gr_audit_events AS creator
+                WHERE creator.collection_id = i.collection_id AND creator.item_id = i.item_id
+                  AND creator.version = 1 AND creator.action = 'manual_created'
+                  AND creator.actor_reviewer_id = ?
+            )
+          )
           AND NOT EXISTS (
               SELECT 1 FROM gr_review_assignments AS a
               WHERE a.collection_id = i.collection_id AND a.item_id = i.item_id
           )
         """,
-        (collection_id, reviewer_id),
+        (collection_id, reviewer_id, reviewer_id),
     )}
 
 
