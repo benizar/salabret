@@ -62,7 +62,7 @@ class GeometryStore(ItemStore):
                 new_capture = kind == "new" and (shared_pool or accept)
                 if accept and (kind != "new" or policy["review_policy"] not in QUEUE_REVIEW_POLICIES):
                     raise ReviewRepositoryError("L’acceptació directa només està disponible per a captures noves.")
-                if new_capture and not reviewer["pool_member" if shared_pool else "assigned_member"]:
+                if kind == "new" and not reviewer["pool_member" if shared_pool else "assigned_member"]:
                     raise ReviewRepositoryError("Només les persones participants poden afegir captures.")
                 if distributed and not new_capture and kind != "edit":
                     raise ReviewRepositoryError("La revisió repartida treballa amb captures existents.")

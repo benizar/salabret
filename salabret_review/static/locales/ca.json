@@ -11,7 +11,7 @@
     "projects": ["Campanyes", [
       ["Campanya (projecte)", "Indica el nom i la descripció. La campanya agrupa eixides amb les mateixes fonts."],
       ["Fonts de la campanya", "Carrega les llavors (punts de cerca) i el mosaic VRT de l’àmbit preparat amb Pantena. El context és opcional: pot informar sobre l’entorn o agrupar llavors per parcel·la. Metadades mostra el CRS, la procedència i el volum."],
-      ["Persones i traçabilitat", "En obrir una sessió, l’operador és Furtiu (anònim). Al botó «Persones» pots triar l’operador i editar la llista de la campanya. Al Quadern de pesca pots consultar qui ha fet cada operació, filtrar per sessió i verificar els vectors i les finestres."],
+      ["Persones i traçabilitat", "En crear una campanya en equip, indica qui fa de Patró. Des de «Persones» pot gestionar els Pescadors i vincular els comptes del pilot. En una campanya individual pots usar un àlies o treballar com a Furtiu (anònim). El Quadern de pesca permet consultar les operacions per sessió i verificar els vectors i les finestres."],
       ["Biblioteca i trasllat", "«Obri campanya…» tria una carpeta de la biblioteca. «Importa paquet…» restaura un .salabret en una carpeta nova. Per endur-te una campanya desada, usa «Crea un paquet…» i consulta l’espai necessari."]
     ]],
     "segment": ["Eixides", [

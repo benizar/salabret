@@ -133,6 +133,7 @@ class WebConfig:
     startup_drafts: tuple[DraftPreset, ...] = ()
     reference_maps: tuple[ReferenceMap, ...] = ()
     minimum_accepted_masks: int = 1
+    review_pilots: Mapping[str, Path] = field(default_factory=dict)
 
 
 def _mapping(value: object, name: str) -> Mapping[str, Any]:
@@ -205,6 +206,17 @@ def load_web_config(path: Path) -> WebConfig:
     if transfer_max_bytes < 1:
         raise ValueError("Web project_transfer_max_bytes must be positive")
     base = config_path.parent
+    projects_root = _resolved(base, storage.get("projects_root"), "projects_root")
+    pilots = _mapping(review.get("pilots", {}), "review.pilots")
+    review_pilots = {}
+    for slug, filename in pilots.items():
+        validate_project_slug(slug)
+        access = _resolved(base, filename, "review.pilots")
+        if access.is_relative_to(projects_root):
+            raise ValueError("Els comptes de Tailscale s’han de guardar fora de les campanyes.")
+        if access in review_pilots.values():
+            raise ValueError("Cada pilot necessita el seu propi fitxer d’accés.")
+        review_pilots[slug] = access
     raw_input_roots = storage.get("input_roots", [])
     if not isinstance(raw_input_roots, list):
         raise ValueError("Web storage input_roots must be a list")
@@ -258,8 +270,9 @@ def load_web_config(path: Path) -> WebConfig:
         reference_maps[entry.url, entry.layer] = entry
     return WebConfig(
         host=host,
+        review_pilots=review_pilots,
         port=port,
-        projects_root=_resolved(base, storage.get("projects_root"), "projects_root"),
+        projects_root=projects_root,
         review_roots=tuple(
             _resolved(base, value, "review_roots entry") for value in roots
         ),

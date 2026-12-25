@@ -159,6 +159,13 @@ with webdriver.Chrome(options=options) as browser:
     get('open-people').click()
     wait.until(lambda _: len(members()) == 2 and not get('people-form').get_property('inert'))
     assert get('team-add').is_enabled()
+    get('assign-roles').click()
+    roles = lambda: get('crew-roles').find_elements(By.CSS_SELECTOR, '.crew-role')
+    assert [r.get_attribute('value') for r in roles()] == ['patron', 'fisher']
+    Select(roles()[1]).select_by_value('patron')
+    get('team-save').click()
+    wait.until(lambda _: 'Perfils desats' in get('team-message').text)
+    assert get('session-summary').text == 'Patró: Bernat' and not get('session-form').is_displayed()
     close_people()
     get('view-imagery-resource').click(); assert 'PANTENA.json' in get('resource-detail-dialog').text
     get('close-resource-detail').click()
@@ -167,8 +174,16 @@ with webdriver.Chrome(options=options) as browser:
     assert get('browse-imagery').is_enabled() and get('request-delete').is_enabled()
     get('new-project').click(); assert not field('name').get_attribute('value') and not field('source_path').get_attribute('value')
     field('name').send_keys('Esborrany temporal')
+    get('use-crew').click()
+    names = lambda: get('new-crew-roles').find_elements(By.CSS_SELECTOR, '.crew-name')
+    names()[0].send_keys('Beni')
+    get('new-crew-roles').find_element(By.XPATH, './button').click()
+    names()[1].send_keys('Lluís')
     for id in ('plan-view-link','segment-open-review','segment-open-analysis','flow-export'):
         assert get(id).get_attribute('aria-disabled') == 'true'; get(id).click()
         assert '/projects' in browser.current_url
     browser.refresh(); wait.until(lambda _: field('name').get_attribute('value') == 'Esborrany temporal')
+    assert [entry.get_attribute('value') for entry in names()] == ['Beni', 'Lluís']
+    assert get('use-crew').is_selected() and names()[1].is_displayed()
+    print('OK: rols de campanya, canvi de Patró i recuperació del nou equip')
     print('OK: projecte sense plans, fonts editables, comprovació sense execució, bloqueig, clon i guia responsive')

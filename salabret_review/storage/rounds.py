@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 import sqlite3
 from typing import Any, Sequence
+
+from ..crew import Member
 from ..models import Collection, ReviewAssignment, ReviewOutcome, Reviewer
 from ..review_workflow import (
     ALL_REVIEW_POLICY,
@@ -24,6 +26,63 @@ from .pool import PoolStore
 
 class RoundStore(PoolStore):
     """Reviewer enrolment, round configuration, assignments and outcomes."""
+
+    def active_participant_name(self, collection_id: str, reviewer_id: str) -> str | None:
+        """Check pool membership or a non-cancelled assignment for this collection."""
+        with self._connection() as connection:
+            row = connection.execute(
+                """
+                SELECT r.display_name FROM gr_reviewers r CROSS JOIN gr_collections c
+                WHERE c.collection_id = ? AND r.reviewer_id = ? AND r.active = 1
+                  AND CASE WHEN c.review_policy = ? THEN EXISTS (
+                      SELECT 1 FROM gr_review_pool_members m
+                      WHERE m.collection_id = c.collection_id AND m.reviewer_id = r.reviewer_id
+                  ) ELSE EXISTS (
+                      SELECT 1 FROM gr_review_assignments a
+                      WHERE a.collection_id = c.collection_id AND a.reviewer_id = r.reviewer_id
+                        AND a.state != 'cancelled'
+                  ) END
+                """, (collection_id, reviewer_id, GENEROUS_REVIEW_POLICY),
+            ).fetchone()
+        return row["display_name"] if row is not None else None
+
+    def register_members(self, members: Sequence[Member], *, pool: str | None = None) -> None:
+        """Register profiles by stable ID; enrol only in an explicitly published shared pool."""
+        timestamp = _now()
+        try:
+            with self._connection(write=True) as connection:
+                for person in members:
+                    if not person.active:
+                        continue
+                    current = connection.execute(
+                        "SELECT display_name, active FROM gr_reviewers WHERE reviewer_id = ?",
+                        (person.reviewer_id,),
+                    ).fetchone()
+                    if current and not current["active"]:
+                        continue
+                    if current is None:
+                        connection.execute(
+                            "INSERT INTO gr_reviewers (reviewer_id, display_name, active, created_at) "
+                            "VALUES (?, ?, 1, ?)", (person.reviewer_id, person.name, timestamp),
+                        )
+                    elif current["display_name"] != person.name:
+                        connection.execute(
+                            "UPDATE gr_reviewers SET display_name = ? WHERE reviewer_id = ?",
+                            (person.name, person.reviewer_id),
+                        )
+                    if pool is None:
+                        continue
+                    added = connection.execute(
+                        "INSERT OR IGNORE INTO gr_review_pool_members VALUES (?, ?)", (pool, person.reviewer_id),
+                    )
+                    if added.rowcount or current is None or current["display_name"] != person.name:
+                        connection.execute(
+                            "INSERT INTO gr_audit_events (collection_id, action, payload_json, created_at) "
+                            "VALUES (?, 'review_member_registered', ?, ?)",
+                            (pool, json.dumps(person.document()), timestamp),
+                        )
+        except sqlite3.IntegrityError as error:
+            raise ReviewRepositoryError("Hi ha un altre perfil de revisió amb el mateix nom.") from error
 
     def create_reviewer(
         self,

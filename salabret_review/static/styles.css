@@ -80,6 +80,7 @@ select { min-width: 250px; padding: 8px 34px 8px 10px; border: 1px solid var(--l
 }
 #reviewer-menu:disabled { opacity: .5; cursor: not-allowed; }
 .suite-header > #reviewer-menu { margin-inline-start: auto; }
+#review-identity {font-size:.84rem;font-weight:600;white-space:nowrap;max-width:16rem;overflow:hidden;text-overflow:ellipsis;}
 .compact-icon-button { width: 36px; min-width: 36px; min-height: 36px; padding: 0; border: 1px solid var(--line); background: white; color: var(--ink); cursor: pointer; font-size: 19px; font-weight: 800; line-height: 1; }
 .compact-icon-button.danger { color: var(--removed); }
 .compact-icon-button:disabled { opacity: .35; cursor: not-allowed; }

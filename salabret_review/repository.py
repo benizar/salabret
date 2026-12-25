@@ -9,10 +9,9 @@ from threading import RLock
 from typing import Any, Sequence
 from .models import ReviewItem
 from .review_workflow import (
-    ASSIGNED_REVIEW_POLICIES,
-    GENEROUS_REVIEW_POLICY,
     INDEPENDENT_REVIEW_POLICIES,
     MANAGED_REVIEW_POLICY,
+    ReviewStrategy,
 )
 
 from .storage.base import (
@@ -169,8 +168,9 @@ class GeoPackageReviewRepository(ReviewQueues):
                 raise ValueError("This collection does not use independent review")
             if geometry_edits and decision != "include":
                 raise ValueError("Cal acceptar la captura per confirmar-ne el contorn.")
-            distributed = policy in ASSIGNED_REVIEW_POLICIES
-            shared_pool = policy == GENEROUS_REVIEW_POLICY
+            strategy = ReviewStrategy(policy)
+            distributed = strategy.individual_decision
+            shared_pool = strategy.shared_pool
             deferred = distributed and decision == "uncertain"
             reviewer = connection.execute(
                 "SELECT 1 FROM gr_reviewers WHERE reviewer_id = ? AND active = 1",
@@ -216,7 +216,7 @@ class GeoPackageReviewRepository(ReviewQueues):
                 if actual_version != expected_assignment_version:
                     raise VersionConflictError(expected_assignment_version, actual_version)
                 revising = assignment["state"] == "submitted"
-                if assignment["state"] != "assigned" and not revising:
+                if not strategy.rights(state=assignment["state"], revisable=revising).decide:
                     raise ReviewRepositoryError(
                         f"Review assignment is not open: {item_id}"
                     )
@@ -577,11 +577,14 @@ class GeoPackageReviewRepository(ReviewQueues):
                         actual_assignment_version,
                     )
                 revising = assignment["state"] == "submitted"
-                if assignment["state"] != "assigned" and not revising:
+                rights = ReviewStrategy(MANAGED_REVIEW_POLICY).rights(
+                    state=assignment["state"], role=assignment["role"], revisable=revising,
+                )
+                if not rights.decide:
                     raise ReviewRepositoryError(
                         f"Review assignment is not open: {item_id}"
                     )
-                if assignment["role"] == "adjudicator" and decision == "uncertain":
+                if not rights.doubt and decision == "uncertain":
                     raise ValueError("Adjudication requires include or remove")
                 current = connection.execute(
                     """

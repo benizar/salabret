@@ -12,6 +12,7 @@
     if (!state?.export) { el('status').textContent = state?.reasons?.export || 'No s’ha pogut obrir l’exportació.'; return; }
     const key = state.project, managed = !key.startsWith('external:');
     el('export-actor').value = window.SalabretSession.actor;
+    el('export-actor').readOnly = Boolean(window.SalabretSession.current?.member);
     window.SalabretFlow.people(key).then(({names}) => el('export-team').replaceChildren(...names.map(name => new Option(name,name)))).catch(() => {});
     const base = `/api/workspaces/${enc(state.workspace_id)}/collections`;
     const collections = await json(base);

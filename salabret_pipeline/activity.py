@@ -93,23 +93,33 @@ class ProjectActivity:
         finally:
             db.close()
 
-    def start(self, action: str = 'open') -> dict[str, Any]:
-        """Start a new anonymous session, even when another person previously worked here."""
+    def start(
+        self, action: str = 'open', *, actor: str = ANONYMOUS, member_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Start a fresh local session with the operator specified for this visit."""
+        actor = actor_name(actor)
         sid, token, at = uuid4().hex, secrets.token_hex(32), _now()
         with self._db(write=True) as db:
-            db.execute('INSERT INTO project_sessions VALUES (?,?,?,?,NULL,?)',(sid,ANONYMOUS,at,at,_key(token)))
-            db.execute('INSERT INTO phase_events(at,session_id,actor,phase,action) VALUES (?,?,?,?,?)',
-                       (at,sid,ANONYMOUS,'project',action))
-        return {'id':sid,'actor':ANONYMOUS,'token':token}
+            db.execute('INSERT INTO project_sessions VALUES (?,?,?,?,NULL,?)',(sid,actor,at,at,_key(token)))
+            db.execute('INSERT INTO phase_events(at,session_id,actor,phase,action,ref) VALUES (?,?,?,?,?,?)',
+                       (at,sid,actor,'project',action,member_id))
+        return {'id':sid,'actor':actor,'token':token}
 
-    def current(self, token: str | None) -> dict[str, str] | None:
+    def current(self, token: str | None, *, member_id: str | None = None) -> dict[str, str] | None:
         """Resolve a write token on this project only. Never return tokens in history."""
         if token is None: return None
         key = _key(token)
         if self.path.is_file():
             with self._db() as db:
                 row = db.execute('SELECT id,actor FROM project_sessions WHERE token_hash=? AND ended_at IS NULL',(key,)).fetchone()
-                if row: return dict(row)
+                if row:
+                    if member_id is not None:
+                        opening = db.execute(
+                            'SELECT ref FROM phase_events WHERE session_id=? ORDER BY seq LIMIT 1', (row['id'],),
+                        ).fetchone()
+                        if not opening or opening['ref'] != member_id:
+                            raise FileExistsError('Ha canviat el perfil local. Torna a obrir la campanya.')
+                    return dict(row)
         raise FileExistsError('La sessió ha acabat o pertany a un altre projecte.')
 
     def change(self, token: str, actor: str | None) -> dict[str, str]:

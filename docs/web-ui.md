@@ -53,8 +53,9 @@ valorar respecte de la data del resultat:
 veure una instal·lació en una imatge posterior no confirma que ja existira en
 l’ortofoto de l’eixida.
 
-La icona de persona obri el selector de revisor i permet afegir un nom amb suggeriments
-de l’equip i dels operadors coneguts. Des de Revisió pots tornar a **Eixides**: si has
+En una revisió local sense rols, la icona de persona permet triar un nom amb suggeriments
+de l’equip i dels operadors coneguts. Amb rols, la sessió indica el perfil actiu:
+el **Patró** en local, o la persona autenticada en el pilot. En local pots tornar a **Eixides**: si has
 obert un GeoPackage independent, es mostra la fitxa registrada en mode de consulta.
 Per seleccionar diverses màscares, mantín **Ctrl** (o **⌘** al Mac) i fes clic en
 cadascuna. Per seleccionar-ne una zona, mantín **Maj** i arrossega. També pots activar
@@ -139,9 +140,11 @@ mentre la versió de la captura no haja canviat. **Desa i accepta** confirma els
 captura manual nova. En una ronda independent, **Desa la proposta** manté
 separats la proposta geomètrica i el vot.
 
-A **Campanyes → Pla de revisió**, tria una eixida amb resultats i registra
-les persones. A **Estratègia de revisió**, tria les participants i inicia
-la ronda:
+A **Campanyes → Pla de revisió**, tria una eixida amb resultats. Si has definit
+rols, **Estratègia de revisió** mostra els perfils actius de **Persones** amb
+el seu rol. Tria qui participarà i inicia la ronda. El **Patró** pot participar
+i consultar totes les captures en local; només pot votar en les que li corresponen.
+Si no participa, pot seguir la ronda en mode de consulta.
 
 - **Individual repartida**: lots equilibrats en l’ordre espacial de les
   captures. Cada captura s’assigna a una persona, que pot resoldre els seus
@@ -400,10 +403,26 @@ es conserva el contorn més complet i es registra el fragment com a evidència.
 `pipeline.consolidation.chip_seams`: `enabled`, `minimum_overlap_iou` (0,8),
 `minimum_visible_iou` (0,75) i `edge_margin_px` (6 píxels per defecte).
 
-El botó **Persones** permet triar el nom de l’operador (per defecte, **Furtiu**,
-operador anònim) i editar
-la llista de la campanya, fins i tot si les fonts ja són de lectura. La sessió es manté
-entre les fases d’una pestanya; cada acció conserva l’autoria registrada. El bloc
+En crear una **Campanya**, activa **Defineix el Patró i els Pescadors** per
+identificar la persona que la crea com a **Patró**. Les altres persones són
+**Pescadors**. També pots activar els rols des de **Persones** en una campanya
+existent. Sense rols pots continuar treballant amb un àlies o com a **Furtiu**
+(operador anònim). La sessió es manté entre les fases d’una pestanya.
+
+En local, **Persones** permet al Patró afegir perfils, canviar noms, passar el
+comandament i desactivar participants, fins i tot amb les fonts bloquejades.
+Cal un únic Patró actiu. Els canvis conserven qui va crear la campanya i les
+autories anteriors. Acaba de desar o cancel·la l’edició abans de canviar el Patró.
+**Clona sense calades** copia els rols actius en una campanya independent:
+el Patró actual n'és el creador i els perfils reben identificadors nous. Per a
+traslladar la mateixa campanya amb els seus identificadors, exporta el paquet.
+
+Si hi ha un [pilot privat configurat](revisio-collaborativa.md), **Persones**
+mostra l’enllaç a la còpia compartida i el camp **Compte de Tailscale**.
+Un perfil sense compte no té accés remot. En remot, tant el Patró com els
+Pescadors tenen accés exclusivament a **Revisió**.
+
+El bloc
 **Quadern de pesca** obri **Historial** i **Empremtes** al panell d’**Accions**:
 consulta l’activitat a demanda i verifica les empremtes d’un pla.
 **Persones**, **Ajuda** i **Quant a** comparteixen el panell **Accions** amb els

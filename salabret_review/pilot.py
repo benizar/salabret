@@ -2,17 +2,14 @@
 
 from __future__ import annotations
 
-import logging
 import re
 from pathlib import Path
-from threading import Lock
 from typing import Any
 from urllib.parse import urlsplit
 
-import yaml
-
 from .app import create_app
-from .review_workflow import GENEROUS_REVIEW_POLICY
+from .identity import PilotAccounts, PublishedAccounts, read_access
+from .review_workflow import ReviewStrategy
 from .workspace import EVIDENCE_LAYERS
 
 
@@ -26,23 +23,6 @@ _COLLECTION_WRITES = {
     ("POST", "geometry-preview/batch"),
     ("PUT", "items/batch/geometry"),
 }
-_LOGGER = logging.getLogger(__name__)
-
-
-def _reviewer_accounts(config: object) -> dict[str, str]:
-    if not isinstance(config, dict) or not isinstance(config.get("reviewers"), dict):
-        raise ValueError("El fitxer d’accés ha d’incloure un mapa de revisors.")
-    reviewers = config["reviewers"]
-    if any(
-        not isinstance(login, str) or not login.strip()
-        or not isinstance(reviewer, str) or not reviewer.strip()
-        for login, reviewer in reviewers.items()
-    ):
-        raise ValueError("Vincula cada compte Tailscale amb un identificador de revisor.")
-    accounts = {login.strip().casefold(): reviewer for login, reviewer in reviewers.items()}
-    if len(accounts) != len(reviewers) or len(set(accounts.values())) != len(accounts):
-        raise ValueError("Cada compte necessita un perfil de revisor diferent.")
-    return accounts
 
 
 def _approved_wms(entry: object) -> dict[str, Any]:
@@ -62,14 +42,12 @@ def _approved_wms(entry: object) -> dict[str, Any]:
 
 
 def create_pilot_app(workspace: Path, access: Path) -> Any:
-    """Expose one shared pool; trust identity only from the private proxy."""
+    """Expose one managed round; trust identity only from the private proxy."""
     from fastapi.responses import JSONResponse
     from starlette.concurrency import run_in_threadpool
     from starlette.requests import Request
 
-    config = yaml.safe_load(access.read_text(encoding="utf-8"))
-    if not isinstance(config, dict):
-        raise ValueError("El fitxer d’accés ha de ser un mapa YAML.")
+    config = read_access(access)
     origin = str(config.get("origin", ""))
     url = urlsplit(origin)
     if url.scheme != "https" or not url.hostname or url.username or url.path or url.query or url.fragment:
@@ -77,7 +55,7 @@ def create_pilot_app(workspace: Path, access: Path) -> Any:
     collection_id = config.get("collection")
     if not isinstance(collection_id, str) or not re.fullmatch(r"[a-zA-Z0-9_-]+", collection_id):
         raise ValueError("Indica quina col·lecció es comparteix.")
-    accounts = _reviewer_accounts(config)
+    directory = PublishedAccounts.parse(config)
     references = config.get("reference_maps", [])
     if not isinstance(references, list):
         raise ValueError("Els WMS de referència s’han de declarar com una llista.")
@@ -88,58 +66,36 @@ def create_pilot_app(workspace: Path, access: Path) -> Any:
     app = create_app(workspace)
     repo = app.state.repository
     collection = repo.get_collection(collection_id)
-    if collection.review_policy != GENEROUS_REVIEW_POLICY:
-        raise ValueError("Configura la revisió A estall abans de publicar el pilot.")
-    _, members, _ = repo.review_pool(collection_id)
-    active = {person.reviewer_id: person.display_name for person in repo.list_reviewers()}
-    if set(accounts.values()) - (members & active.keys()):
-        raise ValueError("Els perfils publicats han de ser participants actius de la revisió A estall.")
+    strategy = ReviewStrategy(collection.review_policy)
+    if not strategy.managed or collection.purpose != "mask_output":
+        raise ValueError("Configura una ronda de revisió abans de publicar el pilot.")
+    if not directory.crew and any(
+        repo.active_participant_name(collection_id, reviewer) is None for reviewer in directory.logins.values()
+    ):
+        raise ValueError("Els perfils publicats han de ser participants actius de la ronda.")
+    accounts = PilotAccounts(access, repo, config)
     label = str(config.get("label") or collection.name)
     workspace_id = app.state.catalog.list_workspaces()[0].workspace_id
     prefix = f"/api/workspaces/{workspace_id}"
     collection_prefix = f"/collections/{collection_id}/"
-    access_lock = Lock()
-    file_revision: tuple[int, ...] | None = None
-
-    def active_identity(login: str) -> tuple[str, str] | None:
-        nonlocal accounts, file_revision
-        with access_lock:
-            try:
-                status = access.stat()
-            except OSError:
-                return None
-            revision = (status.st_dev, status.st_ino, status.st_mtime_ns, status.st_ctime_ns, status.st_size)
-            if revision != file_revision:
-                try:
-                    updated = yaml.safe_load(access.read_text(encoding="utf-8"))
-                    changed = _reviewer_accounts(updated)
-                    if updated.get("origin") != origin or updated.get("collection") != collection_id:
-                        raise ValueError("Han canviat l’origen o la col·lecció publicats.")
-                except (OSError, ValueError, yaml.YAMLError):
-                    _LOGGER.warning("El pilot ha tancat l’accés: revisa el fitxer d’identitats.")
-                    changed = {}
-                accounts = changed
-                file_revision = revision
-            reviewer = accounts.get(login)
-        if reviewer is None:
-            return None
-        name = repo.active_pool_reviewer_name(collection_id, reviewer)
-        return (reviewer, name) if name is not None else None
 
     def private_json(content: Any, status_code: int = 200) -> JSONResponse:
         return JSONResponse(content, status_code=status_code, headers={"Cache-Control": "no-store"})
 
     @app.middleware("http")
     async def review_access(request: Request, call_next: Any) -> Any:
-        login = request.headers.get("Tailscale-User-Login", "").strip().casefold()
-        identity = await run_in_threadpool(active_identity, login) if login else None
+        logins = request.headers.getlist("Tailscale-User-Login")
+        identity = await run_in_threadpool(accounts.authenticate, logins[0]) if len(logins) == 1 else None
         if identity is None:
             return private_json({"detail": "Cal un compte Tailscale autoritzat."}, status_code=401)
-        reviewer, reviewer_name = identity
+        request.state.authenticated_member = identity
+        reviewer = identity.reviewer_id
+        if request.headers.get("X-Salabret-Member", reviewer) != reviewer:
+            return private_json({"detail": "Ha canviat el perfil. Torna a obrir la revisió."}, status_code=409)
         path = request.scope["path"]
         method = request.method
         read = method in {"GET", "HEAD"}
-        if not read and request.headers.get("Origin") != origin:
+        if not read and request.headers.getlist("Origin") != [origin]:
             return private_json({"detail": "Origen de la petició no autoritzat."}, status_code=403)
         if read and (path == "/" or path.startswith("/static/")):
             return await call_next(request)
@@ -148,14 +104,15 @@ def create_pilot_app(workspace: Path, access: Path) -> Any:
                 "workspace_id": workspace_id,
                 "label": label,
                 "pilot_reviewer_id": reviewer,
+                "member": identity.profile(local=False),
             }])
         endpoint = path.removeprefix(prefix) if path.startswith(prefix + "/") else ""
         if read and endpoint == "/reviewers":
-            return private_json([{"reviewer_id": reviewer, "display_name": reviewer_name}])
+            return private_json([{"reviewer_id": reviewer, "display_name": identity.name}])
         if read and endpoint == "/collections":
             return private_json([{
                 "collection_id": collection_id, "name": collection.name, "purpose": "mask_output",
-                "review_policy": GENEROUS_REVIEW_POLICY,
+                "review_policy": strategy.policy,
                 "wms": wms, "reference_maps": reference_maps,
             }])
         if read and endpoint == collection_prefix + "workflow":
@@ -170,11 +127,10 @@ def create_pilot_app(workspace: Path, access: Path) -> Any:
             or method == "POST" and endpoint == "/save-status"
             or within_collection and (read and action in _COLLECTION_READS or (method, action) in _COLLECTION_WRITES)
         )
+        if not strategy.shared_pool and action == "review-queue/claim":
+            permitted = False
         if not permitted or (action == "geometry-proposals" and request.query_params.getlist("mine") not in ([], ["true"])):
             return private_json({"detail": "Aquesta ruta no forma part del pilot de Revisió."}, status_code=404)
-        request.scope["headers"] = [
-            (key, value) for key, value in request.scope["headers"] if key.lower() != b"x-reviewer-id"
-        ] + [(b"x-reviewer-id", reviewer.encode("ascii"))]
         response = await call_next(request)
         response.headers["Cache-Control"] = "no-store"
         return response

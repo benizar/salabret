@@ -10,6 +10,7 @@ import {modelControls} from './panels/model-controls.js';
 import {vectorSourceSummary} from './panels/vector-source.mjs';
 import {projectLibrary} from './panels/project-library.mjs';
 import {campaignReview} from './panels/campaign-review.js';
+import {crewEditor} from '/static/crew-editor.js';
 import {loadMessages} from '/static/i18n.mjs';
 
 const messages = await loadMessages(new URL('./locales/',import.meta.url));
@@ -99,6 +100,18 @@ const messages = await loadMessages(new URL('./locales/',import.meta.url));
     cancelJob:async id => {await request(`/api/control/jobs/${id}/cancel`, {method:'POST'}); await refreshData({preserveForm:true});},
   });
   const showReviewPlan = projectPage ? campaignReview(request) : () => {};
+  const crewToggle = byId('use-crew'), crewPanel = byId('new-crew-roles');
+  const crew = crewEditor(crewPanel, markDirty);
+  function resetCrew(members) {
+    crewToggle.checked = Boolean(members);
+    crewPanel.hidden = !crewToggle.checked;
+    crew.load({members});
+  }
+  crewToggle.onchange = () => {
+    crewPanel.hidden = !crewToggle.checked;
+    if (crewToggle.checked) crewPanel.querySelector('input')?.focus();
+    markDirty();
+  };
   let peopleTicket = 0;
   function refreshPeople() {
     const slug = selectedSlug || '', ticket = ++peopleTicket;
@@ -490,6 +503,7 @@ const messages = await loadMessages(new URL('./locales/',import.meta.url));
     clearLayerOptions("context");
     setContextFieldOptions([], { preserve: false });
     ui.form.reset();
+    resetCrew();
     fieldValue('draft_plan_name', `Eixida ${nextPlanId().split('-')[1]}`);
     fieldValue("slug", project.slug);
     ui.form.elements.slug.disabled = true;
@@ -666,6 +680,7 @@ const messages = await loadMessages(new URL('./locales/',import.meta.url));
     clearLayerOptions("context");
     setContextFieldOptions([], { preserve: false });
     ui.form.reset();
+    resetCrew();
     for (const [input, initial] of initialHiddenFields) input.value = initial;
     regionPicker.setRaster(null);
     regionPicker.set(null, '');
@@ -819,6 +834,7 @@ const messages = await loadMessages(new URL('./locales/',import.meta.url));
       [!legacyAuxiliary && ['disabled','local','extent_local'].includes(payload.context_source_type), 'Substitueix o lleva la font de context anterior.', 'browse-context'],
     ]) if (!valid) { byId(id).focus(); throw new Error(message); }
     payload.context_enabled = payload.context_source_type === 'local';
+    if (!selectedSlug && crewToggle.checked) payload.members = crew.value();
     if (projectContainer()) payload.base_sha256 = loadedHash;
     return payload;
   }
@@ -994,11 +1010,12 @@ const messages = await loadMessages(new URL('./locales/',import.meta.url));
     const readOnly = projectPage ? Boolean(owner?.data_locked) : !freshPlan && segmentLogic.isReadOnlyExecution(project?.execution);
     ui.editor.classList.toggle("read-only", readOnly);
     ui.form.setAttribute("aria-readonly", String(readOnly));
+    byId('new-crew').hidden = !projectPage || editorMode !== 'create';
     ui.actions.hidden = projectPage;
     ui.actions.classList.toggle('locked', readOnly || Boolean(active));
     ui.form.querySelectorAll("input, select, textarea, button").forEach((control) => {
       if (control.closest('#execution-panel') || control.id === "request-delete" || control.hasAttribute('data-view-control')) return;
-      control.disabled = !!control.closest('[data-screen][hidden]') || Boolean(active) || readOnly;
+      control.disabled = !!control.closest('[data-screen][hidden], #new-crew[hidden], #new-crew-roles[hidden]') || Boolean(active) || readOnly;
     });
     Object.keys(resourceControls).forEach(updateResourceControl);
     runControls.refresh(readOnly, catalog.devices?.cuda_available);
@@ -1099,7 +1116,7 @@ const messages = await loadMessages(new URL('./locales/',import.meta.url));
       if (key) models[key] = el.type === 'checkbox' ? el.checked : el.value;
     }
     try { sessionStorage.setItem(draftKey(), JSON.stringify({values, models, inputMetadata, legacyAuxiliary, starterSlug,
-      hash:loadedHash})); } catch {}
+      members:crewToggle.checked ? crew.draft() : null, hash:loadedHash})); } catch {}
   }
   function restoreDraft() {
     let d;
@@ -1108,6 +1125,7 @@ const messages = await loadMessages(new URL('./locales/',import.meta.url));
     resetPreflight();
     for (const target of Object.keys(inspectionTokens)) inspectionTokens[target]++;
     Object.entries(d.values).forEach(([key,value]) => fieldValue(key,value));
+    if (!selectedSlug) resetCrew(d.members);
     if (d.values.region_enabled && !Object.hasOwn(d.values,'region_extent')) {
       fieldValue('region_extent',formatExtent({crs:d.values.region_crs, bbox:['west','south','east','north'].map(k => d.values[`region_${k}`] ?? '')}));
     }
@@ -1164,6 +1182,7 @@ const messages = await loadMessages(new URL('./locales/',import.meta.url));
     byId('backup-context').textContent = `Còpia de la versió desada de «${projectContainer().name}», amb tots els seus plans.`;
     backupForm.reset(); backupChoices.reset(); backupForm.querySelector('.backup-location').textContent = '';
     backupForm.elements.actor.value = sessions.actor;
+    backupForm.elements.actor.readOnly = Boolean(sessions.current?.member);
     byId('package-dialog').showModal(); refreshPeople(); backupChoices.estimate();
   };
   backupForm.onsubmit = async e => {
@@ -1536,6 +1555,7 @@ const messages = await loadMessages(new URL('./locales/',import.meta.url));
     if (ui.execute.disabled) return;
     byId('launch-form').reset();
     byId('launch-actor').value = sessions.actor;
+    byId('launch-actor').readOnly = Boolean(sessions.current?.member);
     refreshPeople();
     byId('launch-actor').setCustomValidity('');
     byId('launch-dialog').showModal();

@@ -79,6 +79,7 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
   let workspaceGroups = [];
   let activeWorkspace = null;
   let pilotReviewerId = "";
+  let member = null;
   let collections = [];
   let reviewers = [];
   let activeReviewer = null;
@@ -226,6 +227,8 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
   const canAuthorCapture = () => !managedReview() || reviewMembers.some(
     person => person.reviewer_id === activeReviewer?.reviewer_id,
   );
+  const observingRound = () => member?.permissions.manage && managedReview() && !canAuthorCapture();
+  const personalQueue = () => managedReview() && !sharedPool() && !observingRound();
   const strategyPicker = reviewStrategyPicker((policy, reviewerIds, batchSize) => {
     if (busy || !collectionId() || !confirmReviewerChange()) return;
     return guarded(async () => {
@@ -233,6 +236,7 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
         method: "POST",
         body: JSON.stringify({policy, reviewer_ids: reviewerIds, batch_size: batchSize}),
       });
+      if (member) await loadReviewers();
       await loadWorkflowSummary();
       await loadItems();
     }, "Repartint les captures…");
@@ -285,15 +289,9 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
   const canChangeSelection = () => mode !== "create" && !busy
     && !cut.drawing && !transformHandles.dragging;
   const additiveSelection = (event) => multiSelectMode || event.ctrlKey || event.metaKey;
-  const actionableAssignment = (feature) => (
-    !managedReview()
-    || metadata(feature)._review_assignment_state === "assigned"
-    || metadata(feature)._review_can_revise === true
-  );
-  const directlyAcceptedCapture = feature =>
-    metadata(feature)._review_can_revise === true && !metadata(feature)._review_assignment_id;
-  const canAcceptContours = () => !managedReview() || distributedReview()
-    || (selectionSize() > 0 && selectedItems().every(directlyAcceptedCapture));
+  const actionableAssignment = feature => !managedReview() || metadata(feature)._review_rights?.decide === true;
+  const canAcceptContours = () => !managedReview()
+    || (selectionSize() > 0 && selectedItems().every(feature => metadata(feature)._review_rights?.publish_contour));
   const isPending = (feature) => managedReview()
     ? metadata(feature)._review_assignment_state === "assigned"
     : metadata(feature)._review_state === "pending";
@@ -354,7 +352,7 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
 
   function matchesReviewFilter(properties, status) {
     if (status === "all") return true;
-    if (!managedReview() || sharedPool()
+    if (!personalQueue()
         || (properties._review_can_revise && !properties._review_assignment_id)) {
       return humanReviewStatus(properties) === status;
     }
@@ -393,7 +391,7 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
   }
 
   function filteredItems() {
-    if (managedReview() && !sharedPool()) return allItems.filter(item => matchesFilters(item));
+    if (personalQueue()) return allItems.filter(item => matchesFilters(item));
     const filter = ui["status-filter"];
     const selected = filter.value;
     const counts = {all: 0};
@@ -683,7 +681,8 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
       headers: {
         "Content-Type": "application/json",
         ...sessionHeaders,
-        ...(activeReviewer
+        ...(member ? {"X-Salabret-Member": member.reviewer_id} : {}),
+        ...(activeReviewer && !member
           ? { "X-Reviewer-ID": activeReviewer.reviewer_id }
           : {}),
         ...(options.headers || {}),
@@ -698,7 +697,7 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
 
   function configureStatusFilter() {
     const previous = ui["status-filter"].value;
-    const options = managedReview() && !sharedPool()
+    const options = personalQueue()
       ? [
         ["pending", "Per revisar"],
         ["accepted", "Acceptades per mi"],
@@ -706,7 +705,7 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
         ["doubt", "Marcades com a dubte"],
         ["edited", "Amb edició proposada"],
         ["manual", "Màscares noves proposades"],
-        ["all", "Tota la meua revisió"],
+        ["all", member?.permissions.manage ? "Totes les captures" : "Tota la meua revisió"],
       ]
       : [
         ["all", "Totes"], ["pending", "Pendents"],
@@ -727,7 +726,7 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
   }
 
   function populateReviewers(preferredReviewerId = null) {
-    const selectedId = pilotReviewerId || preferredReviewerId
+    const selectedId = member?.reviewer_id || preferredReviewerId
       || activeReviewer?.reviewer_id
       || reviewerStore().getItem(reviewerStorageKey())
       || "";
@@ -746,7 +745,7 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
     activeReviewer = reviewers.find(
       (reviewer) => reviewer.reviewer_id === ui.reviewer.value,
     ) || null;
-    ui["reviewer-menu"].hidden = Boolean(pilotReviewerId);
+    ui["reviewer-menu"].hidden = Boolean(member);
     ui["reviewer-remove"].disabled = !activeReviewer;
   }
 
@@ -907,8 +906,17 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
   }
 
   function geometryDraftKey() {
-    return `salabret:draft:${workspaceId()}:${collectionId()}:${activeReviewer?.reviewer_id || ""}`;
+    return `salabret:draft:${workspaceId()}:${collectionId()}:${member?.reviewer_id || activeReviewer?.reviewer_id || ""}`;
   }
+
+  window.addEventListener("salabret:before-patron-change", event => {
+    if (busy || activeWrites || hasProvisionalChanges()) event.preventDefault();
+  });
+  window.addEventListener("salabret:people-changed", () => {
+    const currentMember = window.SalabretSession.current?.member;
+    if (currentMember?.reviewer_id !== member?.reviewer_id) location.reload();
+    else if (currentMember) member = currentMember;
+  });
 
   function cacheGeometryDraft() {
     if (!editingLayers.length) return false;
@@ -1422,7 +1430,7 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
     ui["current-id"].textContent = properties._review_item_id;
     ui["current-id"].title = properties._review_item_id;
     const humanLabel = humanReviewLabel(properties);
-    const readOnly = sharedPool() && !actionableAssignment(item);
+    const readOnly = !actionableAssignment(item);
     ui.state.textContent = `${humanLabel.charAt(0).toUpperCase()}${humanLabel.slice(1)}${readOnly ? " · només consulta" : ""}`;
     ui.state.className = `state${
       reviewStatus === "removed"
@@ -1489,7 +1497,7 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
       else actions.close(false);
     }
     ui.doubt.disabled = assignmentDisabled || (managedReview() && selectedItems().some(
-      (selected) => metadata(selected)._review_assignment_role === "adjudicator",
+      selected => !metadata(selected)._review_rights?.doubt,
     ));
     ui.undo.disabled = !undoTarget.length || busy || mode === "create" || transformHandles.dragging;
     ui.undo.title = editing ? "Desfés l’últim canvi desat" : "Desfés l’últim canvi desat (Ctrl+Z)";
@@ -1500,9 +1508,7 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
       proposalTriage
       || !geometryReady
       || !map.pm
-      || (managedReview() && !activeReviewer)
-      || (!authoring && (!item || selectedCount === 0
-        || (distributedReview() && selectedItems().some(selected => !actionableAssignment(selected)))))
+      || (managedReview() && !authoring)
       || mode === "create"
     ));
     ui.draw.hidden = managedReview();
@@ -1622,6 +1628,13 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
     updateSaveStatus();
   }
 
+  async function withProjectContext(queue) {
+    if (!member?.permissions.manage || !personalQueue()) return queue;
+    const own = new Map(queue.map(feature => [itemId(feature), feature]));
+    const context = await request(workspaceApi(`/collections/${encodeURIComponent(collectionId())}/items`));
+    return context.features.map(feature => own.get(itemId(feature)) ?? feature);
+  }
+
   async function loadItems(
     preferredItemId = null,
     { fitRoi = preferredItemId === null, resetHistory = preferredItemId === null, moveMap = false } = {},
@@ -1633,7 +1646,7 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
     overviewOriginals = originalsRequest = null;
     updateButtons();
     setMessage();
-    if (managedReview() && !sharedPool() && !activeReviewer) {
+    if (personalQueue() && !activeReviewer) {
       allItems = [];
       items = [];
       position = 0;
@@ -1645,9 +1658,10 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
       return;
     }
     const path = `/collections/${encodeURIComponent(loadingCollectionId)}`;
-    allItems = sharedPool() && activeReviewer
+    allItems = observingRound() ? (await request(workspaceApi(`${path}/items`))).features || []
+      : sharedPool() && activeReviewer
       ? await loadPoolCaptures()
-      : (await request(workspaceApi(`${path}/${managedReview() && activeReviewer ? "review-queue" : "items"}`))).features || [];
+      : await withProjectContext((await request(workspaceApi(`${path}/${personalQueue() ? "review-queue" : "items"}`))).features || []);
     allItems.forEach(normalizeLegacyAutomaticGrade);
     await Promise.all([deriveMissingGrades(allItems), refreshUndoTarget()]);
     populateModelFilter();
@@ -1664,6 +1678,7 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
     rebuildCollectionLayer();
     loadOverviewOriginals();
     await render({ fitRoi, moveMap });
+    if (observingRound()) setMessage("Vista del Patró. No participes en aquesta ronda de revisió.");
     loadedCollectionId = loadingCollectionId;
     updateButtons();
   }
@@ -1787,7 +1802,7 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
   async function applySubmittedQueue(document, activeId, {advanceEdit = false} = {}) {
     try {
       await loadWorkflowSummary();
-      allItems = sharedPool() ? await loadPoolCaptures(document.features) : document.features || [];
+      allItems = sharedPool() ? await loadPoolCaptures(document.features) : await withProjectContext(document.features || []);
     } catch (error) {
       if (sharedPool() && mode === "edit") stopGeometryEdit();
       throw error;
@@ -3235,11 +3250,19 @@ import {ALL_REVIEW, GENEROUS_REVIEW, assignedReview, reviewStrategyPicker} from 
     if (unified) {
       const state = await window.reviewFlowReady;
       if (!state?.review) { setMessage('No es pot obrir aquesta revisió. Torna a Eixides.'); return; }
+      member = window.SalabretSession.current?.member;
       workspaceGroups = [{key:state.project, label:state.project_name, workspaces:[{workspace_id:state.workspace_id}]}];
       ui['workbench-navigation'].hidden = false;
     } else {
       const standaloneWorkspaces = await request("/api/workspaces");
       pilotReviewerId = standaloneWorkspaces[0]?.pilot_reviewer_id || "";
+      member = standaloneWorkspaces[0]?.member;
+      if (member) {
+        const label = document.getElementById('review-identity');
+        label.textContent = `${member.role_label} · ${member.name}`;
+        label.title = `${label.textContent} · Accés de revisió`;
+        label.hidden = false;
+      }
       workspaceGroups = standaloneWorkspaces.map((workspace) => ({
         key: workspace.workspace_id,
         label: workspace.label,

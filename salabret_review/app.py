@@ -160,11 +160,12 @@ def _create_application(
         )
 
     def request_reviewer_id(request: Request) -> str:
-        reviewer_id = request.headers.get("X-Reviewer-ID", "").strip()
+        member = getattr(request.state, "authenticated_member", None)
+        reviewer_id = member.reviewer_id if member else request.headers.get("X-Reviewer-ID", "").strip()
         if not reviewer_id:
             raise ValueError("Selecciona un revisor per carregar les tasques assignades.")
         if request.method != 'GET' and hasattr(request.state, 'session_actor'):
-            request.state.activity_actor = current_handle().repository.get_reviewer(reviewer_id).display_name
+            request.state.activity_actor = member.name if member else current_handle().repository.get_reviewer(reviewer_id).display_name
         return reviewer_id
 
     class RepositoryProxy:
@@ -382,24 +383,38 @@ def _create_application(
         return _collection_json(repository.get_collection(collection_id))
 
     @app.get("/api/collections/{collection_id}/workflow")
-    def workflow_summary(collection_id: str) -> dict[str, Any]:
-        return repository.workflow_summary(collection_id)
+    def workflow_summary(collection_id: str, request: Request) -> dict[str, Any]:
+        summary = repository.workflow_summary(collection_id)
+        crew = getattr(request.state, "campaign_crew", None)
+        if crew:
+            profiles = [
+                {"reviewer_id": person.reviewer_id, "display_name": person.name, "role_label": person.role.label}
+                for person in crew.members if person.active
+            ]
+            summary["available_members"] = profiles
+            if not summary["configured"]:
+                summary["reviewers"] = profiles
+        return summary
 
     @app.post("/api/collections/{collection_id}/workflow")
     def configure_workflow(
         collection_id: str,
+        request: Request,
         payload: dict[str, Any] = Body(...),
     ) -> dict[str, Any]:
         reviewer_ids = payload.get("reviewer_ids")
         if not isinstance(reviewer_ids, list):
             raise ValueError("reviewer_ids must be a list")
+        crew = getattr(request.state, "campaign_crew", None)
+        if crew:
+            repository.register_members(crew.participants(reviewer_ids))
         service.configure_review_workflow(
             collection_id,
             [str(value) for value in reviewer_ids],
             policy=str(payload.get("policy", MANAGED_REVIEW_POLICY)),
             batch_size=payload.get("batch_size"),
         )
-        return repository.workflow_summary(collection_id)
+        return workflow_summary(collection_id, request)
 
     @app.post("/api/collections/{collection_id}/review-queue/claim")
     def claim_batch(collection_id: str, request: Request, include_context: bool = False) -> dict[str, Any]:
@@ -408,8 +423,14 @@ def _create_application(
         )
 
     @app.post("/api/collections/{collection_id}/workflow/participants")
-    def add_workflow_participant(collection_id: str, payload: dict[str, Any] = Body(...)) -> dict[str, Any]:
-        return service.add_review_pool_member(collection_id, str(payload.get("reviewer_id", "")))
+    def add_workflow_participant(
+        collection_id: str, request: Request, payload: dict[str, Any] = Body(...),
+    ) -> dict[str, Any]:
+        reviewer_id = str(payload.get("reviewer_id", ""))
+        crew = getattr(request.state, "campaign_crew", None)
+        if crew:
+            repository.register_members(crew.participants([reviewer_id]))
+        return service.add_review_pool_member(collection_id, reviewer_id)
 
     @app.get("/api/collections/{collection_id}/review-queue")
     def reviewer_queue(collection_id: str, request: Request, include_context: bool = False) -> JSONResponse:
@@ -541,9 +562,11 @@ def _create_application(
         )
 
     @app.get("/api/collections/{collection_id}/original-geometries")
-    def original_geometries(collection_id: str) -> dict[str, Any]:
+    def original_geometries(collection_id: str, request: Request) -> dict[str, Any]:
         """Return read-only comparison contours without review decisions."""
-        return service.original_feature_collection(collection_id)
+        member = getattr(request.state, "authenticated_member", None)
+        remote = member and not getattr(request.state, "campaign_crew", None)
+        return service.original_feature_collection(collection_id, reviewer_id=member.reviewer_id if remote else None)
 
     @app.get("/api/collections/{collection_id}/items/{item_id}")
     def get_item(collection_id: str, item_id: str) -> dict[str, Any]:
@@ -920,6 +943,8 @@ def _create_application(
     def export_reviewed_by(collection_id: str, request: Request, payload: dict[str, Any] = Body(...)) -> dict[str, Any]:
         """Export accepted masks with a named receipt after the normal topology checks."""
         actor = payload.get('exported_by', getattr(request.state,'session_actor',None))
+        if getattr(request.state, "campaign_crew", None):
+            actor = request.state.authenticated_member.name
         if not isinstance(actor, str):
             raise ValueError('Indica qui exporta les màscares.')
         document = service.export_feature_collection(collection_id, reviewed_only=True, exported_by=actor)
