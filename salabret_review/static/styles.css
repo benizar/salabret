@@ -419,7 +419,6 @@ dd { margin: 0; overflow-wrap: anywhere; }
   border-radius:3px;background:#172832;color:#fff;box-shadow:0 1px 3px #000b;}
 .geometry-handle[hidden] {display:none;}
 .geometry-handle svg {width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.9;}
-:is(.geometry-handle-sw,.geometry-handle-ne,.geometry-handle-n,.geometry-handle-s) svg {transform:rotate(90deg);}
 .geometry-handle-rotate {border-radius:50%;border-color:#f9c64b;cursor:grab;}
 .geometry-handle-center {border-radius:50%;cursor:move;}
 .geometry-handle:focus-visible {outline:2px solid #f9c64b;}

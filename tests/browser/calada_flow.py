@@ -1184,12 +1184,30 @@ def exercise_mask_metadata(browser: webdriver.Chrome) -> None:
         box = marker.rect
         return box['x'] + box['width'] / 2, box['y'] + box['height'] / 2
 
+    def arrows_follow_handle_axes() -> bool:
+        return browser.execute_script("""
+            const center = document.querySelector('.geometry-handle-center').getBoundingClientRect();
+            return ['nw', 'ne', 'se', 'sw', 'n', 'e', 's', 'w'].every(name => {
+                const handle = document.querySelector(`.geometry-handle-${name}`);
+                const box = handle.getBoundingClientRect();
+                const x = box.x + box.width / 2 - center.x - center.width / 2;
+                const y = box.y + box.height / 2 - center.y - center.height / 2;
+                const rotation = getComputedStyle(handle.querySelector('svg')).rotate;
+                const angle = CSSNumericValue.parse(rotation).to('rad').value
+                    - (name.length === 2 ? Math.PI / 4 : 0);
+                const alignment = Math.abs((x * Math.cos(angle) + y * Math.sin(angle)) / Math.hypot(x, y));
+                return alignment > 0.995;
+            });
+        """)
+
+    assert arrows_follow_handle_axes()
     rotation_handle = browser.find_element(By.CSS_SELECTOR, '.geometry-handle-rotate')
     assert rotation_handle.is_displayed()
     assert dist(handle_position('rotate'), handle_position('center')) < 80
     before_rotate = draft().get_dom_attribute('d')
     ActionChains(browser).drag_and_drop_by_offset(rotation_handle, 35, 18).perform()
     assert draft().get_dom_attribute('d') != before_rotate
+    assert arrows_follow_handle_axes()
     assert by_id('geometry-handles').get_attribute('aria-pressed') == 'true'
     west, east_point = handle_position('w'), handle_position('e')
     north_point, south = handle_position('n'), handle_position('s')
@@ -1199,6 +1217,7 @@ def exercise_mask_metadata(browser: webdriver.Chrome) -> None:
     along = [round((target - origin) / width * 25) for origin, target in zip(west, east_point)]
     east = browser.find_element(By.CSS_SELECTOR, '.geometry-handle-e')
     ActionChains(browser).drag_and_drop_by_offset(east, *along).perform()
+    assert arrows_follow_handle_axes()
     assert abs(dist(west, handle_position('w'))) <= 2
     assert abs(dist(handle_position('w'), handle_position('e')) - width - 25) <= 3
     assert abs(dist(handle_position('n'), handle_position('s')) - height) <= 2
