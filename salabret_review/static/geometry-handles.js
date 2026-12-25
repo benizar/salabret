@@ -152,7 +152,7 @@ export function geometryHandles(L, map, {changed, moving}) {
 
   const handles = new Map([...corners, ...Object.keys(edgeAxes), 'center', 'rotate'].map(position => {
     const center = position === 'center';
-    const size = edgeAxes[position] ? 18 : 21;
+    const size = edgeAxes[position] ? 20 : 24;
     const marker = L.marker([0, 0], {
       draggable: true, keyboard: center, pmIgnore: true, pane: 'geometryHandles',
       zIndexOffset: center ? 150 : 0,
@@ -199,6 +199,7 @@ export function geometryHandles(L, map, {changed, moving}) {
       if (centerOnly) group.removeLayer(frame);
       else group.addLayer(frame);
       group.addTo(map);
+      map.getContainer().classList.toggle('geometry-transforming', !centerOnly);
       drawFrame(boundsPoints());
       updateHandleAppearance();
     },
@@ -212,6 +213,7 @@ export function geometryHandles(L, map, {changed, moving}) {
     },
     hide() {
       map.removeLayer(group);
+      map.getContainer().classList.remove('geometry-transforming');
       layer = gesture = undefined;
     },
     nudge(offset, baseline) {
