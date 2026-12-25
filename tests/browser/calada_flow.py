@@ -1048,6 +1048,7 @@ def exercise_mask_metadata(browser: webdriver.Chrome) -> None:
     by_id('actions-tab').click()
     by_id('fit-current').click()
     browser.find_element(By.CSS_SELECTOR, '#map .leaflet-control-zoom-out').click()
+    wait.until(lambda _: not browser.find_elements(By.CSS_SELECTOR, '#map .leaflet-zoom-anim'))
     wait.until(lambda _: by_id('split-geometry').is_displayed())
     by_id('split-geometry').click()
     for parts, selector, fraction in (
@@ -1062,9 +1063,9 @@ def exercise_mask_metadata(browser: webdriver.Chrome) -> None:
             const part = document.querySelector('#map ' + arguments[0]).getBoundingClientRect();
             const x = Math.floor(part.left + part.width * arguments[1]) - Math.floor((map.left + map.right) / 2);
             const y = Math.floor((map.top + map.bottom) / 2);
-            return [[x, Math.floor(part.top) - y - 10],
+            return [[x, Math.floor(part.top) - y - 24],
                     [x + 4, Math.floor((part.top + part.bottom) / 2) - y],
-                    [x, Math.ceil(part.bottom) - y + 10]];
+                    [x, Math.ceil(part.bottom) - y + 20]];
         """, selector, fraction)
         for x, y in vertices:
             ActionChains(browser).move_to_element_with_offset(by_id('map'), x, y).click().perform()
@@ -1452,6 +1453,78 @@ def exercise_mask_metadata(browser: webdriver.Chrome) -> None:
     wait.until(lambda _: by_id('review-save-status').text == 'Tot desat')
     print('OK: edició múltiple, marge, desfer, desament i sincronització')
 
+    with urlopen(Request(
+        items_url + '/import',
+        json.dumps({'source_crs': 'EPSG:25831', 'geojson': {
+            'type': 'FeatureCollection', 'features': [{**bulk[0], 'id': 'pendent-equip'}],
+        }}).encode(),
+        {'Content-Type': 'application/json'},
+    )) as response:
+        assert response.status == 201
+    exercise_named_review(browser)
+
+
+def exercise_named_review(browser: webdriver.Chrome) -> None:
+    """Observe a round, join it as patron and protect an in-progress draft from reassignment."""
+    project = 'http://web:8000/projects?project=calada-local'
+    wait = WebDriverWait(browser, 30)
+    by_id = lambda name: browser.find_element(By.ID, name)
+
+    def open_plan() -> None:
+        button = wait.until(lambda _: by_id('open-review-plan') if by_id('open-review-plan').is_enabled() else None)
+        browser.execute_script("arguments[0].scrollIntoView({block:'center'})", button)
+        button.click()
+
+    browser.get(project)
+    wait.until(lambda _: by_id('open-people').is_displayed())
+    by_id('open-people').click()
+    wait.until(lambda _: by_id('assign-roles').is_displayed() and not by_id('people-form').get_property('inert'))
+    by_id('assign-roles').click()
+    panel = by_id('crew-roles')
+    name = panel.find_element(By.CSS_SELECTOR, '.crew-name')
+    name.clear()
+    name.send_keys('Beni')
+    panel.find_element(By.XPATH, './button').click()
+    panel.find_elements(By.CSS_SELECTOR, '.crew-name')[-1].send_keys('Toni')
+    by_id('team-save').click()
+    wait.until(lambda _: 'Perfils desats' in by_id('team-message').text)
+    open_plan()
+    roster = by_id('review-strategy-roster')
+    wait.until(lambda _: 'Toni · Pescador' in roster.text and 'Beni · Patró' in roster.text)
+    Select(by_id('review-strategy-select')).select_by_visible_text('A estall')
+    roster.find_elements(By.TAG_NAME, 'input')[-1].click()
+    by_id('review-strategy-start').click()
+    wait.until(lambda _: 'Toni · Pescador' in by_id('campaign-review-roster').text)
+    by_id('campaign-review-map').click()
+    wait.until(lambda _: '/review?' in browser.current_url and 'només consulta' in by_id('state').text)
+    assert not by_id('accept').is_enabled() and not by_id('edit').is_enabled()
+    assert not by_id('reviewer-menu').is_displayed()
+    Select(by_id('model-filter')).select_by_value('bulk-fixture')
+    assert not by_id('omit-model').is_enabled()
+
+    browser.get(project)
+    open_plan()
+    wait.until(lambda _: by_id('campaign-review-profile').is_displayed())
+    people = by_id('campaign-review-people')
+    Select(people.find_element(By.NAME, 'member')).select_by_visible_text('Beni · Patró')
+    people.find_element(By.CSS_SELECTOR, '[type=submit]').click()
+    wait.until(lambda _: 'Beni · Patró' in by_id('campaign-review-roster').text)
+    by_id('campaign-review-map').click()
+    wait.until(lambda _: '/review?' in browser.current_url and by_id('accept').is_enabled() and by_id('edit').is_enabled())
+    assert not by_id('reviewer-menu').is_displayed()
+    by_id('edit').click()
+    by_id('new-capture').click()
+    wait.until(lambda _: 'provisionals' in by_id('review-save-status').text)
+    by_id('open-people').click()
+    wait.until(lambda _: by_id('crew-roles').is_displayed())
+    Select(by_id('crew-roles').find_elements(By.CSS_SELECTOR, '.crew-role')[-1]).select_by_visible_text('Patró')
+    by_id('team-save').click()
+    wait.until(lambda _: 'abans de canviar el Patró' in by_id('team-message').text)
+    assert by_id('session-summary').text == 'Patró: Beni'
+    by_id('open-people').click()
+    by_id('edit').click()
+    print('OK: el Patró consulta, s’incorpora a la ronda i conserva l’autoria de l’esborrany')
+
 
 def exercise_portable_calada(browser: webdriver.Chrome) -> None:
     """The review can open its recorded run without an editable project."""
@@ -1549,6 +1622,7 @@ def exercise_portable_calada(browser: webdriver.Chrome) -> None:
     assert provisional_contour() == edited_contour
     by_id('fit-current').click()
     browser.find_element(By.CSS_SELECTOR, '#map .leaflet-control-zoom-out').click()
+    wait.until(lambda _: not browser.find_elements(By.CSS_SELECTOR, '#map .leaflet-zoom-anim'))
     x, top, bottom = browser.execute_script("""
         const map = arguments[0].getBoundingClientRect();
         const draft = arguments[1].getBoundingClientRect();
@@ -1664,6 +1738,7 @@ def exercise_portable_calada(browser: webdriver.Chrome) -> None:
     by_id('actions-tab').click()
     by_id('fit-current').click()
     browser.find_element(By.CSS_SELECTOR, '#map .leaflet-control-zoom-out').click()
+    wait.until(lambda _: not browser.find_elements(By.CSS_SELECTOR, '#map .leaflet-zoom-anim'))
     nudge_reviewed_capture()
     original_draft = provisional_contour()
     by_id('duplicate-capture').click()
@@ -1697,13 +1772,34 @@ def exercise_portable_calada(browser: webdriver.Chrome) -> None:
         ActionChains(browser).move_to_element_with_offset(by_id('map'), x, y).perform()
         ActionChains(browser).key_down(Keys.CONTROL).click().key_up(Keys.CONTROL).perform()
     wait.until(lambda _: by_id('geometry-title').text == 'Ajusta 4 captures')
+    # The earlier copies now follow this new one in the queue. Reloading must
+    # keep each provisional contour attached to the same capture.
+    by_id('duplicate-capture').click()
+    ActionChains(browser).move_to_element_with_offset(by_id('map'), -120, -64).click().perform()
+    wait.until(lambda _: by_id('geometry-title').text == 'Ajusta 5 captures' and by_id('accept').is_enabled())
+    browser.find_element(By.CSS_SELECTOR, '#reshape-tools [data-shape="rectangle"]').click()
+    wait.until(lambda _: by_id('undo-geometry').is_enabled() and by_id('accept').is_enabled())
+
+    def group_contours() -> dict[str, str]:
+        return browser.execute_script("""
+            const key = Object.keys(sessionStorage).find(key => key.startsWith(`salabret:draft:${arguments[0]}:masks:`));
+            const {targets, step} = JSON.parse(sessionStorage.getItem(key));
+            return Object.fromEntries(targets.map(({id}, i) => [id, step.layers[i].geometry]));
+        """, workspace)
+
+    contours = group_contours()
+    assert len(set(contours.values())) == 5
+    browser.refresh()
+    wait.until(lambda _: 'Esborrany recuperat' in by_id('geometry-feedback').text and by_id('accept').is_enabled())
+    assert group_contours() == contours
+    by_id('undo-geometry').click()
     by_id('accept').click()
-    wait.until(lambda _: by_id('counter').get_property('textContent') == '1 pendent de 9 captures'
+    wait.until(lambda _: by_id('counter').get_property('textContent') == '1 pendent de 10 captures'
                and by_id('accept').is_enabled())
     with urlopen(f'{project_url}/api/workspaces/{workspace}/collections/masks/items') as response:
-        saved = json.load(response)['features'][-3:]
+        saved = json.load(response)['features'][-4:]
     assert all(feature['properties']['_review_state'] == 'reviewed' for feature in saved)
-    assert len(browser.find_elements(By.CSS_SELECTOR, '#map path.review-mask[fill="#0072b2"]')) >= 3
+    assert len(browser.find_elements(By.CSS_SELECTOR, '#map path.review-mask[fill="#0072b2"]')) >= 4
     print('OK: Duplica i Ctrl+V centren còpies pendents, conserven el contorn i accepten el grup')
 
 

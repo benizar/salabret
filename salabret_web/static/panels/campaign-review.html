@@ -4,7 +4,8 @@
   <label>Eixida <select id="campaign-review-run"></select></label>
   <label>Col·lecció <select id="campaign-review-collection"></select></label>
   <form id="campaign-review-people" hidden>
-    <label>Nom de la persona <input name="name" required maxlength="120" list="campaign-review-names"></label>
+    <label id="campaign-review-name">Nom de la persona <input name="name" required maxlength="120" list="campaign-review-names"></label>
+    <label id="campaign-review-profile" hidden>Participant <select name="member" disabled required></select></label>
     <datalist id="campaign-review-names"></datalist>
     <button type="submit">Afig a la revisió</button>
   </form>

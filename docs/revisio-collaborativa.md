@@ -29,21 +29,55 @@ revisa els atributs de les captures, llavors i ROI que compartiràs.
 `make up` i `make review` són els fluxos locals actuals; no constitueixen
 el mode autenticat per a col·laboradors.
 
-### Provar la revisió A estall amb Tailscale Serve
+### Perfils i comptes
 
-1. A **Campanyes → Pla de revisió**, configura **A estall** i afegeix les
+En crear una **Campanya** amb rols, tria com a **Patró** qui la crea. Des
+de **Persones** pots activar els rols en campanyes existents, afegir
+**Pescadors**, canviar de Patró o suspendre un perfil sense perdre'n els
+vots. `resources/people.yaml` conserva la persona creadora, els identificadors
+estables i els rols. Els comptes de Tailscale es guarden fora del projecte i
+cal vincular-los de nou en traslladar-lo a un altre ordinador.
+
+L'escriptori privat obri la sessió del Patró actual i li permet gestionar tota
+la campanya. Reserva el port local per a l'operador. La sessió de la pestanya
+vincula les accions al perfil i deixa de servir si canvia el Patró. Per a ús
+individual sense rols es mantenen els àlies locals.
+
+El pilot autentica amb Tailscale i limita tothom, també el Patró, a **Revisió**.
+La pertinença a la campanya i l'assignació de la captura són comprovacions
+separades. En revisió **Creuada**, adjudicar és una tasca de la ronda que
+només s'obri si cal resoldre un desacord. El rol de Patró no dona vots addicionals.
+
+### Publicar una ronda amb Tailscale Serve
+
+1. A **Campanyes → Pla de revisió**, configura l'estratègia i tria les
    persones. Fes una còpia coherent del `review.gpkg` en un directori privat
    de prova (`chmod 700`). Treballa sobre aquesta còpia durant el pilot.
-2. Desa un `access.yaml` al mateix directori. Vincula cada login de Tailscale
-   amb el seu `reviewer_id` del GeoPackage. Tria un port de Serve que no
-   substituïsca altres serveis del node:
+2. Desa un `access.yaml` privat al mateix directori, fora de les campanyes.
+   Indica l'identificador de la campanya i tria un port de Serve lliure:
 
    ```yaml
    origin: https://nom-del-node.example.ts.net:8443
+   campaign: estudi
    collection: masks
-   reviewers:
-     operadora@example.org: reviewer-abcd1234
+   reviewers: {}
    ```
+
+   En la configuració web local, indica la ruta absoluta o relativa al YAML
+   web. Ha de ser accessible des de l'escriptori. Reinicia el servei local
+   amb aquesta configuració.
+
+   ```yaml
+   review:
+     pilots:
+       estudi: ../pilot-estudi/access.yaml
+   ```
+
+   A **Persones**, emplena **Compte de Tailscale** només per a les persones
+   autoritzades. **Desa els perfils** publica els rols i la vinculació de cada
+   compte al seu `reviewer_id` dins d'`access.yaml`. Si actualitzes un pilot
+   anterior, conserva els identificadors del GeoPackage i associa'ls
+   explícitament als perfils abans d'enllaçar-lo. El nom visible no dona accés.
 
    Copia el catàleg WMS local a `reference_maps` i indica a `wms` el fons
    de referència (`url` HTTPS pública, `layer`, `label`, `year` i `attribution`).
@@ -60,16 +94,20 @@ el mode autenticat per a col·laboradors.
    sudo tailscale serve --bg --https=8443 unix:/ruta/al/pilot/review.sock
    ```
 
-4. Obri l’origen HTTPS des d’un dispositiu autoritzat. Revisió mostra
-   el conjunt de captures i reserva feina automàticament. Per a un segon
-   compte, cal donar-li accés a la tailnet i vincular a `access.yaml` un
-   perfil actiu que ja forme part de la revisió publicada. Lleva la vinculació
-   per revocar el compte: el canvi s’aplica a partir de la petició següent
+4. Obri l’origen HTTPS des d’un dispositiu autoritzat. **A estall** incorpora
+   els perfils actius de la campanya al grup, mostra totes les captures i
+   reserva feina automàticament. En les altres estratègies, el pilot admet
+   només els participants de la ronda i els mostra la seua cua. Cada persona
+   necessita accés a la tailnet i un compte propi vinculat a un perfil actiu.
+   Buida el compte o desactiva el perfil a **Persones** per revocar l'accés:
+   el canvi s’aplica a partir de la petició següent
    i conserva les seues assignacions, decisions i autoria. `reviewers: {}`
-   revoca tothom. Els canvis d’origen, col·lecció o catàleg WMS es fan amb
+   revoca tothom. Els canvis d’origen, campanya, col·lecció o catàleg WMS es fan amb
    el pilot aturat i s’apliquen en arrancar-lo de nou.
 
-El pilot accepta una sola col·lecció i identitats provisionades explícitament.
+L'actualització de perfils no fusiona els dos GeoPackage. Les decisions
+remotes queden en la còpia publicada. El pilot accepta una sola col·lecció
+i identitats provisionades explícitament.
 La resta del workbench, l’exportació i l’administració no estan muntats a
 la superfície exposada. Serve ha de ser privat: el pilot confia en la
 identitat que Serve escriu al sòcol. En acabar, desactiva el port del pilot

@@ -194,6 +194,8 @@ class ReviewQueues(RoundStore, GeometryStore):
             for reviewer in reviewers:
                 states = counts_by_reviewer.setdefault(reviewer.reviewer_id, {})
                 for _item, details in self.reviewer_queue(collection_id, reviewer.reviewer_id):
+                    if "policy" not in details:
+                        continue
                     state = str(details["state"])
                     states[state] = states.get(state, 0) + 1
         if collection.review_policy in INDEPENDENT_REVIEW_POLICIES:

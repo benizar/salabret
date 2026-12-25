@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import uuid
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any, Iterable, Sequence
 
@@ -35,7 +36,7 @@ from .repository import (
     VersionConflictError,
 )
 from .review_workflow import (
-    ALL_REVIEW_POLICY, MANAGED_REVIEW_POLICY, QUEUE_REVIEW_POLICIES,
+    ALL_REVIEW_POLICY, MANAGED_REVIEW_POLICY, QUEUE_REVIEW_POLICIES, ReviewStrategy,
 )
 
 
@@ -192,9 +193,15 @@ class ReviewService:
             [item for item, _details in queue],
         )
         details_by_id = {item.item_id: details for item, details in queue}
+        strategy = ReviewStrategy(self.repository.get_collection(collection_id).review_policy)
         for feature in document["features"]:
             properties = feature["properties"]
             details = details_by_id[str(properties["_review_item_id"])]
+            properties["_review_rights"] = asdict(strategy.rights(
+                state=details.get("assignment_state"), role=details.get("assignment_role"),
+                revisable=bool(details.get("can_revise")),
+                authored="policy" not in details and bool(details.get("can_revise")),
+            ))
             if details.get("can_revise"):
                 properties["_review_can_revise"] = True
                 properties["_review_assignment_version"] = details["assignment_version"]
@@ -984,7 +991,10 @@ class ReviewService:
         }, reviewer_id)
         feature = self.feature_collection(collection_id, [created])["features"][0]
         if reviewer_id:
-            feature["properties"].update(_review_can_revise=True, _review_assignment_version=1)
+            rights = ReviewStrategy(collection.review_policy).rights(authored=True)
+            feature["properties"].update(
+                _review_can_revise=True, _review_assignment_version=1, _review_rights=asdict(rights),
+            )
         return feature
 
     def create_manual(
@@ -1083,9 +1093,14 @@ class ReviewService:
             working_crs=collection.working_crs,
         )
 
-    def original_feature_collection(self, collection_id: str) -> dict[str, Any]:
+    def original_feature_collection(
+        self, collection_id: str, *, reviewer_id: str | None = None,
+    ) -> dict[str, Any]:
         """Serialize the immutable reference contours for the comparison map."""
         collection = self.repository.get_collection(collection_id)
+        allowed = None
+        if reviewer_id and not ReviewStrategy(collection.review_policy).shared_pool:
+            allowed = {item.item_id for item, _ in self.repository.reviewer_queue(collection_id, reviewer_id)}
         source = _crs(collection.working_crs)
         target = CRS.from_epsg(4326)
         transformer = None if source.equals(target) else Transformer.from_crs(
@@ -1101,11 +1116,12 @@ class ReviewService:
                         geometry if transformer is None
                         else transform_geometry(transformer.transform, geometry)
                     ),
-                    "properties": {"review_item_ids": related},
+                    "properties": {"review_item_ids": [key for key in related if allowed is None or key in allowed]},
                 }
                 for item_id, geometry, related in self.repository.list_original_geometries(
                     collection_id,
                 )
+                if allowed is None or item_id in allowed or allowed.intersection(related)
             ],
         }
 

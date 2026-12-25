@@ -21,7 +21,8 @@ from salabret_pipeline.shared_imagery import (
 from salabret_pipeline.calades import project_run_lock
 from .config import DraftPreset
 from .local_inputs import require_local_project
-from .project_preferences import project_roster
+from .project_preferences import project_crew, project_roster, save_crew
+from salabret_review.crew import CampaignCrew
 from salabret_pipeline.input_receipts import check_vectors
 from salabret_pipeline.project import (
     ProjectContext,
@@ -97,6 +98,8 @@ def create_project(projects_root: Path, payload: Mapping[str, Any], *,
             check_vectors(validated, (*input_roots, validated.root) if input_roots is not None else None, pin=True)
         with validated.layout.config_path.open("w", encoding="utf-8") as stream:
             yaml.safe_dump(config, stream, sort_keys=False, allow_unicode=True)
+        if "members" in payload:
+            save_crew(validated, CampaignCrew.create(payload["members"]))
         os.replace(validated.root, destination)
     finally:
         shutil.rmtree(staging_root, ignore_errors=True)
@@ -307,6 +310,8 @@ def clone_project(
         validated = ProjectContext(cloned.layout, config)
         with validated.layout.config_path.open("w", encoding="utf-8") as stream:
             yaml.safe_dump(config, stream, sort_keys=False, allow_unicode=True)
+        if crew := project_crew(context):
+            save_crew(validated, CampaignCrew.create([person.document() for person in crew.members if person.active]))
         os.replace(validated.root, destination)
     finally:
         shutil.rmtree(staging_root, ignore_errors=True)

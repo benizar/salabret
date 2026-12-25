@@ -84,7 +84,11 @@
                  <label class="field project-slug"><span>Identificador</span><input name="slug" required pattern="[a-z0-9]+(?:-[a-z0-9]+)*" placeholder="estudi-territorial" title="Lletres minúscules, números i guionets"></label>
                  <label class="field project-description"><span>Descripció de la campanya</span><textarea name="description" rows="4"></textarea></label>
                </div>
-               <p id="project-lock-note" class="input-guide"></p>
+                <p id="project-lock-note" class="input-guide"></p>
+                <div id="new-crew" hidden>
+                  <label><input id="use-crew" type="checkbox"> Defineix el Patró i els Pescadors de la campanya</label>
+                  <div id="new-crew-roles" hidden></div>
+                </div>
             </section>
             <section class="calada-column plan-blocks" data-screen="plan" aria-labelledby="models-heading">
               <h2 id="models-heading">Pla d’inferència</h2>

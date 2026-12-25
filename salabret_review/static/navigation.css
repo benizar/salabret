@@ -89,3 +89,13 @@ body:has(.map-shell) .window-tools {order:1;}
 #people-action output {display:block;margin-block:.35rem;}
 #people-action td {display:flex;gap:.35rem;margin-block:.3rem;}
 #people-action td label {min-width:0;}
+.crew-member {display:flex;flex-wrap:wrap;gap:.45rem;align-items:end;border-block-start:1px solid var(--desk-line);padding-block:.6rem;}
+.crew-member label {display:grid;min-width:0;gap:.2rem;flex:1 1 7rem;}
+.crew-member label:first-child {flex-grow:2;}
+.crew-member label.crew-active {display:flex;align-items:center;flex:0 0 auto;min-height:2.1rem;}
+.crew-member label.crew-login {flex-basis:100%;}
+.crew-member :is(select,input:not([type=checkbox])) {width:100%;min-width:0;}
+.crew-member input[type=checkbox] {width:auto;}
+#new-crew, #crew-roles {margin-block:.65rem;}
+#new-crew[hidden], #crew-roles[hidden], #session-form[hidden] {display:none;}
+#crew-roles > button {margin-bottom:.55rem;}

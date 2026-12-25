@@ -5,18 +5,33 @@ from __future__ import annotations
 import json
 import sqlite3
 from typing import Any, Sequence
-from ..models import GeometryProposal
-from ..review_workflow import (
-    ASSIGNED_REVIEW_POLICIES, GENEROUS_REVIEW_POLICY, QUEUE_REVIEW_POLICIES,
-)
+from ..models import GeometryProposal, ReviewItem
+from ..review_workflow import ASSIGNED_REVIEW_POLICIES, ReviewStrategy
 
 from .base import ItemNotFoundError, ReviewRepositoryError, VersionConflictError, _now
 from .items import ItemStore
-from .pool import authored_captures
+from .pool import active_participant, authored_captures
 
 
 class GeometryStore(ItemStore):
     """Independent edit/new geometry proposals and their resolution."""
+
+    @staticmethod
+    def _can_review_source(
+        connection: sqlite3.Connection, collection_id: str, source_id: str,
+        reviewer_id: str, strategy: ReviewStrategy,
+    ) -> bool:
+        assignment = connection.execute(
+            """
+            SELECT a.state, a.role FROM gr_review_assignments a
+            WHERE a.collection_id = ? AND a.item_id = ? AND a.reviewer_id = ?
+              AND a.round_no = (SELECT MAX(round_no) FROM gr_review_assignments
+                WHERE collection_id = a.collection_id AND item_id = a.item_id)
+            """, (collection_id, source_id, reviewer_id),
+        ).fetchone()
+        return assignment is not None and strategy.rights(
+            state=assignment["state"], role=assignment["role"], revisable=assignment["state"] == "submitted",
+        ).decide
 
     def insert_duplicate(
         self, collection_id: str, source_id: str, version: int,
@@ -36,16 +51,10 @@ class GeometryStore(ItemStore):
             if reviewer_id is None:
                 self._require_single_write(connection, collection_id)
             else:
-                reviewer = self._participant(connection, collection_id, reviewer_id)
-                assigned = connection.execute(
-                    """
-                    SELECT 1 FROM gr_review_assignments a
-                    WHERE a.collection_id = ? AND a.item_id = ? AND a.reviewer_id = ?
-                      AND a.state IN ('assigned', 'submitted')
-                      AND a.round_no = (SELECT MAX(round_no) FROM gr_review_assignments
-                        WHERE collection_id = a.collection_id AND item_id = a.item_id)
-                    """, (collection_id, source_id, reviewer_id),
-                ).fetchone()
+                reviewer = active_participant(connection, collection_id, reviewer_id)
+                assigned = self._can_review_source(
+                    connection, collection_id, source_id, reviewer_id, ReviewStrategy(source["review_policy"]),
+                )
                 if reviewer is None or (
                     not assigned and source_id not in authored_captures(connection, collection_id, reviewer_id)
                 ):
@@ -63,25 +72,6 @@ class GeometryStore(ItemStore):
             }, "manual_created", timestamp)
         self._sync_after_mutation()
         return self.get_item(collection_id, row["item_id"])
-
-    @staticmethod
-    def _participant(
-        connection: sqlite3.Connection, collection_id: str, reviewer_id: str,
-    ) -> sqlite3.Row | None:
-        return connection.execute(
-            """
-            SELECT r.display_name FROM gr_reviewers r CROSS JOIN gr_collections c
-            WHERE c.collection_id = ? AND r.reviewer_id = ? AND r.active = 1
-              AND CASE WHEN c.review_policy = ? THEN EXISTS (
-                  SELECT 1 FROM gr_review_pool_members m
-                  WHERE m.collection_id = c.collection_id AND m.reviewer_id = r.reviewer_id
-              ) ELSE EXISTS (
-                  SELECT 1 FROM gr_review_assignments a
-                  WHERE a.collection_id = c.collection_id AND a.reviewer_id = r.reviewer_id
-                    AND a.state != 'cancelled'
-              ) END
-            """, (collection_id, reviewer_id, GENEROUS_REVIEW_POLICY),
-        ).fetchone()
 
     def create_geometry_proposals(
         self,
@@ -101,9 +91,8 @@ class GeometryStore(ItemStore):
             ).fetchone()
             if policy is None:
                 raise ItemNotFoundError(f"Collection not found: {collection_id}")
-            distributed = policy["review_policy"] in ASSIGNED_REVIEW_POLICIES
-            shared_pool = policy["review_policy"] == GENEROUS_REVIEW_POLICY
-            reviewer = self._participant(connection, collection_id, reviewer_id)
+            strategy = ReviewStrategy(policy["review_policy"])
+            reviewer = active_participant(connection, collection_id, reviewer_id)
             if reviewer is None:
                 raise ReviewRepositoryError("Només les persones participants poden afegir captures.")
             for proposal in proposals:
@@ -112,23 +101,13 @@ class GeometryStore(ItemStore):
                 source_item_id = proposal.get("source_item_id")
                 base_item_version = proposal.get("base_item_version")
                 accept = proposal.get("accept", False)
-                new_capture = kind == "new" and (shared_pool or accept)
-                if accept and (kind != "new" or policy["review_policy"] not in QUEUE_REVIEW_POLICIES):
+                new_capture = kind == "new" and (strategy.shared_pool or accept)
+                if accept and (kind != "new" or not strategy.managed):
                     raise ReviewRepositoryError("L’acceptació directa només està disponible per a captures noves.")
-                if distributed and not new_capture and kind != "edit":
+                if strategy.individual_decision and not new_capture and kind != "edit":
                     raise ReviewRepositoryError("La revisió repartida treballa amb captures existents.")
                 if kind == "edit":
-                    assignment = connection.execute(
-                        """
-                        SELECT 1 FROM gr_review_assignments AS a
-                        WHERE a.collection_id = ? AND a.item_id = ? AND a.reviewer_id = ?
-                          AND a.state IN ('assigned', 'submitted')
-                          AND a.round_no = (SELECT MAX(latest.round_no) FROM gr_review_assignments AS latest
-                            WHERE latest.collection_id = a.collection_id AND latest.item_id = a.item_id)
-                        """,
-                        (collection_id, source_item_id, reviewer_id),
-                    ).fetchone()
-                    if assignment is None:
+                    if not self._can_review_source(connection, collection_id, source_item_id, reviewer_id, strategy):
                         raise ReviewRepositoryError("Només es poden proposar contorns per a captures de la teua ronda.")
                     current = connection.execute(
                         """
@@ -226,7 +205,7 @@ class GeometryStore(ItemStore):
                     ),
                 )
                 proposal_ids.append(proposal_id)
-        if any(proposal["kind"] == "new" and (shared_pool or proposal.get("accept")) for proposal in proposals):
+        if any(proposal["kind"] == "new" and (strategy.shared_pool or proposal.get("accept")) for proposal in proposals):
             self._sync_after_mutation()
         return self.list_geometry_proposals(
             collection_id,

@@ -6,6 +6,7 @@ import json
 import sqlite3
 from typing import Sequence
 
+from ..review_workflow import GENEROUS_REVIEW_POLICY
 from .base import ReviewRepositoryError, _now
 from .items import ItemStore
 
@@ -29,6 +30,26 @@ _UNCLAIMED = """
           AND creator.actor_reviewer_id IS NOT NULL
       )
 """
+
+
+def active_participant(
+    connection: sqlite3.Connection, collection_id: str, reviewer_id: str,
+) -> sqlite3.Row | None:
+    """Resolve the same active participant for authentication, creation and duplication."""
+    return connection.execute(
+        """
+        SELECT r.display_name FROM gr_reviewers r CROSS JOIN gr_collections c
+        WHERE c.collection_id = ? AND r.reviewer_id = ? AND r.active = 1
+          AND CASE WHEN c.review_policy = ? THEN EXISTS (
+              SELECT 1 FROM gr_review_pool_members m
+              WHERE m.collection_id = c.collection_id AND m.reviewer_id = r.reviewer_id
+          ) ELSE EXISTS (
+              SELECT 1 FROM gr_review_assignments a
+              WHERE a.collection_id = c.collection_id AND a.reviewer_id = r.reviewer_id
+                AND a.state != 'cancelled'
+          ) END
+        """, (collection_id, reviewer_id, GENEROUS_REVIEW_POLICY),
+    ).fetchone()
 
 
 def authored_captures(
@@ -105,19 +126,6 @@ class PoolStore(ItemStore):
                 (collection_id,),
             ).fetchone()
         return {"capture_count": total, "pending_count": pending}
-
-    def active_pool_reviewer_name(self, collection_id: str, reviewer_id: str) -> str | None:
-        """Resolve the current display name only for an active member of this pool."""
-        with self._connection() as connection:
-            row = connection.execute(
-                """
-                SELECT r.display_name FROM gr_review_pool_members AS m
-                JOIN gr_reviewers AS r USING (reviewer_id)
-                WHERE m.collection_id = ? AND m.reviewer_id = ? AND r.active = 1
-                """,
-                (collection_id, reviewer_id),
-            ).fetchone()
-        return row["display_name"] if row is not None else None
 
     def add_pool_member(self, collection_id: str, reviewer_id: str) -> None:
         """Let an additional active reviewer help without redistributing any batches."""

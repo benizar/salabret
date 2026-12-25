@@ -28,10 +28,21 @@ export function campaignReview(request) {
     strategy.update(plan);
     people.hidden = !plan || (plan.configured && plan.policy !== GENEROUS_REVIEW);
     const participants = plan?.configured ? plan.reviewers : [];
+    const named = Boolean(plan?.available_members);
+    el('campaign-review-name').hidden = people.elements.name.disabled = named;
+    el('campaign-review-profile').hidden = people.elements.member.disabled = !named;
+    if (named) {
+      const current = new Set(participants.map(person => person.reviewer_id));
+      const available = plan.available_members.filter(person => !current.has(person.reviewer_id));
+      people.hidden = people.hidden || !plan.configured || !available.length;
+      people.elements.member.replaceChildren(...available.map(person =>
+        new Option(`${person.display_name} · ${person.role_label}`, person.reviewer_id)));
+    }
     roster.hidden = !participants.length;
     roster.replaceChildren(...participants.map(person => {
       const entry = document.createElement('li');
-      entry.textContent = person.display_name;
+      const profile = plan.available_members?.find(entry => entry.reviewer_id === person.reviewer_id);
+      entry.textContent = profile ? `${profile.display_name} · ${profile.role_label}` : person.display_name;
       return entry;
     }));
   }
@@ -71,11 +82,12 @@ export function campaignReview(request) {
     event.preventDefault();
     const display_name = people.elements.name.value.trim();
     const ticket = revision;
-    if (!display_name) return;
+    const profile = summary?.available_members?.find(person => person.reviewer_id === people.elements.member.value);
+    if (summary?.available_members ? !profile : !display_name) return;
     try {
       const existing = profiles.find(person => person.display_name === display_name);
       const workflowUrl = workflow();
-      const reviewer = existing || await request(api('/reviewers'), {
+      const reviewer = profile || existing || await request(api('/reviewers'), {
         method: 'POST', body: JSON.stringify({display_name, enroll: false}),
       });
       if (ticket !== revision) return;

@@ -37,7 +37,8 @@ from .analysis import workspace_statistics
 from .local_inputs import require_local_inputs, require_local_project
 from .startup import initial_draft
 from .config import ReferenceMap, WebConfig, load_project_reference_maps
-from .project_preferences import project_roster, save_preference
+from .project_preferences import project_crew, project_roster, save_preference
+from .crew import CrewAdministration
 from .device import cuda_available
 from salabret_review.workspace import workspace_metadata
 from .map_preview import preview_bounds, render_raster_preview
@@ -91,7 +92,8 @@ def create_web_app(config: WebConfig) -> Any:
     try:
         from fastapi import Body
         from fastapi.staticfiles import StaticFiles
-        from .project_activity import SESSION_HEADER, active_session, register_sessions, workspace_action
+        from .project_activity import active_session, local_session, register_sessions, workspace_action
+        from fastapi import HTTPException
     except ImportError as error:  # pragma: no cover - optional web dependencies
         raise RuntimeError("FastAPI and uvicorn are required for the web UI") from error
 
@@ -318,11 +320,33 @@ def create_web_app(config: WebConfig) -> Any:
             raise ValueError("Cal una llista de noms i la versió que s’està editant.")
         team = list(normalize_operators(payload["team"]))
         with preference_lock:
+            if project_crew(context) or slug in config.review_pilots:
+                raise FileExistsError("Gestiona els perfils i els rols des de Persones.")
             if project_roster(context) != payload["previous"]:
                 raise FileExistsError("La llista de persones ha canviat. Torna a obrir-la abans de desar.")
             save_preference(context.root, "people.yaml", {"team": team})
         invalidate_catalog_cache()
         return {"team": team}
+
+    @app.get("/api/control/projects/{slug}/crew")
+    @app.put("/api/control/projects/{slug}/crew")
+    def project_crew_admin(
+        slug: str, request: Request, payload: dict[str, Any] | None = Body(default=None),
+    ) -> JSONResponse:
+        """Manage roles only on the private operator workbench with a matching project session."""
+        context = load_plan(slug)
+        session = active_session(request, context)
+        if not session:
+            return JSONResponse({"detail": "Obri la campanya des de l’espai local del patró."}, status_code=403)
+        with preference_lock:
+            admin = CrewAdministration(context, config.review_pilots.get(slug))
+            if request.method == "GET":
+                result = admin.describe()
+            else:
+                result = admin.save(payload or {})
+                invalidate_catalog_cache()
+                ProjectActivity(context.root).record(session, "project", "crew_updated")
+        return JSONResponse(result, headers={"Cache-Control": "no-store"})
 
     @app.get("/api/control/spatial/roots")
     def spatial_roots(project: str = "") -> dict[str, object]:
@@ -476,7 +500,7 @@ def create_web_app(config: WebConfig) -> Any:
         starter = next((p for p in config.startup_drafts if p.slug == payload.get('starter')), None)
         context = create_project(config.projects_root, payload, input_roots=input_roots, data_only=True, starter=starter)
         invalidate_catalog_cache()
-        return {**project_descriptor(context), 'session':ProjectActivity(context.root).start('create')}
+        return {**project_descriptor(context), "session": local_session(context, "create")}
 
     @app.post("/api/control/projects/import", status_code=201)
     async def restore_project(request: Request) -> dict[str, Any]:
@@ -502,7 +526,7 @@ def create_web_app(config: WebConfig) -> Any:
             )
         app.state.catalog.refresh()
         invalidate_catalog_cache()
-        return {**project_descriptor(context), 'session':ProjectActivity(context.root).start('import')}
+        return {**project_descriptor(context), "session": local_session(context, "import")}
 
     @app.get("/api/control/projects/{slug}/export")
     def download_project(slug: str, request: Request, mode: str = 'full') -> FileResponse:
@@ -549,6 +573,8 @@ def create_web_app(config: WebConfig) -> Any:
         context = load_plan(slug)
         session = active_session(request,context)
         actor = payload.get('exported_by', (session or {}).get('actor'))
+        if project_crew(context):
+            actor = session["actor"]
         if not isinstance(actor, str):
             raise ValueError('Indica qui exporta el paquet.')
         mode = payload.get('mode', 'reference')
@@ -654,7 +680,7 @@ def create_web_app(config: WebConfig) -> Any:
         cloned = clone_project(context, config.projects_root, payload, input_roots=input_roots)
         ProjectActivity(context.root).record(session,'project','clone',ref=cloned.project_slug)
         invalidate_catalog_cache()
-        return {**project_descriptor(cloned), 'session':ProjectActivity(cloned.root).start('from_clone')}
+        return {**project_descriptor(cloned), "session": local_session(cloned, "from_clone")}
 
     @app.delete("/api/control/projects/{slug}", status_code=204)
     def remove_project(
@@ -666,7 +692,7 @@ def create_web_app(config: WebConfig) -> Any:
             raise ValueError("Project deletion requires the exact project slug")
         if store.has_active_job(slug):
             raise FileExistsError("Cannot delete a project while it is executing")
-        if request.headers.get(SESSION_HEADER): active_session(request,load_plan(slug))
+        active_session(request, load_plan(slug))
         try:
             delete_project(config.projects_root, slug)
             store.forget_package_authors(slug)
@@ -854,7 +880,14 @@ def create_web_app(config: WebConfig) -> Any:
     @app.middleware('http')
     async def enforce_stage(request: Request, call_next: Any) -> Any:
         """Guard direct page URLs and workspace operations in the unified app only."""
-        path = request.url.path
+        # The desktop listener belongs exclusively to the local operator. The
+        # Tailscale proxy must terminate at the separate, scoped review app.
+        if "tailscale-user-login" in request.headers or (
+            request.method not in {"GET", "HEAD"} and "origin" in request.headers
+            and request.headers.getlist("origin") != [str(request.base_url).rstrip("/")]
+        ):
+            return JSONResponse({"detail": "Espai privat del patró."}, status_code=403)
+        path = request.scope["path"]
         if path in {'/review', '/analysis', '/export'}:
             params = request.query_params
             flow = await run_in_threadpool(flow_state, *(params.get(k, '') for k in ('project','calada','workspace')))
@@ -881,12 +914,31 @@ def create_web_app(config: WebConfig) -> Any:
                     return JSONResponse({'detail':flow['reasons'][stage]}, status_code=409)
                 request.state.reviewed_exports_only = stage == 'export'
                 action = workspace_action(path,request.method)
-                if action and flow['project'] and not flow['project'].startswith('external:'):
-                    log = ProjectActivity(load_plan(flow['project']).root)
+                if flow['project'] and not flow['project'].startswith('external:'):
                     try:
-                        session = await run_in_threadpool(log.current,request.headers.get(SESSION_HEADER))
+                        crew = await run_in_threadpool(project_crew, config.projects_root / flow["project"])
+                    except (KeyError, OSError, ValueError) as error:
+                        return JSONResponse({"detail": str(error)}, status_code=409)
+                    if crew:
+                        member = crew.patron
+                        request.state.campaign_crew = crew
+                        request.state.authenticated_member = member
+                        if request.headers.get("X-Salabret-Member", member.reviewer_id) != member.reviewer_id:
+                            return JSONResponse({"detail": "Ha canviat el Patró. Torna a obrir la revisió."}, status_code=409)
+                        if request.method not in {"GET", "HEAD"} and "reviewers" in parts:
+                            return JSONResponse({"detail": "Gestiona els perfils des de Persones."}, status_code=403)
+                        if request.headers.get("X-Reviewer-ID", member.reviewer_id) != member.reviewer_id:
+                            return JSONResponse({"detail": "Aquesta revisió correspon al patró."}, status_code=403)
+                    if not action:
+                        return await call_next(request)
+                    project = await run_in_threadpool(load_plan, flow["project"])
+                    log = ProjectActivity(project.root)
+                    try:
+                        session = await run_in_threadpool(active_session, request, project)
                     except FileExistsError as error:
                         return JSONResponse({'detail':str(error)}, status_code=409)
+                    except HTTPException as error:
+                        return JSONResponse({"detail": error.detail}, status_code=error.status_code)
                     request.state.session_actor = (session or {}).get('actor')
                     response = await call_next(request)
                     if 200 <= response.status_code < 300:
@@ -973,7 +1025,7 @@ def create_web_app(config: WebConfig) -> Any:
         context = load_plan(slug, calada)
         require_mutable_execution(context, "launch")
         session = active_session(request,context)
-        if session and not ('operators' in payload or 'operator' in payload):
+        if session and (project_crew(context) or not ('operators' in payload or 'operator' in payload)):
             payload = {**payload,'operators':[session['actor']]}
         require_local_project(context, input_roots)
         if not (payload.get('operators') or payload.get('operator')):
@@ -1033,15 +1085,16 @@ def create_web_app(config: WebConfig) -> Any:
         if not state['analysis']:
             raise FileExistsError(state['reasons']['analysis'])
         workspace = app.state.catalog.workspace_path(workspace_id)
-        activity = ProjectActivity(load_plan(state['project']).root) if request.method == 'POST' and not state['project'].startswith('external:') else None
-        session = activity.current(request.headers.get('X-Salabret-Session')) if activity else None
+        project = load_plan(state['project']) if request.method == 'POST' and not state['project'].startswith('external:') else None
+        session = active_session(request, project) if project else None
         result = workspace_statistics(workspace)
         if request.method == 'POST':
             after = flow_state(workspace=workspace_id)
             if not after['analysis'] or after['revision'] != state['revision']:
                 raise FileExistsError('La revisió ha canviat durant l’anàlisi. Torna a calcular-la.')
             store.record_analysis(workspace_id, after['revision'])
-            if activity: activity.record(session,'analysis','analyse',calada=state['calada'])
+            if project:
+                ProjectActivity(project.root).record(session, 'analysis', 'analyse', calada=state['calada'])
         return result
 
     @app.get('/api/control/workspaces/{workspace_id}/pending')

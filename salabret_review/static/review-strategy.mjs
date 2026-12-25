@@ -86,13 +86,13 @@ export function reviewStrategyPicker(configure) {
       if (summary.policy === GENEROUS_REVIEW) current.textContent += ` · ${summary.batch_size} per lot · ${summary.unclaimed} per demanar`;
       form.hidden = summary.configured;
       const selected = new Set(selectedIds());
-      roster.replaceChildren(...summary.reviewers.map(({reviewer_id, display_name}) => {
+      roster.replaceChildren(...summary.reviewers.map(({reviewer_id, display_name, role_label}) => {
         const label = document.createElement('label');
         const input = document.createElement('input');
         input.type = 'checkbox';
         input.value = reviewer_id;
         input.checked = selected.has(reviewer_id);
-        label.append(input, display_name);
+        label.append(input, role_label ? `${display_name} · ${role_label}` : display_name);
         return label;
       }));
       sync();
