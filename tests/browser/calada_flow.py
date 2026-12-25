@@ -1473,8 +1473,12 @@ def exercise_portable_calada(browser: webdriver.Chrome) -> None:
                and by_id('accept').is_enabled())
     assert by_id('geometry-action').is_displayed()
     assert by_id('remove').is_enabled() and by_id('doubt').is_enabled()
-    by_id('geometry-handles').click()
-    browser.find_element(By.CSS_SELECTOR, '.geometry-handle-center').send_keys(Keys.ARROW_RIGHT)
+    if by_id('geometry-handles').get_attribute('aria-pressed') != 'true':
+        by_id('geometry-handles').click()
+    center_handle = wait.until(
+        lambda _: browser.find_element(By.CSS_SELECTOR, '.geometry-handle-center')
+    )
+    center_handle.send_keys(Keys.ARROW_RIGHT)
     wait.until(lambda _: by_id('undo-geometry').is_enabled())
     by_id('accept').click()
     wait.until(lambda _: by_id('counter').get_property('textContent') == '1 pendent de 4 captures'
